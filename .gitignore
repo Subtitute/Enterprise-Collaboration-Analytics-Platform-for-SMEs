@@ -40,13 +40,13 @@ infra/data/
 # Mongo/MinIO), khong bao gio commit vao git.
 backups/
 
-# 12/08/2026: chi dan noi bo cho tro ly AI (khong phai tai lieu du an) - Doc/ vua duoc dua vao
+# 12/08/2026: ghi chu lam viec noi bo (khong phai tai lieu du an) - Doc/ vua duoc dua vao
 # repo nay (truoc do nam cung cap voi thu muc repo, xem Doc/ECAP_Mobile.md "Lich su thay doi tai
 # lieu", 12/08/2026) nhung file nay khong duoc commit.
 Doc/ClaudeRule.md
 # 28/10/2026: ClaudeRule.md chuyen vao thu muc Doc/ClaudeRule/ cung cac ghi chu lenh (Commit, DocRefractor...)
-# va ban sao tai lieu huong dan Claude Code tieng Viet (claude-howto, giay phep MIT) - van la tai lieu noi bo,
-# khong commit ca thu muc.
+# va tai lieu tham khao cong cu (giay phep MIT) - van la tai lieu noi bo, khong commit ca thu muc.
+# 21/11/2026: viet lai 2 dong chu thich tren cho trung tinh.
 Doc/ClaudeRule/
 
 # 25/08/2026: ghi chu ca nhan chuan bi buoi bao ve (kich ban trinh bay, khong phai bao cao chinh
@@ -59,7 +59,18 @@ Doc/DemoScript-*.md
 Doc/DemoScript*.pdf
 # 03/11/2026: gom toan bo tai lieu bao cao tot nghiep (bao cao LaTeX, kich ban trinh bay, ban giao viec cua tung
 # thanh vien) vao 1 thu muc rieng; kem thu muc mau Overleaf giang vien gui de tham khao cach trinh bay.
-Doc/Báo cáo tốt nghiệp/
+# 07/11/2026: doi tu "Doc/Báo cáo tốt nghiệp/" sang "/*" de mo ngoai le cho rieng thu muc so do ERD (Mermaid + PNG,
+# sinh tu schema dang chay) - thu muc nay duoc commit; phan con lai cua thu muc bao cao van khong commit.
+Doc/Báo cáo tốt nghiệp/*
+!Doc/Báo cáo tốt nghiệp/Sơ đồ ERD/
+# 21/11/2026: commit cac tai lieu .md va .pdf o thu muc goc cua bao cao de thanh vien doc lai; van khong commit kich ban
+# trinh bay (DemoScript*, "Kich ban bao cao chung*"), ban sao tai lieu "Hieu sau do an" va cac thu muc rieng cua tung
+# thanh vien (Quang/, Thanh/, Tien/, HieuSauDoAn/ - van bi bo qua boi dong "/*" o tren).
+!Doc/Báo cáo tốt nghiệp/*.md
+!Doc/Báo cáo tốt nghiệp/*.pdf
+Doc/Báo cáo tốt nghiệp/DemoScript*
+Doc/Báo cáo tốt nghiệp/Kịch bản báo cáo chung*
+Doc/Báo cáo tốt nghiệp/Hiểu sâu đồ án ECAP.pdf
 Doc/Overleaf Projects (5 items)/
 
 # 25/08/2026: bao cao do an (Doc/GraduationReport.tex) va toan bo file MiKTeX sinh ra khi bien dich
