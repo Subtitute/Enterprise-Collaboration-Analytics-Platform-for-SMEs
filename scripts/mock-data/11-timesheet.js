@@ -233,7 +233,8 @@ const canonical = (value) => JSON.stringify(value, (_key, val) =>
 
     // 5. Quy tac tinh cong tren du lieu that
     const [d1, d2, d3, d4, d5, d6, d7, d8, d9, d10, d11, d12] = weekdays;
-    const hasHistory = sql('postgres-hrm', `select count(*) from attendances where organization_id = ${q(org)} and user_id = ${q(employee.id)} and work_date between ${q(`${month}-01`)} and ${q(`${month}-31`)};`);
+    // 29/11/2026: ngay cuoi thang lay tu monthDates() thay vi ghi cung "-31" (thang 30 ngay lam psql bao loi).
+    const hasHistory = sql('postgres-hrm', `select count(*) from attendances where organization_id = ${q(org)} and user_id = ${q(employee.id)} and work_date between ${q(`${month}-01`)} and ${q(monthDates(month).slice(-1)[0])};`);
     check('nhan vien kiem thu chua co cham cong that trong thang', hasHistory === '0', hasHistory);
     insertAttendance(employee.id, d1, '08:30', '17:30');
     insertAttendance(employee.id, d2, '08:45', '17:30');
@@ -289,7 +290,10 @@ const canonical = (value) => JSON.stringify(value, (_key, val) =>
     const joinedAt = sql('postgres-hrm', `select joined_at from dim_user where user_id = ${q(newcomer.id)};`);
     const expectedFromJoin = monthDates(month).filter((date) => !isWeekend(date) && date >= joinedAt).length;
     check('nguoi moi: cong chuan tinh tu ngay vao lam', newcomerRow && newcomerRow.expectedDays === expectedFromJoin && newcomerRow.joinedAt === joinedAt, `joined=${joinedAt} ${JSON.stringify(newcomerRow)}`);
-    if (joinedAt > `${month}-01`) check('nguoi moi: isNewMember', newcomerRow.isNewMember === true);
+    // 29/11/2026: isNewMember chi dung khi ngay vao lam NAM TRONG thang dang xem (mirror timesheet-calculator.ts) -
+    // truoc day thieu chan cuoi thang nen FAIL khi tai khoan "nguoi moi" vao lam sau thang kiem tra (vd 04/11 khi xem thang 10).
+    const monthEnd = monthDates(month).slice(-1)[0];
+    if (joinedAt > `${month}-01`) check('nguoi moi: isNewMember', newcomerRow.isNewMember === (joinedAt <= monthEnd), `joined=${joinedAt} isNewMember=${newcomerRow.isNewMember}`);
     const beforeJoin = await api('admin', 'PUT', '/timesheets/entries', { userId: newcomer.id, workDate: addDays(joinedAt, -1), symbol: 'X', note: TAG });
     check('sua tay truoc ngay vao lam -> TIMESHEET_ENTRY_INVALID', hasCode(beforeJoin, 400, 'TIMESHEET_ENTRY_INVALID'), detail(beforeJoin));
 
@@ -421,20 +425,25 @@ const canonical = (value) => JSON.stringify(value, (_key, val) =>
     await api('admin', 'POST', `/timesheets/${month}/unlock`, { reason: TAG });
 
     // 12. Nguoi da vo hieu hoa
-    const noAttendance = sql('postgres-hrm', `select count(*) from attendances where organization_id = ${q(org)} and user_id = ${q(newcomer.id)} and work_date between ${q(`${month}-01`)} and ${q(`${month}-31`)};`);
+    // 29/11/2026: ngay cham cong phai >= ngay vao lam (may chu bo qua ngay truoc ngay vao lam) - neu "nguoi moi" vao
+    // lam sau thang kiem tra (vd 04/11 khi kiem tra thang 10) thi dung thang hien tai, ngay lam viec truoc hom nay.
+    const inactiveMonth = joinedAt <= monthEnd ? month : currentMonth;
+    const inactiveDay = monthDates(inactiveMonth).filter((date) => !isWeekend(date) && date >= joinedAt && date < today).slice(-1)[0];
+    check('co ngay cham cong sau ngay vao lam', !!inactiveDay, `thang=${inactiveMonth} joined=${joinedAt}`);
+    const noAttendance = sql('postgres-hrm', `select count(*) from attendances where organization_id = ${q(org)} and user_id = ${q(newcomer.id)} and work_date between ${q(`${inactiveMonth}-01`)} and ${q(monthDates(inactiveMonth).slice(-1)[0])};`);
     check('nguoi test vo hieu hoa chua co cham cong', noAttendance === '0', noAttendance);
     inactiveUser = newcomer.id;
     check('vo hieu hoa tai khoan', (await api('admin', 'PATCH', `/users/${newcomer.id}/deactivate`, {})).status === 200);
     let hidden = false;
     for (let i = 0; i < 20 && !hidden; i++) {
       await sleep(1000);
-      hidden = !rowOf(await api('admin', 'GET', `/timesheets?month=${month}`), newcomer.id);
+      hidden = !rowOf(await api('admin', 'GET', `/timesheets?month=${inactiveMonth}`), newcomer.id);
     }
     check('nguoi da vo hieu hoa, khong cham cong: khong co dong', hidden);
-    const noExceptions = await api('admin', 'GET', `/timesheets/exceptions?month=${month}&limit=100`);
+    const noExceptions = await api('admin', 'GET', `/timesheets/exceptions?month=${inactiveMonth}&limit=100`);
     check('khong con bi tinh vang trong ngoai le', !noExceptions.data.data.some((row) => row.userId === newcomer.id));
-    insertAttendance(newcomer.id, weekdays[weekdays.length - 2], '08:30', '17:30');
-    const stillCounted = rowOf(await api('admin', 'GET', `/timesheets?month=${month}`), newcomer.id);
+    insertAttendance(newcomer.id, inactiveDay, '08:30', '17:30');
+    const stillCounted = rowOf(await api('admin', 'GET', `/timesheets?month=${inactiveMonth}`), newcomer.id);
     check('da vo hieu hoa nhung co cham cong: van tinh cong', stillCounted && stillCounted.actualDays === 1, JSON.stringify(stillCounted));
     const reactivated = await api('admin', 'PATCH', `/users/${newcomer.id}/reactivate`, {});
     check('kich hoat lai tai khoan', reactivated.status === 200, detail(reactivated));

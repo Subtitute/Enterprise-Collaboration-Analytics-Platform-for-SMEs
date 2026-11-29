@@ -1,5 +1,6 @@
+import { NotFoundException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
-import { AuthContext, DomainEvent, EVENT_TYPES, resolveDataScope } from '@app/common-dto';
+import { AuthContext, DomainEvent, ERROR_CODES, EVENT_TYPES, resolveDataScope } from '@app/common-dto';
 import { DimUser } from '../entities/dim-user.entity';
 
 /**
@@ -60,6 +61,17 @@ export interface ScopeCaller {
 // 26/10/2026: dung ScopeCaller tu AuthContext - cac endpoint GHI theo id cung kiem tra pham vi xem (giong crm-service).
 export function toScopeCaller(ctx: AuthContext): ScopeCaller {
   return { userId: ctx.userId, permissions: ctx.permissions ?? [], departmentId: ctx.departmentId ?? null };
+}
+
+/**
+ * 29/11/2026: chan giao Task, them thanh vien va dat nguoi phu trach du an la nguoi NGOAI to chuc.
+ * Truoc day khong kiem tra duoc vi Project-Task Service khong doc DB cua IAM Service; tu 26/10/2026
+ * bang dim_user da co organization_id cua moi user. Nguoi vua tao ben IAM chi co mat o day sau vai
+ * giay (xem DO TRE o tren) - giao viec ngay trong khoang do nhan 404 USER_NOT_FOUND, thu lai la duoc.
+ */
+export async function assertOrganizationUser(dataSource: DataSource, organizationId: string, userId: string): Promise<void> {
+  const found = await dataSource.getRepository(DimUser).exists({ where: { organizationId, userId } });
+  if (!found) throw new NotFoundException({ message: 'Khong tim thay nguoi dung', errorCode: ERROR_CODES.USER_NOT_FOUND });
 }
 
 /** Danh sach userId HIEN dang thuoc 1 phong ban cua to chuc - dung cho pham vi 'department'. */

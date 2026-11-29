@@ -26,7 +26,8 @@ import { TaskStatusHistory } from '../entities/task-status-history.entity';
 import { Project } from '../entities/project.entity';
 import { OutboxService } from '../outbox/outbox.service';
 // 26/10/2026: pham vi xem 3 cap - xem resolveScopeUserIds() (src/user-directory).
-import { ScopeCaller, resolveScopeUserIds } from '../user-directory/user-directory';
+// 29/11/2026: assertOrganizationUser() - nguoi duoc giao Task phai thuoc to chuc (dim_user).
+import { ScopeCaller, assertOrganizationUser, resolveScopeUserIds } from '../user-directory/user-directory';
 import { CreateTaskDto } from './dto/create-task.dto';
 import { UpdateTaskDto } from './dto/update-task.dto';
 import { UpdateTaskStatusDto } from './dto/update-task-status.dto';
@@ -489,16 +490,10 @@ export class TasksService {
    * de loi 500 chung chung bubble len, bat QueryFailedError ma Postgres code 23505 va coi day
    * la truong hop idempotent hop le - tra ve ban ghi da duoc tao boi request thang cuoc.
    *
-   * 25/07/2026 (audit - han che da biet, CHAP NHAN, khong sua trong dot nay): ham nay KHONG xac
-   * minh `userId` truyen vao thuc su thuoc `organizationId` cua nguoi goi truoc khi tao
-   * TaskAssignee - Project-Task Service khong co cach nao tra cuu du lieu user/org cua mot
-   * service KHAC (IAM Service) vi hien repo nay chua co co che goi HTTP noi bo giua cac service
-   * (da grep toan repo: khong co HttpService/internal API client nao giua cac service - can them
-   * ha tang cross-service moi, ngoai pham vi dot sua nay). Muc do NGHIEM TRONG THAP: khong lam lo
-   * du lieu cua to chuc khac (khong doc/ghi gi ngoai Task cua chinh organizationId nay), chi cho
-   * phep gan mot Task cho 1 userId khong thuc su thuoc to chuc - userId "ao" do se khong bao gio
-   * hien len "cong viec cua toi" cho bat ky nguoi dung that nao. Xem han che tuong tu (cung ly do)
-   * tai FilesService.share() (apps/document-service/src/files/files.service.ts).
+   * 25/07/2026 (audit - han che da biet, CHAP NHAN luc do): ham nay KHONG xac minh `userId` thuoc
+   * `organizationId` cua nguoi goi vi Project-Task Service chua tra cuu duoc user cua IAM Service.
+   * 29/11/2026: DA SUA - dim_user (26/10/2026) co organization_id cua moi user, nen kiem tra bang
+   * assertOrganizationUser() truoc khi tao TaskAssignee; nguoi ngoai to chuc -> 404 USER_NOT_FOUND.
    */
   async assign(
     organizationId: string,
@@ -511,6 +506,7 @@ export class TasksService {
 
     const existing = await this.assigneeRepo.findOne({ where: { taskId: id, userId } });
     if (existing) return existing;
+    await assertOrganizationUser(this.dataSource, organizationId, userId);
 
     try {
       return await this.dataSource.transaction(async (manager) => {

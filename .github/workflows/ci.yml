@@ -128,9 +128,11 @@ jobs:
           DB_PORT: "5440"
         run: python -m pytest -q
 
-  # Step 4: build-verification only for the 7 service Docker images. Runs after the
+  # Step 4: build-verification only for the Docker images. Runs after the
   # job above so we don't burn CI time building images for a change that fails
   # lint/typecheck/tests. No `docker push` anywhere — see Technical_Spec.md §11.
+  # 29/11/2026: bo sung 3 image con thieu (messaging-service, inventory-service, ml-service) - nay
+  # build du 12 image cua docker compose (9 service nghiep vu + gateway + ml-service + web).
   docker-build:
     name: Docker build (${{ matrix.service }})
     needs: lint-typecheck-test
@@ -147,6 +149,9 @@ jobs:
           - analytics-service
           - crm-service
           - hrm-service
+          - messaging-service
+          - inventory-service
+          - ml-service
           - web
     steps:
       - name: Checkout

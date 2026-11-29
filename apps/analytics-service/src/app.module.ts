@@ -10,7 +10,12 @@ import { HttpMetricsInterceptor, MetricsController, MetricsService } from '@app/
 // 28/07/2026: DDL tu-cham schema KPI theo phong ban (dim_user, fact_task_events.assignee_id) -
 // xem giai thich day du va ly do can ca 2 noi (o day VA infra/timescale-init/001-init.sql) trong
 // database/schema-bootstrap.ts.
-import { bootstrapChatbotSchema, bootstrapDepartmentKpiSchema, bootstrapProductSalesSchema } from './database/schema-bootstrap';
+import {
+  bootstrapChatbotSchema,
+  bootstrapDepartmentKpiSchema,
+  bootstrapProductSalesSchema,
+  refreshContinuousAggregates,
+} from './database/schema-bootstrap';
 import { AllExceptionsFilter, InternalAuthGuard, PermissionsGuard } from '@app/common-guard';
 import configuration from './config/configuration';
 import { RedisModule } from './redis/redis.module';
@@ -62,6 +67,8 @@ import { ChatbotModule } from './chatbot/chatbot.module';
         await bootstrapProductSalesSchema(dataSource);
         // 24/10/2026: bang hoi thoai Chat bot noi bo - xem schema-bootstrap.ts.
         await bootstrapChatbotSchema(dataSource);
+        // 29/11/2026: lap cho hut cua continuous aggregate (ngay stack tat > 3 ngay, su kien ghi lui ngay) - xem schema-bootstrap.ts.
+        await refreshContinuousAggregates(dataSource);
         return dataSource;
       },
     }),

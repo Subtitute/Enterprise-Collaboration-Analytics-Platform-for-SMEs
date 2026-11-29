@@ -212,6 +212,19 @@ async function apiCall(path, options = {}) {
   return body;
 }
 
+// 29/11/2026: Project-Task Service chi nhan nguoi vua moi qua IAM sau vai giay (read-model dim_user, outbox
+// -> Kafka) - giao viec trong khoang do tra 404 USER_NOT_FOUND, nen doi 1 giay roi thu lai (toi da 15 lan).
+async function assignTask(taskId, userId, headers) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await apiCall(`/tasks/${taskId}/assignees`, { method: 'POST', headers, body: JSON.stringify({ userId }) });
+    } catch (err) {
+      if (err.status !== 404 || attempt >= 15) throw err;
+      await sleep(1000);
+    }
+  }
+}
+
 // 27/10/2026: bo uploadFile() cung buildSampleDocuments() - seed.js khong con tu tai tep nao len (xem chu
 // thich trong vong lap du an cua main()); tep mau do seed-project-docs.js/migrate-project-documents.js tai.
 
@@ -459,11 +472,7 @@ async function main() {
       // 23/09/2026: dung weightedAssignablePool (khong phai assignablePool tho) - xem chu thich
       // weightedByDept() dau file.
       const assignee = randomFrom(weightedAssignablePool);
-      await apiCall(`/tasks/${task.id}/assignees`, {
-        method: 'POST',
-        headers: authHeaders,
-        body: JSON.stringify({ userId: assignee.id }),
-      });
+      await assignTask(task.id, assignee.id, authHeaders);
 
       // Mo phong hoat dong: mot vai task duoc chuyen sang DOING/DONE de sinh su kien
       // task.status_changed thuc su qua Kafka -> Analytics Service (khong chi task.created).

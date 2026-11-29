@@ -26,7 +26,13 @@ test('moi thanh vien moi, vo hieu hoa roi kich hoat lai thanh cong', async ({ pa
   await expect(row.getByText('Đang hoạt động', { exact: true })).toBeVisible();
 
   // Vo hieu hoa.
-  await row.getByRole('button', { name: 'Tùy chọn thành viên' }).click();
+  // 29/11/2026: bang rong hon khung 1280px (them cot Ma NV, SDT) nen nut "⋮" nam o mep phai vung cuon ngang; neu de
+  // Playwright tu cuon ngay luc bam, su kien cuon toi tre 1 nhip lam Dropdown vua mo tu dong (dong khi cuon ngoai panel).
+  // Cuon truoc, cho on dinh roi moi mo menu.
+  const optionsButton = row.getByRole('button', { name: 'Tùy chọn thành viên' });
+  await optionsButton.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(300);
+  await optionsButton.click();
   // 04/11/2026: Dropdown dong khi trang cuon; Playwright tu cuon toi dong o cuoi danh sach ngay truoc khi
   // bam nen su kien cuon co the dong menu vua mo. Thu mo lai cho toi khi muc menu hien ra.
   const deactivateItem = page.getByRole('button', { name: 'Vô hiệu hoá', exact: true });
@@ -39,7 +45,9 @@ test('moi thanh vien moi, vo hieu hoa roi kich hoat lai thanh cong', async ({ pa
   await expect(row.getByText('Đã vô hiệu hoá', { exact: true })).toBeVisible();
 
   // Kich hoat lai.
-  await row.getByRole('button', { name: 'Tùy chọn thành viên' }).click();
+  await optionsButton.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(300);
+  await optionsButton.click();
   await page.getByRole('button', { name: 'Kích hoạt lại', exact: true }).click();
   await expect(row.getByText('Đang hoạt động', { exact: true })).toBeVisible();
 });

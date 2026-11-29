@@ -3,7 +3,8 @@ import { QueryFailedError } from 'typeorm';
 // 25/07/2026: them EVENT_TYPES - can cho assertion outbox trong test remove() bo sung ben duoi.
 // 17/09/2026: them PERMISSIONS - can cho cac test scoping findAll()/findById() theo TASK_DELETE
 // (xem describe "findAll/findById - scoping theo TASK_DELETE" o cuoi file).
-import { EVENT_TYPES, PERMISSIONS, TaskStatus } from '@app/common-dto';
+// 29/11/2026: them ERROR_CODES - test giao Task cho nguoi ngoai to chuc (USER_NOT_FOUND).
+import { ERROR_CODES, EVENT_TYPES, PERMISSIONS, TaskStatus } from '@app/common-dto';
 import { TasksService } from './tasks.service';
 import { UpdateTaskStatusDto } from './dto/update-task-status.dto';
 // 26/10/2026: read-model thanh vien phong ban (pham vi xem cua Manager).
@@ -270,7 +271,11 @@ describe('TasksService', () => {
         save: jest.fn().mockRejectedValue(saveRejection),
         create: jest.fn().mockImplementation((_entityClass: unknown, data: unknown) => data),
       };
-      const dataSourceMock = { transaction: jest.fn((cb: any) => cb(managerMock)) };
+      // 29/11/2026: getRepository(DimUser).exists() - nguoi duoc giao thuoc to chuc.
+      const dataSourceMock = {
+        transaction: jest.fn((cb: any) => cb(managerMock)),
+        getRepository: jest.fn().mockReturnValue({ exists: jest.fn().mockResolvedValue(true) }),
+      };
       const taskRepoMock = {
         findOne: jest.fn().mockResolvedValue({ id: taskId, organizationId, projectId: 'p1' }),
       };
@@ -322,7 +327,7 @@ describe('TasksService', () => {
 
     // 26/10/2026: nguoi duoc giao Task thanh thanh vien du an (neu chua) trong CUNG transaction, va chi phat
     // project.member_added khi THAT SU them moi (ON CONFLICT DO NOTHING tra ve raw rong neu da la thanh vien).
-    function createAssignService(insertedRaw: unknown[]) {
+    function createAssignService(insertedRaw: unknown[], inOrganization = true) {
       const values = jest.fn().mockReturnThis();
       const insertQb = {
         insert: jest.fn().mockReturnThis(),
@@ -337,16 +342,41 @@ describe('TasksService', () => {
         createQueryBuilder: jest.fn().mockReturnValue(insertQb),
       };
       const outboxRecord = jest.fn();
+      const dimUserRepo = { exists: jest.fn().mockResolvedValue(inOrganization) };
+      const dataSource = {
+        transaction: jest.fn((cb: (m: unknown) => unknown) => cb(managerMock)),
+        getRepository: jest.fn().mockImplementation((entity) => (entity === DimUser ? dimUserRepo : undefined)),
+      };
       const service = new TasksService(
-        { transaction: jest.fn((cb: (m: unknown) => unknown) => cb(managerMock)) } as any,
+        dataSource as any,
         { findOne: jest.fn().mockResolvedValue({ id: taskId, organizationId, projectId: 'project-1' }) } as any,
         { findOne: jest.fn().mockResolvedValue(null) } as any,
         {} as any,
         {} as any,
         { record: outboxRecord } as any,
       );
-      return { service, values, outboxRecord };
+      return { service, values, outboxRecord, dimUserRepo, dataSource };
     }
+
+    // 29/11/2026: nguoi duoc giao phai thuoc to chuc cua nguoi goi (dim_user).
+    it('giao Task cho nguoi NGOAI to chuc -> 404 USER_NOT_FOUND, khong ghi assignee/outbox', async () => {
+      const { service, outboxRecord, dimUserRepo, dataSource } = createAssignService([{ id: 'member-1' }], false);
+      const error = await service.assign(organizationId, taskId, actorId, 'user-org-khac').catch((e) => e);
+
+      expect(error).toBeInstanceOf(NotFoundException);
+      expect(error.getResponse()).toMatchObject({ errorCode: ERROR_CODES.USER_NOT_FOUND });
+      expect(dimUserRepo.exists).toHaveBeenCalledWith({ where: { organizationId, userId: 'user-org-khac' } });
+      expect(dataSource.transaction).not.toHaveBeenCalled();
+      expect(outboxRecord).not.toHaveBeenCalled();
+    });
+
+    it('giao Task cho nguoi trong to chuc -> kiem tra dim_user dung organizationId roi moi ghi', async () => {
+      const { service, dimUserRepo, dataSource } = createAssignService([]);
+      await service.assign(organizationId, taskId, actorId, 'user-1');
+
+      expect(dimUserRepo.exists).toHaveBeenCalledWith({ where: { organizationId, userId: 'user-1' } });
+      expect(dataSource.transaction).toHaveBeenCalledTimes(1);
+    });
 
     it('giao Task cho nguoi CHUA la thanh vien -> them ProjectMember + phat project.member_added', async () => {
       const { service, values, outboxRecord } = createAssignService([{ id: 'member-1' }]);

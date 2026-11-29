@@ -51,7 +51,13 @@ function isoDateOffset(days: number): string {
  * dang nhap them lan nua: chay ca bo test nhanh thi lan dang nhap phu nay co luc bi tu choi.
  */
 async function freeWeekdayForLeave(page: Page, authorization: string): Promise<string> {
-  const res = await page.request.get('/api/v1/leave-requests/me?limit=100', { headers: { Authorization: authorization } });
+  // 29/11/2026: ca bo test dung chung 1 tai khoan Org Admin va nay chay xong trong ~50 giay - vuot gioi han 300 request/
+  // phut/nguoi dung cua Gateway (co chu dich) dung o test cuoi nay. Gap 429 thi doi 8 giay roi thu lai (toi da 8 lan).
+  let res = await page.request.get('/api/v1/leave-requests/me?limit=100', { headers: { Authorization: authorization } });
+  for (let attempt = 0; res.status() === 429 && attempt < 8; attempt++) {
+    await page.waitForTimeout(8_000);
+    res = await page.request.get('/api/v1/leave-requests/me?limit=100', { headers: { Authorization: authorization } });
+  }
   expect(res.ok(), `GET /leave-requests/me tra ${res.status()}`).toBeTruthy();
   const mine: Array<{ startDate: string; endDate: string; status: string }> = (await res.json()).data;
   for (let offset = 10; offset < 300; offset++) {
@@ -130,6 +136,8 @@ test('cham cong: check-in va check-out trong ngay, trang thai cap nhat dung', as
 });
 
 test('nghi phep: tao yeu cau moi va tu duyet (Org Admin co quyen leave_request:approve)', async ({ page }) => {
+  // 29/11/2026: du thoi gian cho het cua so 60 giay cua Gateway neu gap 429 (xem freeWeekdayForLeave()).
+  test.setTimeout(120_000);
   await loginAsAdmin(page);
   const appRequest = page.waitForRequest((r) => r.url().includes('/api/v1/leave-requests') && Boolean(r.headers().authorization));
   await page.goto('/leave-requests');

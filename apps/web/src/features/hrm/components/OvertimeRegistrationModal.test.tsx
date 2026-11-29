@@ -1,5 +1,5 @@
 // 04/11/2026: kiem tra trung gio hanh chinh phai theo lich lam viec cua cong ty, khong co dinh 08:30 - 17:30.
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { OvertimeRegistrationModal } from './OvertimeRegistrationModal';
 
@@ -25,6 +25,14 @@ function submit() {
 describe('OvertimeRegistrationModal theo lich lam viec', () => {
   beforeEach(() => {
     mocks.mutate.mockClear();
+    // 29/11/2026: form lay ngay mac dinh la hom nay; cuoi tuan khong kiem tra trung gio hanh chinh (dung thiet ke)
+    // nen test FAIL khi chay vao thu 7/Chu nhat - co dinh "hom nay" la thu 4, 04/11/2026 (chi gia lap Date).
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-04T03:00:00Z'));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it('chua co lich: giu moc 08:30 - 17:30, khung mac dinh 18:00 - 20:00 gui duoc', () => {

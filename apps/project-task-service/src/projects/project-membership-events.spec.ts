@@ -1,7 +1,9 @@
 // 26/10/2026: tai lieu theo pham vi du an - Project-Task Service phat su kien thanh vien/nguoi phu
 // trach qua outbox va cung cap anh chup cho Document Service backfill read-model.
-import { UnauthorizedException } from '@nestjs/common';
-import { EVENT_TYPES } from '@app/common-dto';
+// 29/11/2026: them NotFoundException/ERROR_CODES/DimUser - test nguoi phu trach ngoai to chuc.
+import { NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { ERROR_CODES, EVENT_TYPES } from '@app/common-dto';
+import { DimUser } from '../entities/dim-user.entity';
 import { ProjectsService } from './projects.service';
 import { ProjectMembershipSnapshotService } from './project-membership-snapshot.service';
 import { InternalProjectMembershipsController, isValidInternalSecret } from './internal-project-memberships.controller';
@@ -10,7 +12,8 @@ const organizationId = 'org-1';
 const projectId = 'project-1';
 const actorId = 'actor-1';
 
-function buildService(project: Record<string, unknown>) {
+// 29/11/2026: `leadInOrganization` - nguoi phu trach co trong dim_user cua to chuc khong.
+function buildService(project: Record<string, unknown>, leadInOrganization = true) {
   const projectRepo = {
     findOne: jest.fn().mockResolvedValue(project),
     save: jest.fn().mockImplementation((entity) => Promise.resolve(entity)),
@@ -19,11 +22,45 @@ function buildService(project: Record<string, unknown>) {
     save: jest.fn().mockImplementation((entity) => Promise.resolve(entity)),
     create: jest.fn().mockImplementation((_entity, data) => data),
   };
-  const dataSource = { transaction: jest.fn((cb: (m: typeof manager) => unknown) => cb(manager)) };
+  const dimUserRepo = { exists: jest.fn().mockResolvedValue(leadInOrganization) };
+  const dataSource = {
+    transaction: jest.fn((cb: (m: typeof manager) => unknown) => cb(manager)),
+    getRepository: jest.fn().mockImplementation((entity) => (entity === DimUser ? dimUserRepo : undefined)),
+  };
   const outbox = { record: jest.fn().mockResolvedValue(undefined) };
   const service = new ProjectsService(dataSource as never, projectRepo as never, {} as never, {} as never, outbox as never);
-  return { service, projectRepo, manager, dataSource, outbox };
+  return { service, projectRepo, manager, dataSource, outbox, dimUserRepo };
 }
+
+describe('ProjectsService - nguoi phu trach phai thuoc to chuc (29/11/2026)', () => {
+  it('tao du an voi lead ngoai to chuc -> 404 USER_NOT_FOUND, khong tao du an', async () => {
+    const { service, dataSource, outbox } = buildService({}, false);
+    const error = await service.create(organizationId, actorId, { name: 'Du an A', leadUserId: 'lead-org-khac' } as never).catch((e) => e);
+
+    expect(error).toBeInstanceOf(NotFoundException);
+    expect(error.getResponse()).toMatchObject({ errorCode: ERROR_CODES.USER_NOT_FOUND });
+    expect(dataSource.transaction).not.toHaveBeenCalled();
+    expect(outbox.record).not.toHaveBeenCalled();
+  });
+
+  it('doi lead sang nguoi ngoai to chuc -> 404, khong luu, khong phat su kien', async () => {
+    const { service, projectRepo, manager, outbox, dimUserRepo } = buildService({ id: projectId, organizationId, leadUserId: 'lead-old' }, false);
+    await expect(service.update(organizationId, projectId, { leadUserId: 'lead-org-khac' }, actorId)).rejects.toThrow(NotFoundException);
+
+    expect(dimUserRepo.exists).toHaveBeenCalledWith({ where: { organizationId, userId: 'lead-org-khac' } });
+    expect(projectRepo.save).not.toHaveBeenCalled();
+    expect(manager.save).not.toHaveBeenCalled();
+    expect(outbox.record).not.toHaveBeenCalled();
+  });
+
+  it('bo lead (null) hoac gui lai lead cu -> khong tra dim_user', async () => {
+    const { service, dimUserRepo } = buildService({ id: projectId, organizationId, leadUserId: 'lead-1' }, false);
+    await service.update(organizationId, projectId, { leadUserId: 'lead-1' }, actorId);
+    await service.update(organizationId, projectId, { leadUserId: null } as never, actorId);
+
+    expect(dimUserRepo.exists).not.toHaveBeenCalled();
+  });
+});
 
 describe('ProjectsService.update - PROJECT_LEAD_CHANGED', () => {
   it('doi nguoi phu trach -> luu trong transaction + ghi 1 su kien kem lead cu/moi', async () => {

@@ -26,7 +26,8 @@ import { Task } from '../entities/task.entity';
 import { TaskAssignee } from '../entities/task-assignee.entity';
 import { OutboxService } from '../outbox/outbox.service';
 // 26/10/2026: pham vi xem 3 cap (Org Admin/Manager theo phong ban/Employee) - xem resolveScopeUserIds().
-import { ScopeCaller, resolveScopeUserIds } from '../user-directory/user-directory';
+// 29/11/2026: assertOrganizationUser() - thanh vien/nguoi phu trach phai thuoc to chuc (dim_user).
+import { ScopeCaller, assertOrganizationUser, resolveScopeUserIds } from '../user-directory/user-directory';
 import { CreateProjectDto } from './dto/create-project.dto';
 import { UpdateProjectDto } from './dto/update-project.dto';
 import { ProjectQueryDto } from './dto/project-query.dto';
@@ -152,6 +153,7 @@ export class ProjectsService {
   }
 
   async create(organizationId: string, actorId: string, dto: CreateProjectDto): Promise<Project> {
+    if (dto.leadUserId) await assertOrganizationUser(this.dataSource, organizationId, dto.leadUserId);
     return this.dataSource.transaction(async (manager) => {
       const project = await manager.save(
         manager.create(Project, {
@@ -165,14 +167,9 @@ export class ProjectsService {
           // 26/08/2026 (fix code review, loi MAJOR - Fix 3): wire priority/leadUserId tu DTO vao
           // entity (truoc do khong co 2 cot nay nen khong the gan gi ca - xem project.entity.ts).
           //
-          // 27/08/2026 (ghi nhan qua ra soat lai, KHONG sua): `leadUserId` khong duoc xac minh thuc
-          // su thuoc `organizationId` cua nguoi goi - CUNG mot han che (cung ly do) da ghi nhan tai
-          // TasksService.assign() (apps/project-task-service/src/tasks/tasks.service.ts): repo nay
-          // chua co co che goi HTTP noi bo giua cac service de tra cuu du lieu user/org cua IAM
-          // Service. Muc do NGHIEM TRONG THAP: khong lam lo du lieu to chuc khac (khong doc/ghi gi
-          // ngoai Project cua chinh organizationId nay), chi cho phep gan leadUserId "ao" khong
-          // thuc su thuoc to chuc - frontend chi resolve ten nguoi phu trach qua danh sach
-          // GET /users (da loc theo to chuc) nen 1 id ao se don gian khong hien ten ai ca.
+          // 27/08/2026 (ghi nhan qua ra soat lai, KHONG sua luc do): `leadUserId` khong duoc xac minh
+          // thuoc `organizationId` cua nguoi goi - cung han che, cung ly do voi TasksService.assign().
+          // 29/11/2026: DA SUA - kiem tra qua dim_user (assertOrganizationUser()) o dau ham.
           priority: dto.priority ?? ProjectPriority.MEDIUM,
           leadUserId: dto.leadUserId ?? null,
           createdByUserId: actorId,
@@ -212,8 +209,11 @@ export class ProjectsService {
     if (dto.dueDate !== undefined) project.dueDate = dto.dueDate ? new Date(dto.dueDate) : null;
     // 26/08/2026 (fix code review, loi MAJOR - Fix 3): wire priority/leadUserId tu DTO vao entity
     // (cung ly do voi create()) - an toan de gan THANG (khong can lock/state-machine nhu status).
-    // leadUserId khong xac minh thuoc dung to chuc - xem giai thich chi tiet tai create() o tren.
+    // 29/11/2026: nguoi phu trach MOI phai thuoc to chuc (dim_user) - xem create() o tren.
     if (dto.priority !== undefined) project.priority = dto.priority;
+    if (dto.leadUserId && dto.leadUserId !== previousLeadUserId) {
+      await assertOrganizationUser(this.dataSource, organizationId, dto.leadUserId);
+    }
     if (dto.leadUserId !== undefined) project.leadUserId = dto.leadUserId;
     // 26/08/2026 (fix code review, loi MAJOR): DA XOA nhanh `if (dto.status !== undefined)
     // project.status = dto.status;` o day - UpdateProjectDto khong con field `status` (xem chu
@@ -533,6 +533,8 @@ export class ProjectsService {
     const memberRepo = this.dataSource.getRepository(ProjectMember);
     const existing = await memberRepo.findOne({ where: { projectId, userId } });
     if (existing) return existing;
+    // 29/11/2026: thanh vien moi phai thuoc to chuc (dim_user) - nguoi ngoai -> 404 USER_NOT_FOUND.
+    await assertOrganizationUser(this.dataSource, organizationId, userId);
 
     try {
       // 26/10/2026: ghi PROJECT_MEMBER_ADDED cung transaction - Document Service mo tai lieu du an

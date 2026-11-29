@@ -41,12 +41,20 @@ test('tao du an, tao cong viec, doi trang thai va thay cot Kanban cap nhat dung'
   await taskCard.click();
   const taskDialog = page.getByRole('dialog', { name: taskTitle });
   const statusSelect = taskDialog.getByLabel('Trạng thái');
+  // 29/11/2026: cho MAY CHU xac nhan tung buoc. toHaveValue('DOING') dat ngay nho cap nhat optimistic nen 2 PATCH
+  // gui sat nhau co the toi may chu sai thu tu (DONE truoc -> 400 TODO -> DONE, giao dien hoan tac, the o lai
+  // "Dang lam") - FAIL khi chay ca bo (may ban hon), dat khi chay rieng.
+  const statusResponse = () => page.waitForResponse((r) => r.request().method() === 'PATCH' && /\/tasks\/[^/]+\/status$/.test(r.url()));
+  const toDoing = statusResponse();
   await statusSelect.selectOption({ label: 'Đang làm' });
   // 28/07/2026: doi cap nhat optimistic (useUpdateTaskStatus - onMutate ghi thang vao cache) phan
   // anh xong trong DOM truoc khi doi tiep - 2 lan selectOption ban dau doi khi flaky (thinh thoang
   // that bai lan dau, qua o lan retry) do goi lien tiep qua nhanh.
   await expect(statusSelect).toHaveValue('DOING');
+  expect((await toDoing).status()).toBe(200);
+  const toDone = statusResponse();
   await statusSelect.selectOption({ label: 'Hoàn thành' });
+  expect((await toDone).status()).toBe(200);
   await taskDialog.getByRole('button', { name: 'Đóng' }).click();
 
   // Cot Kanban co tieu de "Hoàn thành" gio phai chua dung cong viec nay.

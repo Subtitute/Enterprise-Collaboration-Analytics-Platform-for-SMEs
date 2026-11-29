@@ -172,3 +172,33 @@ export async function bootstrapChatbotSchema(dataSource: DataSource): Promise<vo
   `);
   logger.log('Da kiem tra/tao xong bang Chat bot noi bo (chatbot_conversations, chatbot_messages, chatbot_daily_usage).');
 }
+
+/** 29/11/2026: 4 continuous aggregate tao trong infra/timescale-init/001-init.sql. */
+export const CONTINUOUS_AGGREGATES = [
+  'daily_task_summary',
+  'weekly_project_progress',
+  'daily_document_activity',
+  'daily_product_sales_summary',
+] as const;
+
+/**
+ * 29/11/2026: lam moi TOAN BO lich su cua 4 continuous aggregate moi lan khoi dong. Chinh sach trong 001-init.sql chi
+ * lam moi cua so [now - 3 ngay (3 tuan voi weekly), now - 1 gio] moi gio, nen ngay nao roi vao luc stack tat qua 3
+ * ngay, va su kien ghi lui ngay (giao dich mua co purchasedAt trong qua khu, du lieu seed), KHONG BAO GIO duoc tong
+ * hop. Do thuc te 29/11/2026: daily_product_sales_summary thieu 26/52 giao dich, daily_document_activity thieu ngay
+ * 04/11. refresh_continuous_aggregate() chi tinh vung chua tong hop/bi danh dau thay doi nen goi lai van nhanh.
+ * Moi aggregate loi rieng thi chi canh bao, khong chan khoi dong. Han che con lai: giao dich nhap lui qua 3 ngay luc
+ * service dang chay chi duoc tong hop o lan khoi dong sau. Khong chay trong transaction (TimescaleDB khong cho phep).
+ */
+export async function refreshContinuousAggregates(dataSource: DataSource): Promise<void> {
+  let refreshed = 0;
+  for (const view of CONTINUOUS_AGGREGATES) {
+    try {
+      await dataSource.query(`CALL refresh_continuous_aggregate($1, NULL, now() - INTERVAL '1 hour')`, [view]);
+      refreshed += 1;
+    } catch (error) {
+      logger.warn(`Khong lam moi duoc continuous aggregate ${view}: ${(error as Error).message}`);
+    }
+  }
+  logger.log(`Da lam moi ${refreshed}/${CONTINUOUS_AGGREGATES.length} continuous aggregate (toan bo lich su toi 1 gio truoc).`);
+}

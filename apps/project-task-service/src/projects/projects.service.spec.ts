@@ -647,8 +647,10 @@ describe('ProjectsService', () => {
         create: jest.fn().mockImplementation((_entity, data) => data),
         save: jest.fn().mockImplementation((data) => Promise.resolve({ id: 'member-1', ...data })),
       };
+      // 29/11/2026: thanh vien moi phai co trong dim_user cua to chuc.
+      const dimUserRepo = { exists: jest.fn().mockResolvedValue(true) };
       const dataSourceMock = {
-        getRepository: jest.fn().mockReturnValue(memberRepoMock),
+        getRepository: jest.fn().mockImplementation((entity) => (entity === DimUser ? dimUserRepo : memberRepoMock)),
         transaction: jest.fn((cb: any) => cb(managerMock)),
       };
       const outboxServiceMock = { record: jest.fn().mockResolvedValue(undefined) };
@@ -663,6 +665,7 @@ describe('ProjectsService', () => {
 
       const result = await service.addMember(organizationId, projectId, actorId, userId);
 
+      expect(dimUserRepo.exists).toHaveBeenCalledWith({ where: { organizationId, userId } });
       expect(result).toMatchObject({ projectId, userId, addedByUserId: actorId });
       expect(managerMock.save).toHaveBeenCalledTimes(1);
       expect(outboxServiceMock.record).toHaveBeenCalledWith(managerMock, {
@@ -697,6 +700,27 @@ describe('ProjectsService', () => {
 
       expect(result).toBe(existingMember);
       expect(memberRepoMock.save).not.toHaveBeenCalled();
+    });
+
+    it('addMember: nguoi NGOAI to chuc (khong co trong dim_user) -> 404 USER_NOT_FOUND, khong ghi gi', async () => {
+      const projectRepoMock = {
+        findOne: jest.fn().mockResolvedValue({ id: projectId, organizationId, leadUserId: 'lead-1' }),
+      };
+      const memberRepoMock = { findOne: jest.fn().mockResolvedValue(undefined) };
+      const dimUserRepo = { exists: jest.fn().mockResolvedValue(false) };
+      const dataSourceMock = {
+        getRepository: jest.fn().mockImplementation((entity) => (entity === DimUser ? dimUserRepo : memberRepoMock)),
+        transaction: jest.fn(),
+      };
+      const outboxServiceMock = { record: jest.fn() };
+      const service = new ProjectsService(dataSourceMock as any, projectRepoMock as any, {} as any, {} as any, outboxServiceMock as any);
+
+      const error = await service.addMember(organizationId, projectId, actorId, 'user-org-khac').catch((e) => e);
+
+      expect(error).toBeInstanceOf(NotFoundException);
+      expect(error.getResponse()).toMatchObject({ errorCode: ERROR_CODES.USER_NOT_FOUND });
+      expect(dataSourceMock.transaction).not.toHaveBeenCalled();
+      expect(outboxServiceMock.record).not.toHaveBeenCalled();
     });
 
     it('addMember: nem NotFoundException khi du an khong ton tai trong to chuc cua nguoi goi', async () => {

@@ -8,6 +8,9 @@ const ACCOUNTS = {
   admin: [process.env.ECAP_ADMIN_EMAIL || 'admin@demo-sme.vn', PASSWORD],
   manager: [process.env.ECAP_MANAGER_EMAIL || 'an.nguyen+227860@demo-sme.vn', PASSWORD],
   employee: [process.env.ECAP_EMPLOYEE_EMAIL || 'duc.hoang+227860@demo-sme.vn', PASSWORD],
+  // 29/11/2026: 1 tai khoan cua to chuc KHAC (to chuc E2E) - kich ban 03 lay userId cua nguoi nay de
+  // kiem tra khong giao viec/them thanh vien/dat nguoi phu trach cho nguoi ngoai to chuc demo.
+  otherOrg: [process.env.ECAP_OTHER_ORG_EMAIL || 'admin@e2e-test.local', PASSWORD],
   superadmin: [
     process.env.ECAP_SUPERADMIN_EMAIL || 'superadmin@ecap-platform.local',
     process.env.ECAP_SUPERADMIN_PASSWORD || 'SuperAdmin123!',
