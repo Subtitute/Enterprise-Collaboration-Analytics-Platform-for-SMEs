@@ -2506,3 +2506,46 @@ typecheck, `tsc` web, `lint:i18n-strings` (259 tệp) sạch. Kịch bản trên
 dùng ảnh 17/17, 11 (mới) 156/156; kịch bản 08 hai lần trước đó 11/12 do Gemini và Groq timeout trả 503, lần cuối 12/12.
 Playwright toàn bộ 18/18 trong một lần chạy (mốc cũ 11/17 ngày 24/10/2026): sáu test lỗi thời được sửa, test Phân tích
 nay tạo dữ liệu thật trước khi chạy. Ứng dụng di động `flutter test` 27/27; **chưa chạy trên thiết bị thật**.
+
+## 29/11/2026 — Rà soát trước bảo vệ: CI đủ image, người được giao việc phải thuộc tổ chức, Kho qua Gateway, số đo hiệu năng
+
+Bốn điểm còn hở được kiểm tra lại trước buổi bảo vệ. Chi tiết: `Technical_Spec.md` §31, kết quả: `Mock_data.md` §14.
+
+1. **CI thiếu build image cho 3 service.** Job `docker-build` của `.github/workflows/ci.yml` chỉ có 9 image; thêm
+   `messaging-service`, `inventory-service`, `ml-service` (nay 12). Ba image build thử trên máy bằng đúng tham số CI.
+2. **Giao việc không kiểm tra người được giao thuộc tổ chức.** Ghi nhận là hạn chế từ 25/07/2026 vì Project-Task Service
+   không tra được IAM; từ 26/10/2026 service đã có `dim_user`. Thêm `assertOrganizationUser()` cho `assign()`,
+   `addMember()`, `leadUserId` khi tạo/sửa dự án → 404 `USER_NOT_FOUND`. Đối chiếu 71/71 người dùng IAM có trong
+   `dim_user` trước khi bật. Người vừa được mời giao việc được sau 1,8–2,4 giây; `seed.js` thử lại khi gặp 404.
+   Còn lại cùng loại, chưa sửa: `FilesService.share()` của Document Service.
+3. **Kho "chưa xác minh sống qua Gateway".** Ghi chú lỗi thời ở `Technical_Spec.md` §22.8 và khối trạng thái — kịch
+   bản 05 đã gọi toàn bộ API Kho qua Gateway và đạt 27/27 từ 24/10/2026; chạy lại 29/11/2026 vẫn 27/27. Đã cập nhật.
+4. **Chưa có số đo hiệu năng.** Kịch bản mới `scripts/mock-data/12-performance.js` (chỉ đọc): 13 API đọc qua Gateway p50
+   8–22 ms, p95 14–35 ms; đăng nhập p50 85 ms; phát hiện bất thường p50 128 ms; dashboard tải xong dữ liệu trung vị
+   171 ms (Org Admin) và 128 ms (Employee) — đạt yêu cầu dưới 2 giây. Không đo thông lượng.
+
+**Lỗi ở kiểm thử tìm ra khi chạy lại, đã sửa (phụ thuộc ngày chạy hoặc môi trường, không phải lỗi hệ thống):**
+
+- `11-timesheet.js`: kiểm tra `isNewMember` thiếu chặn cuối tháng; phần "người đã vô hiệu hoá nhưng có chấm công" chèn
+  chấm công trước ngày vào làm; hai câu SQL ghi cứng ngày "-31" (sẽ hỏng khi chạy trong tháng 12). Lần đầu 114/116,
+  sau khi sửa 156/156.
+- `OvertimeRegistrationModal.test.tsx`: form lấy ngày hôm nay, cuối tuần không kiểm tra trùng giờ hành chính (đúng thiết
+  kế) nên test FAIL khi chạy thứ 7/Chủ nhật — nay cố định ngày (chỉ giả lập `Date`).
+- Playwright `e2e/` lần đầu 15/18; ba test phụ thuộc môi trường đã sửa: `admin-members` (bảng rộng hơn 1280 px, Playwright cuộn
+  ngang lúc bấm làm Dropdown vừa mở tự đóng — nay cuộn trước rồi mới mở menu), `projects-and-tasks` (2 PATCH trạng thái gửi
+  sát nhau tới máy chủ sai thứ tự — nay chờ máy chủ trả 200 từng bước), `hrm` (cả bộ dùng một Org Admin, chạy ~50 giây nên
+  chạm giới hạn 300 request/phút — gặp 429 thì chờ hết cửa sổ). Sau khi sửa: 18/18.
+
+**Lỗi thật tìm ra qua `analytics.spec.ts`, đã sửa:** bảng tổng hợp liên tục (TimescaleDB) chỉ được làm mới trong cửa sổ
+3 ngày gần nhất, nên ngày rơi vào lúc stack tắt quá 3 ngày và sự kiện ghi lùi ngày không bao giờ được tổng hợp — trên máy
+demo `daily_product_sales_summary` thiếu 22/40 ngày (26/52 giao dịch do `seed-inventory.js` ghi lùi ngày),
+`daily_document_activity` thiếu ngày 04/11. Làm mới thủ công 4 aggregate (0 ngày thiếu), và Analytics Service nay làm mới
+toàn bộ khi khởi động (`refreshContinuousAggregates()`, 2 unit test; kiểm chứng bằng 1 sự kiện ghi lùi 10 ngày). Theo quyết
+định của chủ dự án: giữ nguyên 3 aggregate gom theo ngày UTC trên CSDL máy demo (tạo trước khi chuyển sang giờ Việt Nam
+25/08/2026), chỉ ghi vào tài liệu (`Technical_Spec.md` §31.7).
+
+**Kiểm tra (29/11/2026):** dựng lại toàn bộ image (26 container healthy); `lint` (0 lỗi, cảnh báo như cũ),
+`lint:i18n-strings` (259 tệp), `typecheck` sạch; Jest 127 tệp / 1.469 (project-task-service 73 → 79, analytics-service 211 → 213, đạt ngưỡng
+coverage), Vitest 40 tệp / 218, pytest 67 (đo 28/10, không đổi code), tổng 1.754. Kịch bản trên hệ thống thật: 01 31/31,
+02 28/28, 03 23/23, 04 55/55, 05 27/27, 06 24/24 (chạy lại 24/24 sau khi dựng lại Analytics), 07 phần 1 12/12, 09 32/32,
+11 156/156, 12 19/19. Playwright 18/18 (`--retries=0`).

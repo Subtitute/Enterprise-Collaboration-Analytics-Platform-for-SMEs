@@ -1,8 +1,8 @@
 # Technical Specification — Enterprise Collaboration & Analytics Platform for SMEs
 
 > Trạng thái: **ĐÃ TRIỂN KHAI** — mô tả kiến trúc/hệ thống đã lập trình cho §1–§25, đã xác minh sống
-> cho §1–§21 và §23–§25; §22 (Inventory Service) đã xác minh tĩnh (`typecheck`/`lint`/`test` sạch
-> toàn workspace) nhưng CHƯA xác minh sống qua Gateway thật — xem §22.8. §23 (Chat bot nội bộ RAG +
+> cho §1–§21 và §23–§25; §22 (Inventory Service) đã xác minh tĩnh và xác minh sống qua Gateway thật
+> (kịch bản 05, 27/27 — ghi chú "chưa xác minh" cũ đã lỗi thời, cập nhật 29/11/2026, xem §22.8). §23 (Chat bot nội bộ RAG +
 > tool-calling, 24/10/2026) đã triển khai, khác kế hoạch ban đầu ở vài điểm ghi rõ tại §23.2; §25
 > (giảm tải RAM Docker, 24/10/2026). §26 (CDC Debezium, profile tuỳ chọn `cdc`, 25/10/2026) đã
 > triển khai và xác minh sống dưới tải. §27 (Danh sách nhân viên & kho ảnh nhận diện, 26/10/2026) đã
@@ -10,7 +10,9 @@
 > đã triển khai và xác minh sống. §29 (xem trước tài liệu ngay trong ứng dụng gồm Word/Excel/PowerPoint, dọn kho
 > tài liệu demo, chụp ảnh nhận diện bằng camera, 27–28/10/2026) đã triển khai và xác minh sống trên bản
 > production. §23.9 (hướng dẫn trong khung trợ lý) và phần bổ sung cuối §24 (điểm khuôn mặt do máy chủ ký, hiển thị
-> phần trăm, thử nhận diện), 28/10/2026, đã triển khai và xác minh sống. Dữ liệu kiểm thử tái sử dụng: `Mock_data.md`. Phần cố ý chưa
+> phần trăm, thử nhận diện), 28/10/2026, đã triển khai và xác minh sống. §30 (nhân sự, 04/11/2026) và §31 (rà soát
+> trước bảo vệ: CI đủ 12 image, người được giao việc phải thuộc tổ chức, số đo hiệu năng, 29/11/2026) đã triển khai và
+> xác minh sống. Dữ liệu kiểm thử tái sử dụng: `Mock_data.md`. Phần cố ý chưa
 > triển khai (forecasting ML, Layer 4/6 của §19) được đánh dấu rõ tại chỗ và theo dõi thêm ở
 > `Upgrade.md`. Chi tiết lịch sử đầy đủ: xem `RevisionHistory.md`.
 
@@ -240,6 +242,10 @@ sequenceDiagram
 
 Song song với luồng real-time, các **continuous aggregate của TimescaleDB** (`daily_task_summary`, `weekly_project_progress`) tự động refresh mỗi giờ thông qua `add_continuous_aggregate_policy` — cơ chế rollup nội tại của TimescaleDB, không phải một cron job ở tầng ứng dụng (điều chỉnh 21/07/2026 so với bản đặc tả gốc: lựa chọn này bền hơn qua các lần restart service). Kết quả phục vụ các báo cáo xu hướng dài hạn, tách biệt khỏi luồng cập nhật tức thời.
 
+**Bổ sung 29/11/2026:** chính sách hằng giờ chỉ làm mới cửa sổ 3 ngày (3 tuần với bảng theo tuần) tới 1 giờ trước, nên ngày rơi
+vào lúc stack tắt quá 3 ngày và sự kiện ghi lùi ngày không bao giờ được tổng hợp. Analytics Service nay làm mới toàn bộ lịch sử
+của 4 continuous aggregate mỗi lần khởi động (`refreshContinuousAggregates()`, `src/database/schema-bootstrap.ts`) — xem §31.7.
+
 ## 5. Cơ sở dữ liệu — tổng quan entity theo service
 
 | Service | Entity chính | Quan hệ đáng chú ý |
@@ -330,6 +336,12 @@ Pipeline GitHub Actions (`.github/workflows/ci.yml`) chạy khi push/PR vào nh�
 2. Lint (ESLint) + kiểm tra kiểu (TypeScript `tsc --noEmit`).
 3. Chạy unit test toàn bộ workspace.
 4. Build Docker image cho từng service (không push registry — chỉ xác minh build thành công, do đồ án không có môi trường staging).
+
+**Bổ sung 29/11/2026:** bước 4 trước đây chỉ build 9 image (thiếu `messaging-service`, `inventory-service`,
+`ml-service` — ba service ra đời sau khi viết `ci.yml`); nay build đủ **12 image** của `docker compose`
+(9 service nghiệp vụ, Gateway, `ml-service`, `web`). Cả ba image mới đã build thử trên máy bằng đúng lệnh CI
+(`context: .`, `file: apps/<service>/Dockerfile`). Lint, typecheck, unit test của `messaging-service` và
+`inventory-service` vốn đã chạy ở bước 2–3; `ml-service` (Python) có job `pytest` riêng.
 
 **Bổ sung 26/08/2026:** thêm 1 bước lint riêng ngay sau ESLint — `npm run lint:i18n-strings`
 (`scripts/check-hardcoded-vietnamese.js`) — tự động quét `apps/web/src/**/*.{ts,tsx}` tìm chuỗi
@@ -924,6 +936,14 @@ compose config` xác nhận cú pháp hợp lệ cho 2 service/container mới (
 xác minh sống qua Gateway thật (rebuild Docker, chạy `npm run seed:inventory`, gọi API thật qua
 trình duyệt) CHƯA thực hiện được — Docker Desktop không chạy trên máy phát triển tại thời điểm hoàn
 tất phần code; sẽ bổ sung kết quả xác minh sống ngay khi môi trường sẵn sàng.
+
+**Bổ sung 29/11/2026 — đã xác minh sống qua Gateway** (mục này trước đây chưa được cập nhật): kịch bản
+`scripts/mock-data/05-crm-inventory.js` gọi API Kho qua Gateway (`http://127.0.0.1:3000/api/v1`): Employee tạo danh
+mục → 403; Manager tạo danh mục, sản phẩm; SKU trùng → 409; tạo kho, nhập 20; xuất vượt tồn → bị chặn; Employee xem
+tồn = 20; Employee ghi nhận giao dịch mua 3 có chọn kho → tồn còn 17; lịch sử biến động có đủ; Employee xoá giao dịch →
+403. Kết quả **27/27** ngày 24/10, 26/10, 04/11 và 29/11/2026 (`Mock_data.md` §8, §9, §13, §14). Kịch bản giao
+diện `09-ui-smoke.js` mở `/products` và `/warehouse` bằng 3 vai trò không lỗi (32/32). Thời gian phản hồi
+`GET /products` qua Gateway: p50 12 ms, p95 24 ms (§31.4).
 
 ---
 
@@ -2438,6 +2458,116 @@ Mã lỗi mới (có bản dịch `vi`/`en`/`ja` trong `errors.json`): `LEAVE_BA
 - Tọa độ văn phòng vẫn một điểm cho mỗi lần triển khai. API lịch không nhận ngày quá khứ nên không thêm lễ cho tháng đã qua qua giao diện.
 - Quy tắc và phân quyền chưa kiểm với doanh nghiệp thật; dữ liệu demo là giả lập. Trợ lý ECAP phụ thuộc Gemini, Groq: mạng kém trả 503.
 
+## 31. Rà soát trước bảo vệ: CI đủ image, người dùng phải thuộc tổ chức, Kho qua Gateway, số đo hiệu năng *(29/11/2026)*
+
+Bốn điểm còn hở được rà lại trước buổi bảo vệ: CI chưa build image của 3 service; giao việc chưa kiểm tra người
+được giao có cùng tổ chức; Kho được ghi "chưa xác minh sống qua Gateway" (§22.8); chưa có số đo hiệu năng.
+
+### 31.1 CI build đủ 12 image
+
+Job `docker-build` của `.github/workflows/ci.yml` thêm `messaging-service`, `inventory-service`, `ml-service` — xem
+§11 (bổ sung 29/11/2026). Ba image build thử trên máy bằng đúng tham số của CI đều thành công.
+
+### 31.2 Người được giao việc, thành viên và người phụ trách dự án phải thuộc tổ chức
+
+- **Trước:** `TasksService.assign()`, `ProjectsService.addMember()` và `leadUserId` của `create()`/`update()` nhận một
+  `userId` bất kỳ. Ghi chú 25/07 và 27/08/2026 coi đây là hạn chế mức thấp vì Project-Task Service không tra được
+  người dùng của IAM Service. Không lộ dữ liệu tổ chức khác, nhưng gắn được việc cho một mã người dùng không thuộc tổ chức.
+- **Nay:** từ §28 (26/10/2026) service này đã có read-model `dim_user` (mã người dùng, mã tổ chức) cập nhật từ
+  `iam.events`. Hàm `assertOrganizationUser()` (`src/user-directory/user-directory.ts`) kiểm tra `dim_user` có dòng
+  `(organization_id, user_id)` không; không có → **404 `USER_NOT_FOUND`** (dùng lại mã lỗi đã có, giao diện đã có bản
+  dịch ba ngôn ngữ). Gọi ở 4 chỗ: `assign()`, `addMember()` (đặt sau nhánh "đã có" nên tính idempotent không đổi),
+  `create()` khi có `leadUserId`, `update()` khi đổi sang người phụ trách mới (bỏ người phụ trách — `null` — không cần kiểm tra).
+- **Độ trễ:** người vừa được mời chỉ có trong `dim_user` sau khi sự kiện `USER_REGISTERED` đi qua outbox → Kafka. Đo
+  trên tổ chức E2E (3 mẫu): giao việc được sau **1,8–2,4 giây**, trước đó nhận 404. Chấp nhận ở quy mô đồ án;
+  `scripts/seed.js` thử lại tối đa 15 lần, mỗi lần cách 1 giây, để seed trên hệ thống mới không dừng giữa chừng.
+- **Dữ liệu thật:** trước khi bật, đối chiếu 71/71 người dùng có tổ chức bên IAM đều có trong `dim_user` cùng mã tổ
+  chức — không chặn nhầm ai (IAM còn phát lại `USER_DEPARTMENT_CHANGED` cho mọi người dùng mỗi lần khởi động).
+- **Kiểm thử:** 6 unit test mới (project-task-service 73 → 79); kịch bản `03-projects.js` thêm 5 kiểm tra với người
+  của tổ chức E2E (18 → 23, xem `Mock_data.md` §4.3).
+- **Chưa sửa (cùng loại, ngoài phạm vi đợt này):** `FilesService.share()` của Document Service chưa kiểm tra
+  `sharedWithUserId` thuộc tổ chức — vẫn như ghi chú 25/07/2026 (chỉ lộ việc một UUID có tồn tại qua thông báo).
+
+### 31.3 Kho qua Gateway
+
+Ghi chú "chưa xác minh sống qua Gateway" ở §22.8 đã lỗi thời từ 24/10/2026: kịch bản `05-crm-inventory.js` gọi toàn
+bộ API Kho qua Gateway (cổng 3000) và đạt 27/27 các ngày 24/10, 26/10, 04/11 và chạy lại 29/11/2026. Xem §22.8 (bổ sung).
+
+### 31.4 Số đo hiệu năng
+
+Kịch bản mới `scripts/mock-data/12-performance.js` (chỉ đọc, xem `Mock_data.md` §4.11). Lần đo 29/11/2026 trên tổ
+chức Demo SME (25 người dùng, 5 dự án, 44 công việc), máy phát triển Windows 11, 16GB RAM, máy ảo Docker 5GB, 26
+container; đo từ máy host qua cổng Docker Desktop, cache Redis đã ấm.
+
+| Endpoint (qua Gateway) | n | p50 (ms) | p95 (ms) |
+|---|---|---|---|
+| 13 endpoint đọc của 9 service nghiệp vụ và `ml-service` | 30 mỗi endpoint | 8–22 | 14–35 |
+| `GET /users?limit=100` (chậm nhất trong nhóm đọc) | 30 | 22 | 35 |
+| `POST /auth/login` (bcrypt) | 10 | 85 | 100 |
+| `POST /ml/anomalies?range=30d` (Isolation Forest) | 5 | 128 | 153 |
+
+Dashboard trên Chromium, tải lại cả trang, tới khi request API cuối cùng trả về: Org Admin (16 request) trung vị
+**171 ms**, tối đa 272 ms; Employee (13 request) trung vị **128 ms**, tối đa 279 ms — đạt yêu cầu "dưới 2 giây".
+**Giới hạn của số đo:** một máy, dữ liệu demo nhỏ, không đo thông lượng (Gateway giới hạn 300 request/phút/người dùng),
+không đo khi cache Redis nguội.
+
+### 31.5 Lỗi phát hiện khi chạy lại bộ kịch bản và đã sửa
+
+Chạy lại 01–06, 09, 11 và 07 (phần không tốn hạn ngạch) trên hệ thống thật ngày 29/11/2026. Cả hai lỗi nằm ở
+kịch bản kiểm thử `11-timesheet.js`, không ở hệ thống; đều phụ thuộc ngày chạy:
+
+- Kiểm tra `isNewMember` thiếu điều kiện "ngày vào làm không quá cuối tháng" (máy chủ: `joinedAt` nằm trong tháng),
+  nên FAIL khi tài khoản "người mới" của tổ chức E2E vào làm 04/11 mà kịch bản xem tháng 10.
+- Phần "người đã vô hiệu hoá nhưng có chấm công" chèn chấm công vào tháng 10 — trước ngày vào làm — nên máy chủ bỏ qua
+  đúng thiết kế. Nay chọn ngày làm việc sau ngày vào làm (sang tháng hiện tại nếu cần). Hai câu SQL ghi cứng ngày
+  "-31" đổi sang ngày cuối tháng thật (tháng 30 ngày làm psql báo lỗi — sẽ hỏng nếu chạy kịch bản trong tháng 12).
+
+Một lần `fetch failed` (cổng Docker Desktop reset kết nối vài phút sau khi dựng lại stack) không lặp lại ở hai lần chạy sau;
+không service nào khởi động lại. Kết quả cuối: `Mock_data.md` §14.
+
+Bộ Vitest cũng lộ một test phụ thuộc ngày: `OvertimeRegistrationModal.test.tsx` mở form với ngày mặc định là hôm nay; cuối
+tuần form không kiểm tra trùng giờ hành chính (đúng thiết kế) nên test FAIL khi chạy thứ 7/Chủ nhật (29/11/2026 là Chủ nhật).
+Test nay cố định "hôm nay" là thứ 4, 04/11/2026 (`vi.useFakeTimers({ toFake: ['Date'] })`).
+
+### 31.6 Kiểm tra
+
+Dựng lại toàn bộ image (26 container healthy). `lint` 0 lỗi (cảnh báo như cũ), `lint:i18n-strings` sạch (259 tệp),
+`typecheck` sạch. Jest 127 tệp / **1.469** kiểm thử (project-task-service 73 → 79, analytics-service 211 → 213), đạt ngưỡng coverage; Vitest 40 tệp / 218; pytest 67 (đo 28/10/2026,
+`ml-service` không đổi code); tổng **1.754**. Playwright `e2e/` toàn bộ **18/18** (`--retries=0`, xem §31.7).
+
+### 31.7 Lỗi thật tìm ra khi chạy lại Playwright: bảng tổng hợp Phân tích bị hụt dữ liệu
+
+Lần chạy Playwright đầu tiên 15/18. Ba test hỏng được truy tới nguyên nhân:
+
+- `analytics.spec.ts` — biểu đồ "Xu hướng hoạt động tài liệu" rỗng vì `GET /analytics/document-activity` trả `[]` dù
+  `fact_document_events` có 10 sự kiện ngày 04/11. **Lỗi thật:** chính sách làm mới hằng giờ chỉ xét cửa sổ
+  [now − 3 ngày, now − 1 giờ]; stack tắt trong vòng 1 giờ sau buổi chạy 04/11 và chỉ bật lại sau hơn 3 ngày, nên ngày đó
+  không bao giờ được tổng hợp (`materialized_only = true`, không có tổng hợp thời gian thực bù vào). Đối chiếu toàn bộ:
+  `daily_document_activity` thiếu 4/88 ngày (34/512 sự kiện), `daily_task_summary` 4/133 ngày (53/764),
+  `daily_product_sales_summary` **22/40 ngày (26/52 giao dịch)** — giao dịch mua do `seed-inventory.js` tạo mang ngày mua
+  trong quá khứ nên nằm ngoài cửa sổ ngay từ đầu (`seed.js` có tự làm mới cho dữ liệu lịch sử của nó, `seed-inventory.js`
+  thì không). **Sửa:** làm mới thủ công 4 aggregate (`CALL refresh_continuous_aggregate(<view>, NULL, now() − 1 giờ)`)
+  → 0 ngày thiếu; `refreshContinuousAggregates()` chạy lúc Analytics Service khởi động (sau các bước tạo bảng, mỗi aggregate
+  lỗi riêng chỉ cảnh báo), 2 unit test. Kiểm chứng: chèn 1 sự kiện ghi lùi 10 ngày → aggregate không có ngày đó → dựng lại
+  `analytics-service` → log "Da lam moi 4/4", ngày đó xuất hiện; sau đó xoá sự kiện giả và làm mới lại khoảng đó. Kịch
+  bản 06 sau khi dựng lại: 24/24. **Hạn chế còn lại:** giao dịch nhập lùi quá 3 ngày lúc service đang chạy chỉ được tổng
+  hợp ở lần khởi động sau.
+- `admin-members.spec.ts` — bảng thành viên (đã thêm cột Mã NV, SĐT) rộng hơn khung 1280 px; Playwright tự cuộn ngang tới
+  nút "⋮" ngay lúc bấm, sự kiện cuộn tới trễ một nhịp nên `Dropdown` vừa mở tự đóng (quy tắc "cuộn ngoài panel thì đóng").
+  Xác nhận bằng script ghi sự kiện cuộn. Người dùng bấm vào nút đang hiện thì không bị. Test nay cuộn trước rồi mới mở menu.
+- `projects-and-tasks.spec.ts` (chỉ hỏng khi chạy cả bộ) — thẻ ở lại "Đang làm"; lịch sử trạng thái chỉ có TODO → DOING.
+  `toHaveValue('DOING')` đạt ngay nhờ cập nhật optimistic nên 2 PATCH gửi sát nhau có thể tới máy chủ sai thứ tự (DONE trước
+  → 400 TODO → DONE, giao diện hoàn tác). Test nay chờ máy chủ trả 200 cho từng bước.
+
+Thêm: `hrm.spec.ts` (test cuối) nhận 429 vì cả bộ dùng một tài khoản Org Admin và nay chạy xong trong khoảng 50 giây —
+vượt giới hạn 300 request/phút/người dùng (có chủ đích). Test chờ hết cửa sổ 60 giây rồi thử lại (timeout riêng 120 giây).
+
+**Múi giờ của 3 aggregate trên máy demo (giữ nguyên, quyết định của chủ dự án 29/11/2026):** `daily_task_summary`,
+`weekly_project_progress`, `daily_document_activity` trên CSDL máy phát triển được tạo trước 25/08/2026 nên gom theo ngày UTC;
+`001-init.sql` hiện tại gom theo `Asia/Ho_Chi_Minh` và `daily_product_sales_summary` (tạo sau) đã đúng. Cài mới (volume
+mới) thì cả 4 đều gom theo giờ Việt Nam. Đổi trên máy demo cần `DROP` và tạo lại 3 view (dữ liệu tính lại từ bảng gốc) —
+không làm trước buổi bảo vệ để giữ nguyên dữ liệu demo.
+
 ## Lịch sử thay đổi tài liệu
 
 - **18/07/2026** — Khởi tạo tài liệu `Technical_Spec.md`: xác định kiến trúc tổng thể, tech stack, chi tiết 6 service MVP, event-driven design (Outbox + Kafka), schema DB tổng quan, AuthN/AuthZ, quy ước API, hạ tầng Docker, bảo mật, kiểm thử, CI/CD, NFR, cấu trúc repo và giới hạn/hướng phát triển.
@@ -2616,3 +2746,4 @@ Mã lỗi mới (có bản dịch `vi`/`en`/`ja` trong `errors.json`): `LEAVE_BA
 - **28/10/2026 (§29 — Xem trước tài liệu trong ứng dụng, dọn kho tài liệu demo, chụp ảnh nhận diện bằng camera, ĐÃ TRIỂN KHAI)** — Thêm §29: mọi lối "xem tệp" (bảng, lưới, mục "Tài liệu" của dự án, chip nguồn Chat bot) mở `FilePreviewModal`; Word (`docx-preview` 0.4.0), Excel (SheetJS, 500 × 50) và PowerPoint (bản giản lược chữ) dựng ngay trong trình duyệt, kèm thiết kế an toàn (trần 15 MB, chốt ZIP + trần `word/document.xml` 5 MB và trang tính 20 MB, `.docx` trong iframe sandbox không script + CSP riêng, lọc liên kết, không `innerHTML` cho xlsx/pptx, `.txt/.csv` vẫn bị ép `attachment`); dọn kho demo (15 tệp mẫu, 2 tệp `.txt` công ty thay bằng PDF/DOCX thật, 1 thư mục rỗng, 85 object MinIO mồ côi 3,73 MiB → 22 tệp, 286 đoạn RAG); "Chụp bằng camera" cho ảnh nhận diện tải hộ và dự phòng `capture` trên điện thoại. Rà soát độc lập tìm 1 lỗi mức CAO (CSS injection qua `docx-preview` đổi giao diện cả ứng dụng, phủ lớp che nút đóng, gọi máy chủ ngoài) và 3 lỗi trung bình (spinner kẹt, Escape đóng mọi Modal chồng nhau, nội dung tài liệu công ty sai so với hệ thống) — đã sửa; vòng tích hợp sửa thêm các mục thấp và bỏ `vendor-pdf` khỏi lần tải đầu (/login 1.449 → 852 kB JS). Thêm dòng trỏ ở §3.4, cuối §27.16, §28.10, §28.11; cập nhật khối trạng thái. Chi tiết: `RevisionHistory.md` mục 28/10/2026.
 - **28/10/2026 (§23.9, §24 — điểm khuôn mặt do máy chủ ký, hiển thị phần trăm, hướng dẫn Trợ lý ECAP)** — ml-service ký điểm tương đồng kèm hash ảnh và hạn dùng, hrm-service chỉ nhận điểm qua token (đổi quyết định "không ký" cũ); giao diện báo ngay phần trăm/ngưỡng hoặc lý do sau khi chấm công, thêm nút "Thử nhận diện"; lời chào chatbot nói rõ làm được/chưa làm được, thay câu gợi ý không có dữ liệu trả lời.
 - **04/11/2026 (§30 — Loại nghỉ, kiểm tra đơn và số dư phép, lịch làm việc, kỳ công, bảng công ở máy chủ, ngoại lệ chấm công, ĐÃ TRIỂN KHAI)** — Thêm §30: `leave_type` (ANNUAL/SICK/UNPAID) và quy tắc trừ số dư; `create()` kiểm tra ngày làm việc, trùng đơn, vượt số dư trong giao dịch có khoá theo người; số dư do máy chủ tính (thực hưởng = phép cơ bản + thâm niên + điều chỉnh) và bảng `leave_balance_adjustments` chỉ thêm; `work_schedules` và loại lịch "Ngày làm bù"; bảng công tháng tính ở `hrm-service` (`computeMonth`, ký hiệu X/Q/LN/P/OM/KL/L/V), khoá và mở khoá kỳ có snapshot, sửa tay có ghi chú; tab Ngoại lệ; `dim_user.joined_at`, `dim_user.is_active`; 12 mã lỗi mới; `npm run seed:attendance` và kịch bản 11. Sửa các chỗ cũ ở §14, §17. Kiểm chứng: Jest 1.461, Vitest web 218, pytest 67 (tổng 1.746), Playwright 18/18, kịch bản 01–11 đạt (kịch bản 10 chỉ phần không dùng ảnh), `flutter test` 27/27 (chưa chạy trên thiết bị thật).
+- **29/11/2026 (§4.4, §11, §22.8, §31 — rà soát trước bảo vệ)** — §11: CI build đủ 12 image (thêm `messaging-service`, `inventory-service`, `ml-service`). §22.8 và khối trạng thái: bỏ ghi chú lỗi thời "Kho chưa xác minh sống qua Gateway" (kịch bản 05 đạt 27/27 qua Gateway từ 24/10/2026). Thêm §31: `assertOrganizationUser()` qua `dim_user` cho giao việc, thêm thành viên, người phụ trách dự án (404 `USER_NOT_FOUND`, độ trễ 1,8–2,4 giây với người vừa mời); kịch bản `12-performance.js` và số đo (13 API đọc p95 14–35 ms, dashboard trung vị 171/128 ms); sửa 3 chỗ phụ thuộc ngày chạy ở `11-timesheet.js` và 1 test web; §31.7 + §4.4: lỗi bảng tổng hợp Phân tích bị hụt dữ liệu (cửa sổ làm mới 3 ngày) — Analytics làm mới toàn bộ khi khởi động; 3 test Playwright phụ thuộc môi trường; múi giờ 3 aggregate trên máy demo giữ UTC. Tổng kiểm thử 1.754, Playwright 18/18. Chi tiết: `RevisionHistory.md` mục 29/11/2026.

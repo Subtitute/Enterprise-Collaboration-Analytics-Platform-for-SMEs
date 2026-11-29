@@ -2,7 +2,8 @@
 
 > Tài liệu tổng hợp cho cả nhóm (Quang, Tiến, Thành) dùng để nắm toàn bộ hệ thống trước khi báo cáo và bảo vệ: hệ
 > thống là gì, chạy thế nào, logic bên trong, vì sao chọn từng công nghệ, áp dụng vào doanh nghiệp thật ra sao và khác
-> gì các ứng dụng đang có. Số liệu chạy lại ngày 04/11/2026 (sau đợt nâng cấp nhân sự), khớp báo cáo tốt nghiệp. Tài liệu cá nhân, không commit.
+> gì các ứng dụng đang có. Số liệu chạy lại ngày 29/11/2026 (rà soát trước bảo vệ: CI đủ 12 image, người được giao việc phải
+> thuộc tổ chức, số đo hiệu năng), khớp báo cáo tốt nghiệp. Từ 21/11/2026 tài liệu này được commit để thành viên đọc.
 
 ## 1. Tóm tắt
 
@@ -18,7 +19,7 @@ biến mỗi thao tác của người dùng thành số liệu cho báo cáo, c�
 | Phân quyền | 52 quyền, 3 vai trò mặc định cho doanh nghiệp + Quản trị nền tảng |
 | Sự kiện | 7 topic Kafka (6 topic sự kiện + 1 hàng đợi lỗi) |
 | Ngôn ngữ | Việt, Anh, Nhật (16 tệp ngôn ngữ mỗi ngôn ngữ, 143 mã lỗi máy đọc được) |
-| Kiểm thử | 1.746 kiểm thử tự động (Jest 1.461, Vitest 218, pytest 67) + 11 kịch bản trên hệ thống thật (đều đạt, lần chạy 04/11/2026); Playwright 18/18 |
+| Kiểm thử | 1.754 kiểm thử tự động (Jest 1.469, Vitest 218, pytest 67) + 12 kịch bản trên hệ thống thật (đều đạt, lần chạy gần nhất 29/11/2026); Playwright 18/18 |
 | Trợ lý ECAP | 304 đoạn tài liệu đã lập chỉ mục từ 28 tệp |
 | Doanh nghiệp demo | 2, khác ngành (bán thiết bị máy tính; nội thất – xây dựng) |
 
@@ -332,7 +333,9 @@ Dữ liệu demo được tạo bằng script gọi API thật (không chèn th�
 
 Đã rà soát theo các nhóm lỗ hổng OWASP và kiểm thử chéo cho từng tính năng lớn. Rủi ro còn lại: header `X-Real-IP` có thể
 bị giả nếu gửi thẳng tới cổng 3000 của Gateway (đang mở cho ứng dụng di động); GPS do thiết bị cung cấp; đoạn tài liệu liên
-quan được gửi tới dịch vụ AI bên ngoài.
+quan được gửi tới dịch vụ AI bên ngoài; chia sẻ tài liệu cho một người chưa kiểm tra người đó thuộc tổ chức (không đọc được tài liệu
+tổ chức khác, chỉ gửi được thông báo tới một mã người dùng tuỳ ý). Từ 29/11/2026, giao việc, thêm thành viên và đặt người phụ trách
+dự án cho người ngoài tổ chức bị chặn (404) qua bản sao `dim_user`; người vừa được mời giao việc được sau khoảng 2 giây.
 
 ## 8. Công nghệ sử dụng và lý do chọn
 
@@ -445,27 +448,29 @@ tại quầy; chưa có nghỉ nửa ngày, mới có một lịch làm việc c
 
 | Loại | Kết quả |
 |---|---|
-| Kiểm thử đơn vị, tích hợp | 1.746 đạt (04/11/2026): Jest 1.461 (126 tệp), Vitest 218 (40 tệp), pytest 67 (đo 28/10); `flutter test` 27/27 tính riêng |
-| Kịch bản trên hệ thống thật | 11 kịch bản, đều đạt (04/11/2026): 01 31/31, 02 28/28, 03 18/18, 04 55/55, 05 27/27, 06 24/24, 07 16/16, 08 12/12 (hai lần trước 11/12 do Gemini, Groq timeout 503), 09 32/32, 10 17/17 phần không ảnh (phần ảnh 47/47 đo 28/10), 11 kỳ công 156/156 |
+| Kiểm thử đơn vị, tích hợp | 1.754 đạt (29/11/2026): Jest 1.469 (127 tệp), Vitest 218 (40 tệp), pytest 67 (đo 28/10, không đổi code); `flutter test` 27/27 tính riêng |
+| Kịch bản trên hệ thống thật | 12 kịch bản, đều đạt. Chạy lại 29/11/2026: 01 31/31, 02 28/28, 03 23/23 (thêm người ngoài tổ chức → 404), 04 55/55, 05 27/27 (toàn bộ API Kho qua Gateway), 06 24/24, 09 32/32, 11 kỳ công 156/156, 12 hiệu năng 19/19. Lần 04/11/2026: 07 16/16, 08 12/12 (hai lần trước 11/12 do Gemini, Groq timeout 503), 10 17/17 phần không ảnh (phần ảnh 47/47 đo 28/10) |
+| Thời gian phản hồi (29/11/2026) | Qua Gateway, Demo SME: 13 API đọc p50 8–22 ms, p95 14–35 ms; đăng nhập p50 85 ms; phát hiện bất thường p50 128 ms. Dashboard tải xong dữ liệu: trung vị 171 ms (Quản trị viên), 128 ms (Nhân viên). Một máy, cache ấm, không đo thông lượng |
 | Phạm vi dữ liệu | 92/92 kiểm tra đọc/ghi ngoài phạm vi trả đúng 404/403 |
-| Đầu–cuối Playwright | 18/18 trong một lần chạy (04/11/2026); mốc cũ 11/17 ngày 24/10/2026, sáu test lỗi thời đã sửa |
+| Đầu–cuối Playwright | 18/18 trong một lần chạy (04/11/2026 và 29/11/2026); mốc cũ 11/17 ngày 24/10/2026. Lần 29/11 đầu tiên 15/18: 3 test phụ thuộc môi trường đã sửa, và lộ lỗi thật bảng tổng hợp Phân tích bị hụt ngày (đã sửa, xem mục 12) |
 | Thao tác giao diện có ảnh | Nghỉ phép 26/26, lịch công ty 8/8, bảng công 34/34 (đối chiếu tay từ dữ liệu gốc), chi tiết, khoá kỳ, ngoại lệ 35/35, ngôn ngữ en, ja 10/10, 375px 7/7 |
 | Độ trễ sự kiện | Polling ~2,0 giây; CDC 0,40–0,62 giây |
 | Không mất sự kiện | 1.862 sự kiện dưới tải; 416/416 qua bật/tắt CDC và 3 vòng phục hồi |
 | Khuôn mặt | Người khác nhau 0,02–0,22 (ảnh mẫu 92 khuôn mặt), tự so ~1,0, ảnh đúng người thật 0,9437 |
-| CI | GitHub Actions: kiểm tra kiểu, lint, `lint:i18n-strings`, kiểm thử, pytest, dựng image |
+| CI | GitHub Actions: kiểm tra kiểu, lint, `lint:i18n-strings`, kiểm thử, pytest, dựng đủ 12 image (từ 29/11/2026; trước đó thiếu Nhắn tin, Kho, ml-service) |
 
 ## 12. Giới hạn và hướng phát triển
 
 | Giới hạn | Hướng phát triển |
 |---|---|
-| Chưa kiểm thử tải; di động chưa chạy trên thiết bị thật | Kiểm thử tải nhiều người dùng; thử di động trên thiết bị; thêm `data-testid` cho kiểm thử đầu–cuối |
+| Chưa kiểm thử tải (thời gian phản hồi mới đo ở quy mô demo, một máy); di động chưa chạy trên thiết bị thật | Kiểm thử tải nhiều người dùng; thử di động trên thiết bị; thêm `data-testid` cho kiểm thử đầu–cuối |
 | AI chưa đánh giá định lượng; ngưỡng khuôn mặt chưa hiệu chỉnh; chưa chống ảnh giả | Bộ câu hỏi có đáp án cho Trợ lý; ROC trên LFW; thêm liveness |
 | Trợ lý chưa đọc Excel, PowerPoint, PDF quét; gửi đoạn tài liệu ra dịch vụ AI ngoài | Trích văn bản xlsx/pptx, OCR; tuỳ chọn mô hình tự vận hành |
 | Giai đoạn bán hàng cố định; chưa bật/tắt module theo doanh nghiệp; chưa có ca kíp, nghỉ nửa ngày; một lịch cho cả doanh nghiệp; chưa báo Quản lý khi có đơn nghỉ mới; tính lương ngoài phạm vi | Mẫu ngành khi đăng ký; bật/tắt module; cấu hình giai đoạn; module ca kíp; nghỉ nửa ngày; thông báo đơn nghỉ mới |
 | Di động chưa có thông báo đẩy, chưa đối chiếu khuôn mặt, chưa có iOS | Bổ sung thông báo đẩy, khuôn mặt trên di động, bản iOS |
 | Rủi ro giả `X-Real-IP` qua cổng Gateway mở trực tiếp | Chỉ tin header từ địa chỉ Nginx, hoặc cho di động đi qua Nginx |
 | Chạy một máy; CDC mới cho một service; xoá là xoá hẳn | Kubernetes; mở rộng CDC; thùng rác và nhật ký xoá |
+| Bảng tổng hợp Phân tích chỉ tự làm mới 3 ngày gần nhất mỗi giờ; từ 29/11/2026 Analytics làm mới toàn bộ khi khởi động, nhưng giao dịch nhập lùi quá 3 ngày lúc đang chạy chỉ hiện từ lần khởi động sau (sau `seed:inventory` nên `docker compose restart analytics-service`). Máy demo: 3 bảng tổng hợp tạo trước 25/08/2026 vẫn gom theo ngày UTC (cài mới thì theo giờ Việt Nam) | Làm mới đúng khoảng ngày ngay khi ghi sự kiện lùi ngày; tạo lại 3 view theo giờ Việt Nam sau buổi bảo vệ |
 
 ## Phụ lục: thuật ngữ
 

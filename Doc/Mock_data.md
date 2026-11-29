@@ -8,7 +8,8 @@
 > (tiếp): kịch bản mới `10-employee-directory.js` cho Danh sách nhân viên & kho ảnh nhận diện
 > (`Technical_Spec.md` §27), xem mục 4.9 và mục 10. Cập nhật 28/10/2026: kho tài liệu demo đã dọn (seed không
 > còn tệp `.txt/.csv` mẫu, 2 tài liệu công ty là PDF/DOCX thật — `Technical_Spec.md` §29), kết quả chạy lại ở
-> mục 11.
+> mục 11. Cập nhật 29/11/2026: kịch bản 03 kiểm tra người ngoài tổ chức, kịch bản mới `12-performance.js` (mục 4.11),
+> kết quả chạy lại và số đo hiệu năng ở mục 14.
 
 **Mục đích:** gom về một chỗ (1) các tài khoản dùng để kiểm thử theo từng vai trò, (2) các bộ dữ liệu
 và kịch bản tái sử dụng được cùng kết quả mong đợi, (3) cách dựng lại toàn bộ khi cần — để lần kiểm
@@ -47,7 +48,7 @@ Hộp thư MailHog (email quên mật khẩu, lời mời thành viên): `http:/
 | `node scripts/migrate-project-documents.js` | Gắn thư mục "`<dự án>` - Tai lieu" vào dự án, người được giao việc thành thành viên dự án, 2 thư mục toàn công ty "Chính sách công ty"/"Sổ tay nhân viên". Từ 27/10/2026 tải 2 tài liệu thật "Nội quy làm việc.pdf" và "Sổ tay nhân viên.docx" từ `scripts/seed-assets/company-docs/` (bỏ qua nếu đã có cùng tên) rồi mới xoá `noi-quy-lam-viec.txt`/`so-tay-nhan-vien.txt` cũ |
 | `node scripts/seed-project-docs.js` | 20 tài liệu mẫu Word/PDF/Excel/PowerPoint (`scripts/seed-assets/project-docs/`) vào thư mục của 5 dự án — bỏ qua tệp đã có cùng tên |
 | `node scripts/migrate-demo-ownership.js` | Giao 8 khách hàng cho phòng Kinh doanh (3 Manager, 3 nhân viên demo, 2 nhân viên khác) để CRM của Manager/nhân viên demo có dữ liệu |
-| `npm run seed:inventory` | Danh mục sản phẩm, sản phẩm, kho, tồn kho, giao dịch mua hàng (`scripts/seed-inventory.js`) |
+| `npm run seed:inventory` | Danh mục sản phẩm, sản phẩm, kho, tồn kho, giao dịch mua hàng (`scripts/seed-inventory.js`). 29/11/2026: giao dịch mang ngày mua trong quá khứ nên biểu đồ doanh số chỉ đủ sau khi Analytics Service khởi động lại (`docker compose restart analytics-service`) — xem `Technical_Spec.md` §31.7 |
 | `npm run seed:e2e` | Tổ chức E2E riêng cho bộ Playwright (`scripts/seed-e2e.js`) |
 | `node scripts/mock-data/mkfixtures.js` | Sinh lại bộ file mẫu ở `scripts/mock-data/fixtures/` (mục 3) |
 
@@ -103,6 +104,11 @@ Mỗi kịch bản in từng dòng `PASS`/`FAIL` và dòng tổng kết `x/y PAS
 
 Manager tạo dự án, thêm Employee, giao việc; Employee kéo TODO → DOING → DONE, bình luận; trạng thái sai
 → 400; Employee xoá việc/dự án → 403; lịch sử trạng thái có ≥ 2 bản ghi; xoá dự án → 404.
+
+**Bổ sung 29/11/2026 — người ngoài tổ chức:** lấy `userId` của Org Admin tổ chức E2E (`admin@e2e-test.local`,
+đổi bằng `ECAP_OTHER_ORG_EMAIL`) rồi thử giao việc, thêm thành viên, đổi người phụ trách và tạo dự án với người
+phụ trách là người đó: cả bốn → 404 `USER_NOT_FOUND`, người đó không xuất hiện trong người được giao hay thành
+viên dự án (`Technical_Spec.md` §31).
 
 ### 4.4. `04-documents.js` — Tài liệu, thư mục RESTRICTED lồng nhau, RAG
 
@@ -230,6 +236,17 @@ trong `run-all.js`.
 qua sự kiện**: trang Phân tích và phát hiện bất thường **không** tính dữ liệu này. Đây là dữ liệu giả lập, phải nói
 rõ khi demo. Chạy trước buổi demo để dữ liệu tới hôm qua.
 
+### 4.11. `12-performance.js` — Số đo hiệu năng *(bổ sung 29/11/2026)*
+
+Chỉ đọc, không ghi dữ liệu nào. (1) Thời gian phản hồi qua Gateway của 13 endpoint đọc (mỗi service nghiệp vụ ít
+nhất một, cùng `ml-service`): mỗi endpoint gọi tuần tự 30 lần sau 3 lần khởi động, in p50/p95/max; phát hiện bất
+thường (Isolation Forest, nặng nhất) 5 lần; đăng nhập (bcrypt) 10 lần. Các lần gọi cách nhau tối thiểu 300 ms vì
+Gateway giới hạn 300 request/phút/người dùng, nên kịch bản **không đo thông lượng** (request/giây). (2) Thời gian
+tải dashboard trên Chromium (Playwright) của Org Admin và Employee, mỗi vai trò 6 lần tải lại cả trang: tính từ
+lúc mở trang tới khi request `/api/v1/` cuối cùng trả về. Kiểm tra: không có phản hồi lỗi; trung vị thời gian tải
+dashboard dưới 2 giây (yêu cầu phi chức năng). Thời gian đo từ máy host qua cổng Docker Desktop. Không nằm trong
+`run-all.js`, chạy riêng (khoảng 5 phút).
+
 ## 5. Cách chạy
 
 Điều kiện: stack Docker đang chạy, Node ≥ 18 (dùng `fetch` có sẵn), Docker CLI trên máy chạy kịch bản
@@ -242,13 +259,14 @@ node scripts/mock-data/04-documents.js         # chạy riêng 1 kịch bản
 node scripts/mock-data/07-chatbot.js manager "Câu hỏi 1" "Câu hỏi 2"   # hỏi tuỳ ý (mỗi câu 1 lượt)
 node scripts/mock-data/09-ui-smoke.js          # giao diện, chạy riêng
 node scripts/mock-data/11-timesheet.js      # kỳ công, chạy trên tổ chức kiểm thử (npm run seed:e2e trước)
+node scripts/mock-data/12-performance.js       # số đo hiệu năng, chỉ đọc (~5 phút)
 npm run seed:attendance                        # chấm công giả lập cho tổ chức demo (trước buổi demo)
 ```
 
 Biến môi trường (mặc định là giá trị demo): `ECAP_API_BASE` (`http://127.0.0.1:3000/api/v1`),
 `ECAP_WEB_URL` (`http://localhost`), `ECAP_MAILHOG_URL` (`http://127.0.0.1:8025`), `ECAP_PASSWORD`,
 `ECAP_ADMIN_EMAIL`, `ECAP_MANAGER_EMAIL`, `ECAP_EMPLOYEE_EMAIL`, `ECAP_SUPERADMIN_EMAIL`,
-`ECAP_SUPERADMIN_PASSWORD`.
+`ECAP_SUPERADMIN_PASSWORD`, `ECAP_OTHER_ORG_EMAIL` (29/11/2026, tài khoản tổ chức khác cho kịch bản 03).
 
 ## 6. Cơ chế dọn dẹp
 
@@ -442,6 +460,66 @@ Lưu ý demo: khoá kỳ trên **Tháng 10** (chỉ khoá được tháng đã k
 (`+227860`, `+216140`) từng tạo 8 cặp nhân viên trùng tên; ngày 04/11/2026 đã đổi tên đệm 8 tài khoản `+216140` qua API
 (email giữ nguyên). Chạy lại `npm run seed` trên Demo SME sẽ tạo thêm một đợt nhân viên trùng tên.
 
+## 14. Kết quả lần chạy 29/11/2026 (rà soát trước bảo vệ)
+
+Chạy trên hệ thống thật sau khi dựng lại toàn bộ image (`docker compose up -d --build`, 26 container), có thay đổi
+"người được giao việc phải thuộc tổ chức" của project-task-service (`Technical_Spec.md` §31).
+
+| Kịch bản | Kết quả |
+|---|---|
+| 01 Auth + IAM | 31/31 PASS |
+| 02 HRM | 28/28 PASS |
+| 03 Dự án/công việc | **23/23 PASS** (thêm 5 kiểm tra người ngoài tổ chức → 404 `USER_NOT_FOUND`) |
+| 04 Tài liệu | 55/55 PASS |
+| 05 CRM + Kho | 27/27 PASS — toàn bộ API Kho qua Gateway |
+| 06 Analytics + nhắn tin | 24/24 PASS |
+| 07 Chatbot (phần không tốn hạn ngạch) | 12/12 PASS |
+| 09 Giao diện | 32/32 PASS, 0 phản hồi 429; `/products`, `/warehouse` mở được bằng cả 3 vai trò |
+| 11 Kỳ công | 156/156 PASS sau khi sửa kịch bản (lần đầu 114/116, xem dưới) |
+| **12 Hiệu năng (mới)** | **19/19 PASS** — số đo ở dưới |
+
+08 và phần 2 của 07 (tốn hạn ngạch Gemini) và 10 (ảnh khuôn mặt) không chạy lại: không có thay đổi ở các phần đó.
+
+**Lỗi ở kịch bản 11 (không phải lỗi hệ thống), đã sửa:** kiểm tra `isNewMember` thiếu chặn cuối tháng; phần "người
+đã vô hiệu hoá nhưng có chấm công" chèn chấm công trước ngày vào làm của tài khoản "người mới" (vào làm 04/11/2026,
+kịch bản xem tháng 10) nên máy chủ bỏ qua đúng thiết kế; hai câu SQL ghi cứng ngày "-31". Lần chạy đầu còn một lỗi
+`fetch failed` (cổng Docker Desktop reset vài phút sau khi dựng lại stack, không service nào khởi động lại), không lặp lại.
+
+**Độ trễ "mời thành viên → giao việc được"** (script tạm trên tổ chức E2E, tự dọn): 3 mẫu 1,8 / 2,4 / 2,4 giây;
+trước đó nhận 404 vì `dim_user` của project-task-service chưa nhận `USER_REGISTERED`.
+
+**Số đo hiệu năng** (`12-performance.js`, Demo SME: 25 người dùng, 5 dự án, 44 công việc):
+
+| Service | Endpoint | n | p50 (ms) | p95 (ms) | max (ms) |
+|---|---|---|---|---|---|
+| iam | `GET /users?limit=100` | 30 | 22 | 35 | 162 |
+| analytics | `GET /analytics/summary?range=30d` | 30 | 8 | 18 | 33 |
+| analytics | `GET /analytics/task-trend?range=30d` | 30 | 9 | 14 | 15 |
+| project-task | `GET /projects?limit=20` | 30 | 13 | 25 | 38 |
+| project-task | `GET /tasks?limit=50` | 30 | 13 | 24 | 30 |
+| document | `GET /files?limit=20` | 30 | 9 | 15 | 15 |
+| crm | `GET /customers?limit=20` | 30 | 11 | 28 | 53 |
+| inventory | `GET /products?limit=20` | 30 | 12 | 24 | 39 |
+| hrm | `GET /leave-requests/me/balance` | 30 | 11 | 19 | 20 |
+| hrm | `GET /attendance/me?limit=5` | 30 | 9 | 23 | 42 |
+| notification | `GET /notifications?limit=20` | 30 | 11 | 18 | 26 |
+| messaging | `GET /conversations?limit=100` | 30 | 12 | 26 | 39 |
+| ml | `GET /ml/face/enrollment` | 30 | 10 | 17 | 17 |
+| ml | `POST /ml/anomalies?range=30d` | 5 | 128 | 153 | 153 |
+| iam | `POST /auth/login` | 10 | 85 | 100 | 100 |
+
+Dashboard (Chromium, tải lại cả trang 6 lần, tới khi request API cuối cùng trả về): Org Admin 16 request, trung vị
+**171 ms**, tối đa 272 ms; Employee 13 request, trung vị **128 ms**, tối đa 279 ms. Request chậm nhất mỗi lần là
+`task-status-breakdown`, `projects?limit=500` hoặc `users?limit=200` (43–121 ms). Đo từ máy host, cache Redis đã ấm;
+không đo thông lượng.
+
+**Playwright (`e2e/`, `--retries=0`):** lần đầu 15/18, sau khi sửa **18/18**. `admin-members` (bảng rộng hơn 1280 px, cuộn
+ngang lúc bấm làm menu vừa mở tự đóng), `projects-and-tasks` (2 PATCH trạng thái tới máy chủ sai thứ tự, chỉ khi chạy cả
+bộ), `hrm` (429 vì cả bộ dùng một Org Admin, ~50 giây) là lỗi ở test; `analytics` lộ **lỗi thật**: bảng tổng hợp Phân tích
+thiếu những ngày không nằm trong cửa sổ làm mới 3 ngày (ngày 04/11 của tổ chức E2E; 26/52 giao dịch mua của
+`seed-inventory.js`). Đã làm mới thủ công và Analytics Service nay tự làm mới toàn bộ khi khởi động (`Technical_Spec.md` §31.7);
+kịch bản 06 chạy lại sau khi dựng lại Analytics: 24/24.
+
 ## Lịch sử thay đổi file này
 
 - 24/10/2026: khởi tạo tài liệu — tài khoản theo vai trò, bộ file mẫu, 9 kịch bản kiểm thử sống kèm kết
@@ -458,3 +536,4 @@ Lưu ý demo: khoá kỳ trên **Tháng 10** (chỉ khoá được tháng đã k
   (22 tệp, 7 thư mục, 12 tệp / 286 đoạn RAG); mục 11 (mới) kết quả chạy lại 01–07, 10 và các kiểm tra sống của đợt.
 - **28/10/2026 (mục 12)** — Thêm tổ chức demo thứ hai Nội thất An Gia (`npm run seed:noi-that`): cách tạo, tài khoản, dữ liệu, kết quả lần chạy đầu.
 - **04/11/2026 (mục 4.10, 13)** — Thêm kịch bản `11-timesheet.js` (loại nghỉ, lịch làm việc, kỳ công, ngoại lệ; chỉ tổ chức kiểm thử), lệnh `npm run seed:attendance` và kết quả chạy lại 01–11, Playwright 18/18 (`Technical_Spec.md` §30).
+- **29/11/2026 (mục 4.3, 4.11, 5, 14)** — Kịch bản 03 thêm 5 kiểm tra người ngoài tổ chức (tài khoản `otherOrg` trong `lib.js`, biến `ECAP_OTHER_ORG_EMAIL`); kịch bản mới `12-performance.js` (số đo hiệu năng, chỉ đọc); sửa 3 chỗ phụ thuộc ngày chạy của `11-timesheet.js`; kết quả chạy lại 01–07 (phần 1), 09, 11, 12 và Playwright 18/18; ghi chú làm mới bảng tổng hợp sau `seed:inventory` ở mục 2 (`Technical_Spec.md` §31).
