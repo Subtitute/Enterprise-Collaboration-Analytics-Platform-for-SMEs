@@ -1,5 +1,6 @@
 import { LEAVE_TYPE_RULES, LeaveRequestStatus, LeaveType } from '@app/common-dto';
-import { CalendarBook, countWorkingDaysInYear } from '../work-calendar/work-calendar.util';
+import { CalendarBook } from '../work-calendar/work-calendar.util';
+import { countLeaveDaysInYear } from './leave-days.util';
 
 /** 04/11/2026: phan thuan cua so du phep nam, tach khoi DB de test du cac truong hop bien. */
 export interface YearBalance {
@@ -19,6 +20,9 @@ export interface BalanceRequest {
   endDate: string;
   status: LeaveRequestStatus;
   leaveType: LeaveType;
+  // 10/12/2026: nghi nua ngay.
+  startAfternoon?: boolean | null;
+  endMorning?: boolean | null;
 }
 
 export interface LeavePolicyRules {
@@ -57,7 +61,7 @@ export function computeYearBalance(input: {
   for (const request of input.requests) {
     if (request.id !== undefined && request.id === input.excludeRequestId) continue;
     if (!LEAVE_TYPE_RULES[request.leaveType].deductsBalance) continue;
-    const days = countWorkingDaysInYear(input.book, request.startDate, request.endDate, input.year);
+    const days = countLeaveDaysInYear(input.book, request, input.year);
     if (request.status === LeaveRequestStatus.APPROVED) usedDays += days;
     else if (request.status === LeaveRequestStatus.PENDING) pendingDays += days;
   }

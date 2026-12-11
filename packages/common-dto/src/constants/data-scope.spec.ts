@@ -1,40 +1,69 @@
-import { DEFAULT_ROLE_PERMISSIONS, DefaultRoleName, PERMISSIONS } from '../enums/permission.enum';
-import { normalizeVietnamesePhone, resolveDataScope, resolveRoleLevel } from './data-scope';
+import { DEFAULT_ROLE_PERMISSIONS, DEFAULT_ROLE_SCOPE, DefaultRoleName, PERMISSIONS } from '../enums/permission.enum';
+import {
+  hasOrganizationScope,
+  normalizeVietnamesePhone,
+  resolveDataScope,
+  roleLevelFromScope,
+  scopeDepartmentIds,
+  widestDataScope,
+} from './data-scope';
 
-/** 26/10/2026: pham vi du lieu 3 cap - xem chu thich tai data-scope.ts. */
+/** 08/12/2026: pham vi gan vao vai tro (ky trong JWT) - xem chu thich tai data-scope.ts. */
 describe('resolveDataScope', () => {
-  const dept = 'dept-1';
-
-  it('Org Admin (co USER_MANAGE) luon la toan to chuc, ke ca khi khong thuoc phong ban nao', () => {
-    expect(resolveDataScope(DEFAULT_ROLE_PERMISSIONS[DefaultRoleName.ORG_ADMIN], PERMISSIONS.PROJECT_CREATE, null)).toBe('organization');
+  it('pham vi toan doanh nghiep khong can phong ban', () => {
+    expect(resolveDataScope({ dataScope: 'organization', departmentIds: [] })).toBe('organization');
   });
 
-  it('Manager co quyen cap Manager cua module + co phong ban -> pham vi phong ban', () => {
-    expect(resolveDataScope(DEFAULT_ROLE_PERMISSIONS[DefaultRoleName.MANAGER], PERMISSIONS.PROJECT_CREATE, dept)).toBe('department');
+  it('pham vi phong ban can it nhat 1 phong ban, khong co thi chi con du lieu cua minh', () => {
+    expect(resolveDataScope({ dataScope: 'department', departmentIds: ['d1', 'd2'] })).toBe('department');
+    expect(resolveDataScope({ dataScope: 'department', departmentIds: [] })).toBe('self');
+    expect(resolveDataScope({ dataScope: 'department', departmentId: 'd1' })).toBe('department');
   });
 
-  it('Manager chua duoc gan phong ban -> chi du lieu cua chinh minh', () => {
-    expect(resolveDataScope(DEFAULT_ROLE_PERMISSIONS[DefaultRoleName.MANAGER], PERMISSIONS.PROJECT_CREATE, null)).toBe('self');
+  it('thieu thong tin -> self', () => {
+    expect(resolveDataScope(undefined)).toBe('self');
+    expect(resolveDataScope({ dataScope: 'self', departmentIds: ['d1'] })).toBe('self');
+    expect(resolveDataScope({ departmentId: 'd1' })).toBe('self');
+    expect(hasOrganizationScope(null)).toBe(false);
   });
 
-  it('Employee (khong co quyen cap Manager cua module) -> chi du lieu cua chinh minh du co phong ban', () => {
-    expect(resolveDataScope(DEFAULT_ROLE_PERMISSIONS[DefaultRoleName.EMPLOYEE], PERMISSIONS.PROJECT_CREATE, dept)).toBe('self');
-  });
-
-  it('danh sach quyen null/undefined duoc coi la rong', () => {
-    expect(resolveDataScope(undefined, PERMISSIONS.PROJECT_CREATE, dept)).toBe('self');
-    expect(resolveDataScope(null, PERMISSIONS.PROJECT_CREATE, dept)).toBe('self');
+  it('scopeDepartmentIds uu tien danh sach (ca phong con), token cu chi co departmentId', () => {
+    expect(scopeDepartmentIds({ departmentIds: ['d1', 'd2'], departmentId: 'd1' })).toEqual(['d1', 'd2']);
+    expect(scopeDepartmentIds({ departmentId: 'd1' })).toEqual(['d1']);
+    expect(scopeDepartmentIds({})).toEqual([]);
   });
 });
 
-/** 26/10/2026: muc vai tro + chuan hoa so dien thoai (Technical_Spec.md muc 27.4/27.10). */
-describe('resolveRoleLevel', () => {
-  it('lay muc cao nhat, khong phan biet hoa thuong, rong -> EMPLOYEE', () => {
-    expect(resolveRoleLevel(['Employee', 'Manager'])).toBe('MANAGER');
-    expect(resolveRoleLevel(['manager', 'Org Admin'])).toBe('ORG_ADMIN');
-    expect(resolveRoleLevel(['Employee'])).toBe('EMPLOYEE');
-    expect(resolveRoleLevel([])).toBe('EMPLOYEE');
-    expect(resolveRoleLevel(undefined)).toBe('EMPLOYEE');
+describe('widestDataScope + roleLevelFromScope', () => {
+  it('lay pham vi rong nhat, rong -> self', () => {
+    expect(widestDataScope(['self', 'department'])).toBe('department');
+    expect(widestDataScope(['department', 'organization', 'self'])).toBe('organization');
+    expect(widestDataScope([])).toBe('self');
+    expect(widestDataScope([null, undefined])).toBe('self');
+  });
+
+  it('muc vai tro suy tu pham vi', () => {
+    expect(roleLevelFromScope('organization')).toBe('ORG_ADMIN');
+    expect(roleLevelFromScope('department')).toBe('MANAGER');
+    expect(roleLevelFromScope('self')).toBe('EMPLOYEE');
+  });
+});
+
+describe('vai tro mac dinh', () => {
+  it('Giam doc xem toan doanh nghiep nhung khong giu quyen quan tri he thong', () => {
+    const director = DEFAULT_ROLE_PERMISSIONS[DefaultRoleName.DIRECTOR];
+    expect(DEFAULT_ROLE_SCOPE[DefaultRoleName.DIRECTOR]).toBe('organization');
+    expect(director).toContain(PERMISSIONS.LEAVE_REQUEST_APPROVE);
+    expect(director).toContain(PERMISSIONS.ANALYTICS_VIEW);
+    expect(director).not.toContain(PERMISSIONS.USER_MANAGE);
+    expect(director).not.toContain(PERMISSIONS.ROLE_MANAGE);
+    expect(director).not.toContain(PERMISSIONS.SYSTEM_MANAGE);
+  });
+
+  it('pham vi mac dinh: Quan tri vien/Giam doc toan DN, Truong phong theo phong, Nhan vien ca nhan', () => {
+    expect(DEFAULT_ROLE_SCOPE[DefaultRoleName.ORG_ADMIN]).toBe('organization');
+    expect(DEFAULT_ROLE_SCOPE[DefaultRoleName.MANAGER]).toBe('department');
+    expect(DEFAULT_ROLE_SCOPE[DefaultRoleName.EMPLOYEE]).toBe('self');
   });
 });
 

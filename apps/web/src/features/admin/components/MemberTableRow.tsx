@@ -10,40 +10,24 @@ import { EditIcon, MoreVerticalIcon, RefreshIcon, TrashIcon, UserIcon } from '@/
 import { formatPhone } from '@/lib/phone';
 import { FaceStatusBadge } from '@/features/face/components/FaceStatusBadge';
 import type { FaceStatus, User } from '@/types';
+import { formatRoleName } from '../roles-permissions.constants';
 
 /**
  * Chuẩn hóa nhãn và màu sắc ngữ cảnh cho Role Badge:
- * - Admin: bg-accent-soft text-accent border-accent/20
+ * - Admin/Giám đốc: bg-accent-soft text-accent border-accent/20
  * - Manager: bg-info-soft text-info border-info/20
- * - Employee: bg-subtle text-secondary border-border-subtle
+ * - Employee/vai trò tự tạo: bg-subtle text-secondary border-border-subtle
+ * 08/12/2026: so khớp CHÍNH XÁC tên 4 vai trò hệ thống (formatRoleName), vai trò tự tạo hiện đúng tên.
  */
 export function getRoleBadgeConfig(roleName: string, t?: (key: string) => string) {
-  const lower = roleName.trim().toLowerCase();
-  if (lower.includes('admin')) {
-    const label = (t ?? i18nT)('admin:roles.orgAdmin');
-    return {
-      label,
-      className: 'bg-accent-soft text-accent border border-accent/20 font-medium',
-    };
+  const label = formatRoleName(roleName, t ?? i18nT);
+  if (roleName === 'Org Admin' || roleName === 'Director') {
+    return { label, className: 'bg-accent-soft text-accent border border-accent/20 font-medium' };
   }
-  if (lower.includes('manager')) {
-    const label = (t ?? i18nT)('admin:roles.manager');
-    return {
-      label,
-      className: 'bg-info-soft text-info border border-info/20 font-medium',
-    };
+  if (roleName === 'Manager') {
+    return { label, className: 'bg-info-soft text-info border border-info/20 font-medium' };
   }
-  if (lower.includes('employee')) {
-    const label = (t ?? i18nT)('admin:roles.employee');
-    return {
-      label,
-      className: 'bg-bg-subtle text-text-secondary border border-border-subtle font-medium',
-    };
-  }
-  return {
-    label: roleName,
-    className: 'bg-bg-subtle text-text-secondary border border-border-subtle font-medium',
-  };
+  return { label, className: 'bg-bg-subtle text-text-secondary border border-border-subtle font-medium' };
 }
 
 interface MemberTableRowProps {
@@ -86,7 +70,8 @@ export const MemberTableRow = memo(function MemberTableRow({
           <Avatar name={u.fullName} src={u.avatarUrl} size="sm" className="h-8 w-8 text-[11px] bg-accent-soft text-accent" />
           <div className="min-w-0">
             <p className="truncate font-medium text-[13px] text-text-primary">{u.fullName}</p>
-            <p className="truncate text-[12px] text-text-tertiary">{u.email}</p>
+            {/* 08/12/2026: chuc danh (neu co) truoc email. */}
+            <p className="truncate text-[12px] text-text-tertiary">{u.jobTitle ? `${u.jobTitle} · ${u.email}` : u.email}</p>
           </div>
         </div>
       </TableCell>

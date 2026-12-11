@@ -1,5 +1,6 @@
 /// Khop voi LeaveRequestStatus (packages/common-dto/src/enums/leave-request-status.enum.ts).
-enum LeaveRequestStatus { pending, approved, rejected }
+/// 10/12/2026: them cancelled - nguoi nop tu huy (truoc day may chu luu thanh REJECTED).
+enum LeaveRequestStatus { pending, approved, rejected, cancelled }
 
 LeaveRequestStatus _statusFromJson(String raw) {
   switch (raw) {
@@ -7,6 +8,8 @@ LeaveRequestStatus _statusFromJson(String raw) {
       return LeaveRequestStatus.approved;
     case 'REJECTED':
       return LeaveRequestStatus.rejected;
+    case 'CANCELLED':
+      return LeaveRequestStatus.cancelled;
     default:
       return LeaveRequestStatus.pending;
   }
@@ -18,6 +21,8 @@ String leaveRequestStatusLabelVi(LeaveRequestStatus status) {
       return 'Đã duyệt';
     case LeaveRequestStatus.rejected:
       return 'Đã từ chối';
+    case LeaveRequestStatus.cancelled:
+      return 'Đã hủy';
     case LeaveRequestStatus.pending:
       return 'Chờ duyệt';
   }
@@ -45,6 +50,9 @@ class LeaveRequest {
   final String leaveType;
   final LeaveRequestStatus status;
   final String? decisionNote;
+  // 10/12/2026: nghi nua ngay - ngay dau chi nghi chieu / ngay cuoi chi nghi sang.
+  final bool startAfternoon;
+  final bool endMorning;
 
   LeaveRequest({
     required this.id,
@@ -54,6 +62,8 @@ class LeaveRequest {
     this.leaveType = leaveTypeDefault,
     required this.status,
     required this.decisionNote,
+    this.startAfternoon = false,
+    this.endMorning = false,
   });
 
   factory LeaveRequest.fromJson(Map<String, dynamic> json) {
@@ -65,6 +75,8 @@ class LeaveRequest {
       leaveType: json['leaveType'] as String? ?? leaveTypeDefault,
       status: _statusFromJson(json['status'] as String),
       decisionNote: json['decisionNote'] as String?,
+      startAfternoon: json['startAfternoon'] as bool? ?? false,
+      endMorning: json['endMorning'] as bool? ?? false,
     );
   }
 }

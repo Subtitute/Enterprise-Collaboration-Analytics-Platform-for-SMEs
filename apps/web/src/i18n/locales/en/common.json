@@ -2,8 +2,7 @@
   "language": {
     "switcherLabel": "Language",
     "vi": "Tiếng Việt",
-    "en": "English",
-    "ja": "日本語"
+    "en": "English"
   },
   "actions": {
     "cancel": "Cancel",
@@ -111,6 +110,11 @@
   "session": {
     "restoring": "Restoring your session…"
   },
+  "modules": {
+    "disabledTitle": "This module is not enabled",
+    "disabledDescription": "The system administrator has not enabled this module in ECAP_MODULES. Contact your administrator if your company needs it.",
+    "backToDashboard": "Back to home"
+  },
   "nav": {
     "home": "Home",
     "attendance": "Attendance",
@@ -118,6 +122,10 @@
     "messages": "Messages",
     "analytics": "Reports & Analytics",
     "admin": "Administration",
+    "payroll": "Payroll & Contracts",
+    "contracts": "Employment contracts",
+    "offboarding": "Offboarding",
+    "accounting": "Accounting",
     "mainAria": "Main navigation",
     "homeGroupAria": "Home group navigation",
     "homeAccordionExpandAria": "Expand home list",
@@ -135,7 +143,8 @@
       "customers": "Customers",
       "products": "Product Catalog",
       "warehouse": "Warehouse"
-    }
+    },
+    "trash": "Trash"
   },
   "datePicker": {
     "openCalendarAria": "Open calendar",

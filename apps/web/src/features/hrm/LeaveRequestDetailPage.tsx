@@ -4,13 +4,13 @@ import { Avatar } from '@/components/ui/Avatar';
 import { QueryState } from '@/components/ui/QueryState';
 import { FullPageSpinner } from '@/components/ui/Spinner';
 import { ChevronLeftIcon } from '@/components/ui/Icons';
-import { formatDate } from '@/lib/utils';
+
 import { useUserNameMap } from '@/hooks/useOrgUsers';
 import { usePermissions } from '@/stores/auth.store';
 import { PERMISSIONS } from '@/constants/permissions';
 import { useEmployeeLeaveRequestsQuery } from './hooks';
 import { LeaveTypeBadge, LeaveStatusBadge } from './LeaveRequestsPage';
-import { getLeaveDisplay, getLeaveWorkingDays } from './components/leave-shared';
+import { formatLeaveRange, getLeaveDisplay, getLeaveWorkingDays } from './components/leave-shared';
 
 /**
  * 03/10/2026: trang chi tiet lich su nghi phep cua 1 nhan vien (/leave-requests/:userId) - CHI
@@ -88,7 +88,7 @@ export default function LeaveRequestDetailPage() {
                     {/* Dòng 1: dải ngày mono 13/500 text-primary + • + {n} ngày mono 12/400 text-secondary */}
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <span className="font-mono text-[13px] font-medium text-text-primary tabular-nums">
-                        {formatDate(request.startDate)} – {formatDate(request.endDate)}
+                        {formatLeaveRange(request, t)}
                       </span>
                       {days > 0 && (
                         <>

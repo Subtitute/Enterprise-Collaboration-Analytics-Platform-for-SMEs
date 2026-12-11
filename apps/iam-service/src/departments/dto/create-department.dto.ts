@@ -5,9 +5,12 @@ export class CreateDepartmentDto {
   @IsNotEmpty()
   name: string;
 
-  // 17/09/2026: id nguoi dung duoc chon lam truong bo phan (xem Department.managerId) - tuy chon,
-  // co the tao phong ban ma chua gan nguoi phu trach.
   @IsOptional()
   @IsUUID()
   managerId?: string;
+
+  // 08/12/2026: phong cha (cay phong ban) - null/khong gui = cap cao nhat.
+  @IsOptional()
+  @IsUUID()
+  parentId?: string | null;
 }

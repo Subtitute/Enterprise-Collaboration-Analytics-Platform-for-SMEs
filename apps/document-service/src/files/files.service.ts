@@ -9,6 +9,8 @@ import { Folder } from '../entities/folder.entity';
 // 28/07/2026: dung chung logic canAccessFolder voi FoldersService - xem folder-access.service.ts.
 import { AccessContext, FolderAccessService } from '../folders/folder-access.service';
 import { OutboxService } from '../outbox/outbox.service';
+import { TrashService } from '@app/common-guard';
+import { snapshotFiles } from '../trash/document-trash';
 import { MinioService } from '../minio/minio.service';
 import { ShareFileDto } from './dto/share-file.dto';
 import { buildObjectKey } from './utils/object-key.util';
@@ -70,6 +72,8 @@ export class FilesService {
     private readonly minioService: MinioService,
     // 28/07/2026: dung chung logic canAccessFolder voi FoldersService (xem folder-access.service.ts).
     private readonly folderAccessService: FolderAccessService,
+    // 10/12/2026: thung rac - xem trash/document-trash.ts.
+    private readonly trashService: TrashService,
   ) {}
 
   /**
@@ -595,14 +599,16 @@ export class FilesService {
     // bai da biet o Technical_Spec.md muc 14, von it nhat con duoc log lai). Khoa dong bo hoa: doc
     // lai FileMeta VOI `lock: { mode: 'pessimistic_write' }` TRUOC khi doc FileVersion, dam bao 2
     // ham nay khong con chay xen ke tren cung 1 file.
-    const versions = await this.dataSource.transaction(async (manager) => {
+    // 10/12/2026: chup tep (kem phien ban, chia se) vao thung rac roi moi xoa; object MinIO giu lai toi khi xoa han
+    // (DocumentTrashHandlers.purge) de con khoi phuc duoc.
+    await this.dataSource.transaction(async (manager) => {
       const fileMeta = await manager.findOne(FileMeta, {
         where: { id, organizationId },
         lock: { mode: 'pessimistic_write' },
       });
       if (!fileMeta) throw new NotFoundException({ message: 'Khong tim thay file', errorCode: ERROR_CODES.FILE_NOT_FOUND });
 
-      const versionsInTx = await manager.find(FileVersion, { where: { fileId: id } });
+      await this.trashService.record(manager, { organizationId, entityType: 'file', entityId: id, title: fileMeta.fileName, snapshot: { ...(await snapshotFiles(manager, [id])) }, deletedBy: actorId });
 
       // Cascade xoa FileVersion + FileShare o tang DB (onDelete: CASCADE tren ca 2 entity).
       await manager.remove(fileMeta);
@@ -614,14 +620,6 @@ export class FilesService {
         producer: PRODUCER,
         payload: payload as unknown as Record<string, unknown>,
       });
-
-      return versionsInTx;
     });
-
-    for (const version of versions) {
-      await this.minioService
-        .removeObject(version.objectKey)
-        .catch((err) => this.logger.warn(`Khong the xoa object MinIO ${version.objectKey}: ${err}`));
-    }
   }
 }

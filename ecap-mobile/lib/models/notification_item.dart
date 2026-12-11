@@ -1,4 +1,4 @@
-/// Khop voi Notification schema (apps/notification-service/src/notifications/schemas).
+/// Khop voi entity Notification (apps/notification-service/src/notifications/notification.entity.ts).
 class NotificationItem {
   final String id;
   final String title;

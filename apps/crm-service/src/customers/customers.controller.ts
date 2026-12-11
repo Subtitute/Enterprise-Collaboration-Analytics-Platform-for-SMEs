@@ -19,28 +19,18 @@ export class CustomersController {
   @RequirePermissions(PERMISSIONS.CUSTOMER_VIEW)
   findAll(
     @CurrentUser('organizationId') organizationId: string,
-    // 17/09/2026: can them userId/permissions cua nguoi goi de CustomersService.findAll() gioi han
-    // Employee chi thay khach hang minh phu trach (xem chu thich tai service).
-    @CurrentUser('userId') callerId: string,
-    @CurrentUser('permissions') callerPermissions: string[],
+    // 17/09/2026: Employee chi thay khach hang minh phu trach. 08/12/2026: truyen ca ngu canh nguoi goi
+    // (pham vi du lieu cua vai tro + cac phong ban trong pham vi) thay vi tung truong rieng le.
+    @CurrentUser() caller: AuthContext,
     @Query() query: CustomerQueryDto,
-    // 26/10/2026: phong ban cua nguoi goi (JWT) - Manager thay khach hang cua phong ban minh.
-    @CurrentUser('departmentId') departmentId: string | null,
   ) {
-    return this.customersService.findAll(organizationId, query, callerId, callerPermissions, departmentId ?? null);
+    return this.customersService.findAll(organizationId, query, toScopeCaller(caller));
   }
 
   @Get(':id')
   @RequirePermissions(PERMISSIONS.CUSTOMER_VIEW)
-  findOne(
-    @CurrentUser('organizationId') organizationId: string,
-    @CurrentUser('userId') callerId: string,
-    @CurrentUser('permissions') callerPermissions: string[],
-    @Param('id') id: string,
-    // 26/10/2026: xem findAll() o tren.
-    @CurrentUser('departmentId') departmentId: string | null,
-  ) {
-    return this.customersService.findById(organizationId, id, callerId, callerPermissions, departmentId ?? null);
+  findOne(@CurrentUser('organizationId') organizationId: string, @CurrentUser() caller: AuthContext, @Param('id') id: string) {
+    return this.customersService.findById(organizationId, id, toScopeCaller(caller));
   }
 
   @Post()

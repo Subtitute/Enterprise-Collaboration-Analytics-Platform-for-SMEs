@@ -1,3 +1,5 @@
+import { parseEnabledModules } from '@app/common-dto';
+
 export default () => ({
   port: parseInt(process.env.PORT ?? '3005', 10),
   db: {
@@ -9,11 +11,6 @@ export default () => ({
   },
   kafka: {
     broker: process.env.KAFKA_BROKER ?? 'localhost:9092',
-  },
-  redis: {
-    host: process.env.REDIS_HOST ?? 'localhost',
-    port: parseInt(process.env.REDIS_PORT ?? '6379', 10),
-    password: process.env.REDIS_PASSWORD,
   },
   jwt: {
     // Chi can access secret - Analytics Service khong phat hanh token, chi verify
@@ -43,6 +40,26 @@ export default () => ({
   // nhanh - xac minh song 24/10/2026: gemini-flash-latest > 40s/vong (qua tai), gemini-flash-lite-latest
   // ~1-2s/vong, ca 2 deu ho tro function calling. gatewayUrl: Gateway CONG KHAI ma tool goi lai kem
   // JWT nguoi hoi (trong Docker la http://gateway:3000).
+  // 11/12/2026: them Claude (SDK @anthropic-ai/sdk) va ChatGPT (OpenAI) - nguoi dung tu dua khoa cua minh
+  // vao .env, khoa nao trong thi bo qua. LLM_PROVIDER_ORDER: thu tu thu, het han ngach/loi tu chuyen sang
+  // nha cung cap ke tiep (xem src/llm/llm-providers.ts).
+  llm: {
+    providerOrder: process.env.LLM_PROVIDER_ORDER,
+  },
+  anthropic: {
+    apiKey: process.env.ANTHROPIC_API_KEY,
+    model: process.env.ANTHROPIC_MODEL ?? 'claude-opus-5-5',
+  },
+  openai: {
+    apiKey: process.env.OPENAI_API_KEY,
+    model: process.env.OPENAI_MODEL ?? 'gpt-5-mini',
+  },
+  // 11/12/2026: chu ky lam moi phan tich nen cho to chuc co du lieu moi (giay) - xem live-analysis/.
+  analysis: {
+    refreshSeconds: parseInt(process.env.ANALYSIS_REFRESH_SECONDS ?? '300', 10),
+  },
+  // 11/12/2026: module tuy chon dang bat (ECAP_MODULES) - Chat bot chi khai bao tool cua module bat.
+  modules: parseEnabledModules(process.env.ECAP_MODULES),
   chatbot: {
     geminiModel: process.env.CHATBOT_GEMINI_MODEL ?? 'gemini-flash-lite-latest',
     gatewayUrl: process.env.CHATBOT_GATEWAY_URL ?? 'http://localhost:3000',

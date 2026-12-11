@@ -16,7 +16,7 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiConsumes, ApiTags } from '@nestjs/swagger';
 import { CurrentUser, RequirePermissions } from '@app/common-guard';
-import { AuthContext, ERROR_CODES, PaginationQueryDto, PERMISSIONS, resolveDataScope } from '@app/common-dto';
+import { AuthContext, ERROR_CODES, PaginationQueryDto, PERMISSIONS, resolveDataScope, scopeDepartmentIds } from '@app/common-dto';
 import { MAX_AVATAR_SIZE_BYTES, ProfileCaller, UsersService } from './users.service';
 import { InviteUserDto } from './dto/invite-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
@@ -34,6 +34,9 @@ function toProfileCaller(caller: AuthContext): ProfileCaller {
     userId: caller.userId,
     permissions: caller.permissions ?? [],
     departmentId: caller.departmentId ?? null,
+    // 08/12/2026: pham vi du lieu gan vao vai tro (JWT) - xem data-scope.ts.
+    dataScope: caller.dataScope,
+    departmentIds: caller.departmentIds ?? [],
     isSuperAdmin: caller.isSuperAdmin === true,
   };
 }
@@ -76,11 +79,7 @@ export class UsersController {
   // UsersService.findAll().
   @Get()
   findAll(@CurrentUser('organizationId') organizationId: string, @Query() query: PaginationQueryDto, @CurrentUser() caller: AuthContext) {
-    return this.usersService.findAll(organizationId, query, {
-      userId: caller.userId,
-      permissions: caller.permissions ?? [],
-      departmentId: caller.departmentId ?? null,
-    });
+    return this.usersService.findAll(organizationId, query, toProfileCaller(caller));
   }
 
   // 22/07/2026: truoc day endpoint nay cung hoan toan khong co guard - bat ky nhan vien da xac
@@ -129,23 +128,22 @@ export class UsersController {
 
   @Get(':id')
   findOne(
-    @CurrentUser('organizationId') organizationId: string,
-    @CurrentUser('userId') callerId: string,
-    @CurrentUser('permissions') callerPermissions: string[],
+    @CurrentUser() caller: AuthContext,
     // 25/07/2026: them uuidParamPipe() de tra 400 Vietnamese ro rang khi :id sai dinh dang, thay
     // vi de QueryFailedError tho tu Postgres roi xuong 500 chung chung (loi MINOR, review
     // 25/07/2026) - xem chu thich chi tiet trong common/uuid-param.pipe.ts.
     @Param('id', uuidParamPipe()) id: string,
-    // 26/10/2026: phong ban cua nguoi goi (JWT) - Manager xem duoc ho so day du cua thanh vien phong ban minh.
-    @CurrentUser('departmentId') callerDepartmentId: string | null = null,
   ) {
-    const isSelf = id === callerId;
-    const canManageUsers = (callerPermissions ?? []).includes(PERMISSIONS.USER_MANAGE);
-    if (isSelf || canManageUsers) return this.usersService.findById(organizationId, id);
-    // 26/10/2026: Manager (USER_INVITE + co phong ban) - them nhanh "cung phong ban" (cao hon Employee,
-    // thap hon Org Admin); ngoai phong ban van 403 (kiem tra trong service vi can doc ban ghi dich).
-    if (callerDepartmentId && resolveDataScope(callerPermissions, PERMISSIONS.USER_INVITE, callerDepartmentId) === 'department') {
-      return this.usersService.findByIdInDepartment(organizationId, id, callerDepartmentId);
+    const organizationId = caller.organizationId;
+    const isSelf = id === caller.userId;
+    const canManageUsers = (caller.permissions ?? []).includes(PERMISSIONS.USER_MANAGE);
+    // 08/12/2026: vai tro pham vi toan doanh nghiep (vd Giam doc) cung xem duoc ho so day du.
+    const scope = resolveDataScope(caller);
+    if (isSelf || canManageUsers || scope === 'organization') return this.usersService.findById(organizationId, id);
+    // 26/10/2026: nhanh "cung phong ban" (cao hon Employee, thap hon Org Admin); ngoai phong ban van 403.
+    // 08/12/2026: pham vi phong ban theo vai tro, gom ca phong con.
+    if (scope === 'department') {
+      return this.usersService.findByIdInDepartment(organizationId, id, scopeDepartmentIds(caller));
     }
     throw new ForbiddenException({
       message: 'Ban chi co the xem ho so cua chinh minh',
@@ -164,8 +162,10 @@ export class UsersController {
     @Body() dto: InviteUserDto,
     // 26/10/2026: Manager moi -> phong ban ep ve phong cua Manager (UsersService.invite()).
     @CurrentUser('departmentId') callerDepartmentId: string | null = null,
+    // 08/12/2026: hoac 1 phong con trong pham vi cua ho.
+    @CurrentUser('departmentIds') callerDepartmentIds: string[] = [],
   ) {
-    return this.usersService.invite(organizationId, dto, callerPermissions ?? [], callerDepartmentId ?? null);
+    return this.usersService.invite(organizationId, dto, callerPermissions ?? [], callerDepartmentId ?? null, callerDepartmentIds ?? []);
   }
 
   @Patch(':id')

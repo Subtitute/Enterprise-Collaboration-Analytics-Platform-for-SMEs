@@ -56,6 +56,8 @@ class _AttendancePageState extends State<AttendancePage> {
   bool _loading = true;
   bool _submitting = false;
   String? _errorMessage;
+  // 11/12/2026: ca duoc xep hom nay (bang xep ca); null = theo lich, khong hien.
+  String? _todayShift;
 
   @override
   void initState() {
@@ -77,10 +79,35 @@ class _AttendancePageState extends State<AttendancePage> {
         _history = page.data;
         _today = todayMatches.isEmpty ? null : todayMatches.first;
       });
+      await _loadTodayShift(todayKey);
     } on ApiException catch (e) {
       setState(() => _errorMessage = e.message);
     } finally {
       if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  /// 11/12/2026: ca hom nay - loi khong lam hong man cham cong (chi la thong tin them).
+  Future<void> _loadTodayShift(String today) async {
+    try {
+      final roster = await widget.apiClient.getList('/work-calendar/roster/me', query: {'from': today, 'to': today});
+      String? label;
+      if (roster.isNotEmpty) {
+        final shiftId = (roster.first as Map<String, dynamic>)['shiftId'] as String?;
+        if (shiftId == null) {
+          label = 'Hôm nay bạn được xếp nghỉ';
+        } else {
+          final shifts = await widget.apiClient.getList('/work-calendar/shifts');
+          final shift = shifts.cast<Map<String, dynamic>>().where((s) => s['id'] == shiftId);
+          if (shift.isNotEmpty) {
+            final s = shift.first;
+            label = 'Ca hôm nay: ${s['code']} · ${s['name']} (${s['startTime']}–${s['endTime']})';
+          }
+        }
+      }
+      if (mounted) setState(() => _todayShift = label);
+    } on ApiException {
+      // bo qua
     }
   }
 
@@ -141,6 +168,7 @@ class _AttendancePageState extends State<AttendancePage> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text('Hôm nay', style: Theme.of(context).textTheme.titleMedium),
+                    if (_todayShift != null) Text(_todayShift!, style: const TextStyle(fontWeight: FontWeight.w600)),
                     const SizedBox(height: 8),
                     if (_loading)
                       const Center(child: CircularProgressIndicator())

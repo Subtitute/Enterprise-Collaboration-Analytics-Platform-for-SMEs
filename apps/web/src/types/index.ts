@@ -4,9 +4,17 @@
 // de UI khong vo (crash) neu backend dat ten truong khac di chut it; cac component doc du
 // lieu qua ham trich xuat phong thu (an toan voi undefined) thay vi truy cap truc tiep.
 
+// 08/12/2026: pham vi du lieu gan vao vai tro (toan doanh nghiep / phong ban gom phong con / ca nhan).
+export type DataScope = 'organization' | 'department' | 'self';
+
 export interface Role {
   id: string;
   name: string;
+  // 08/12/2026: vai tro tu tao - systemKey null = vai tro tuy chinh cua doanh nghiep (sua/xoa duoc).
+  systemKey?: string | null;
+  dataScope?: DataScope;
+  description?: string | null;
+  userCount?: number;
 }
 
 export interface AuthUser {
@@ -20,6 +28,9 @@ export interface AuthUser {
   // 16/09/2026: "Super Admin" (tinh nang moi) - true CHI VOI tai khoan quan tri nen tang. Dung de
   // dieu huong dung khu vuc (/platform-admin thay vi /dashboard, xem ProtectedRoute.tsx).
   isSuperAdmin: boolean;
+  // 08/12/2026: pham vi rong nhat trong cac vai tro + chuc danh.
+  dataScope?: DataScope;
+  jobTitle?: string | null;
 }
 
 export interface Organization {
@@ -88,6 +99,8 @@ export interface User {
   phoneNumber?: string | null;
   employeeCode?: string | null;
   roleLevel?: 'ORG_ADMIN' | 'MANAGER' | 'EMPLOYEE';
+  // 08/12/2026: chuc danh (vd "Ke toan truong") - doc lap voi vai tro phan quyen.
+  jobTitle?: string | null;
 }
 
 /** 26/10/2026: trang thai anh nhan dien + dong y (ml-service, Technical_Spec.md muc 27.8). */
@@ -126,6 +139,8 @@ export interface Department {
   // 17/09/2026: "Truong phong" that (Department.managerId, backend) - thay cho kieu doan cu o
   // DepartmentsPage.tsx (quet role name chua "lead/manager/admin", co the doan sai).
   managerId?: string | null;
+  // 08/12/2026: cay phong ban (Khoi -> Phong -> To) - null = cap cao nhat.
+  parentId?: string | null;
 }
 
 export interface Permission {
@@ -348,7 +363,7 @@ export type InsightScope = 'organization' | 'department' | 'project';
 
 // 24/09/2026: Layer 5 Recommendation Engine - mo rong "Nhan xet AI" (POST /analytics/ai-insights,
 // xem AiInsightsService.generateInsights()) de tra ve them "Ke hoach hanh dong" khi request kem
-// du lieu Phat hien bat thuong (AnomalyItem[], xem AnomalySection.tsx).
+// du lieu Phat hien bat thuong (AnomalyItem[]; 11/12/2026: nay lay tu du bao nen cua ml-service).
 export type ActionPlanPriority = 'high' | 'medium' | 'low';
 
 export interface ActionPlanItem {
@@ -390,6 +405,8 @@ export interface AiInsightCandidateSummary {
 export interface AiInsightsResult {
   range: string;
   generatedAt: string;
+  /** 11/12/2026: nha cung cap AI da viet ('claude' | 'gemini' | 'groq' | 'openai') hoac 'rules' (theo quy tac). */
+  source: string;
   insights: StructuredInsight[];
   candidates: AiInsightCandidateSummary[];
 }
@@ -432,11 +449,52 @@ export interface AnomalyItem {
   topDeviation: AnomalyDeviation;
 }
 
-export interface AnomaliesResult {
-  range: string;
+// 11/12/2026: GET /analytics/live-analysis - phan tich nen (thay nut "Tao nhan xet AI"/"Chay phat hien bat thuong").
+// predictions = ket qua mo hinh tu huan luyen cua ml-service (xem apps/analytics-service/src/live-analysis/live-analysis.types.ts).
+export type PredictionMethod = 'ridge' | 'average' | 'none' | 'logistic' | 'stage' | 'rule';
+
+export interface MlPredictions {
   generatedAt: string;
-  sampleSize: number;
-  anomalies: AnomalyItem[];
+  revenue: {
+    method: PredictionMethod;
+    historyDays: number;
+    last30: number;
+    next30: number;
+    wape: number | null;
+    series: { date: string; actual: number | null; forecast: number | null }[];
+  };
+  /** null khi khong co quyen deal:view. */
+  deals: {
+    method: PredictionMethod;
+    trainedOn: number;
+    winRate: number | null;
+    openCount: number;
+    pipelineWeighted: number;
+    pipelineOpenValue: number;
+    items: {
+      dealId: string;
+      title: string | null;
+      value: number;
+      stageName: string | null;
+      stageProbability: number;
+      winProbability: number;
+      expectedCloseDate: string | null;
+    }[];
+  } | null;
+  tasks: {
+    method: PredictionMethod;
+    trainedOn: number;
+    /** null khi xem theo pham vi phong ban (so tong cua ca to chuc). */
+    lateRate: number | null;
+    overdueOpen: number | null;
+    upcomingCount: number | null;
+    items: { taskId: string; projectId: string | null; title: string | null; assigneeId: string | null; dueDate: string; risk: number }[];
+  };
+  anomalies: { sampleSize: number; items: AnomalyItem[] };
+}
+
+export interface LiveAnalysis extends AiInsightsResult {
+  predictions: MlPredictions | null;
 }
 
 // 28/07/2026: kieu du lieu cho GET /failed-events (Dead Letter Queue) - Sự kiện xử lý nội bộ
@@ -517,6 +575,42 @@ export interface Deal {
   ownerUserId: string;
   createdAt: string;
   updatedAt: string;
+  // 10/12/2026: quy trinh va giai doan tu cau hinh (stage o tren chi con la gia tri cu / ket qua).
+  pipelineId?: string | null;
+  stageId?: string | null;
+  pipelineStage?: PipelineStage | null;
+}
+
+// 10/12/2026: quy trinh ban hang tu cau hinh.
+export type PipelineStageKind = 'OPEN' | 'WON' | 'LOST';
+
+export interface PipelineStage {
+  id: string;
+  pipelineId: string;
+  name: string;
+  kind: PipelineStageKind;
+  probability: number;
+  sortOrder: number;
+  dealCount?: number;
+}
+
+export interface SalesPipeline {
+  id: string;
+  name: string;
+  description: string | null;
+  isActive: boolean;
+  isDefault: boolean;
+  sortOrder: number;
+  stages: PipelineStage[];
+}
+
+export interface DealForecast {
+  pipelineId: string | null;
+  openDeals: number;
+  total: number;
+  weighted: number;
+  byStage: Array<{ stageId: string; name: string; probability: number; count: number; total: number; weighted: number }>;
+  byMonth: Array<{ month: string | null; count: number; total: number; weighted: number }>;
 }
 
 // 05/08/2026: HRM-lite (cham cong photo-proof, nghi phep) - Technical_Spec.md muc 17.
@@ -542,7 +636,8 @@ export interface Attendance {
   updatedAt: string;
 }
 
-export type LeaveRequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+// 10/12/2026: CANCELLED - nguoi nop tu huy (truoc day hien la REJECTED).
+export type LeaveRequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
 
 // 20/08/2026: LEAVE_REQUEST_STATUS_LABEL_VI (map tinh, chi tieng Viet) da bo - rollout i18n, dung
 // t('hrm:enums.leaveRequestStatus.'+status) qua useTranslation() thay the.
@@ -560,6 +655,9 @@ export interface LeaveRequest {
   // thieu, khi do giao dien lui ve parseLeaveReason()/calculateWorkingDays().
   leaveType?: LeaveType;
   workingDays?: number;
+  // 10/12/2026: nghi nua ngay - ngay dau chi nghi chieu / ngay cuoi chi nghi sang.
+  startAfternoon?: boolean;
+  endMorning?: boolean;
   status: LeaveRequestStatus;
   approverId?: string | null;
   decisionNote?: string | null;
@@ -764,6 +862,39 @@ export interface WorkSchedule {
   breakMinutes: number;
 }
 
+// 11/12/2026: nhieu lich lam viec (gan theo phong ban/nguoi), ca va bang xep ca.
+export interface WorkScheduleItem extends WorkSchedule {
+  id: string;
+  name: string;
+  isDefault: boolean;
+  hoursPerDay: number;
+}
+
+export interface WorkScheduleAssignment {
+  targetType: 'DEPARTMENT' | 'USER';
+  targetId: string;
+  scheduleId: string;
+}
+
+export interface WorkShift {
+  id: string;
+  name: string;
+  code: string;
+  startTime: string; // HH:mm, endTime <= startTime nghia la qua nua dem
+  endTime: string;
+  breakMinutes: number;
+  lateGraceMinutes: number;
+  earlyLeaveGraceMinutes: number;
+  isActive: boolean;
+}
+
+/** shiftId null = ngay nghi theo bang xep ca. */
+export interface RosterEntry {
+  userId: string;
+  workDate: string;
+  shiftId: string | null;
+}
+
 export interface TimesheetRow {
   userId: string;
   departmentId?: string | null;
@@ -810,6 +941,10 @@ export interface TimesheetDay {
   otHours: number;
   isManual: boolean;
   note?: string | null;
+  // 10/12/2026: ngay chia doi (nghi nua ngay); thieu o ban chup ky cong cu.
+  halves?: { morning: TimesheetSymbol | null; afternoon: TimesheetSymbol | null } | null;
+  // 11/12/2026: ca duoc xep ngay nay (bang xep ca); null/thieu = theo lich.
+  shift?: { code: string; name: string } | null;
 }
 
 export interface TimesheetUserDetail {

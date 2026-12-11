@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { CORRELATION_ID_HEADER, PERMISSIONS } from '@app/common-dto';
-import { ToolDefinition } from './llm/llm.types';
+import { CORRELATION_ID_HEADER, PERMISSIONS, type OptionalModule } from '@app/common-dto';
+import { ToolDefinition } from '../llm/llm.types';
 import { toGmt7DateString, toGmt7TimeString } from './utils/gmt7.util';
 
 // Tran do dai ket qua 1 tool dua vao LLM - giu prompt gon (do tre/han ngach token), dong thoi gioi han
@@ -50,6 +50,8 @@ interface ChatbotTool extends ToolDefinition {
   /** Chi KHAI BAO tool cho model khi nguoi hoi co quyen nay (tranh model goi tool chac chan bi 403) -
    *  KHONG thay the RBAC: Gateway/service dich van tu kiem tra quyen o moi lan goi. */
   requiredPermission?: string;
+  /** 11/12/2026: module tuy chon phai bat (ECAP_MODULES) - module tat thi khong khai bao tool cho model. */
+  module?: OptionalModule;
 }
 
 const TOOLS: ChatbotTool[] = [
@@ -97,11 +99,13 @@ const TOOLS: ChatbotTool[] = [
     // 04/11/2026: them "dang cho duyet" - remainingDays da tru ca don dang cho.
     description: 'Lấy số ngày nghỉ phép năm của chính người dùng trong năm hiện tại: số ngày được hưởng, đã dùng, đang chờ duyệt và còn lại.',
     parameters: { type: 'object', properties: {} },
+    module: 'hrm',
   },
   {
     name: 'get_my_attendance_today',
     description: 'Lấy tình trạng chấm công HÔM NAY của chính người dùng: đã check-in/check-out chưa và vào lúc mấy giờ.',
     parameters: { type: 'object', properties: {} },
+    module: 'hrm',
   },
 ];
 
@@ -147,9 +151,12 @@ export class ChatbotToolsService {
   constructor(private readonly configService: ConfigService) {}
 
   getDefinitions(permissions: string[]): ToolDefinition[] {
-    return TOOLS.filter((tool) => !tool.requiredPermission || permissions.includes(tool.requiredPermission)).map(
-      ({ requiredPermission: _requiredPermission, ...definition }) => definition,
-    );
+    const modules = this.configService.get<OptionalModule[]>('modules') ?? [];
+    return TOOLS.filter(
+      (tool) =>
+        (!tool.requiredPermission || permissions.includes(tool.requiredPermission)) &&
+        (!tool.module || modules.includes(tool.module)),
+    ).map(({ requiredPermission: _requiredPermission, module: _module, ...definition }) => definition);
   }
 
   async execute(name: string, args: Record<string, unknown>, ctx: ToolContext, timeoutMs: number): Promise<ToolExecution> {

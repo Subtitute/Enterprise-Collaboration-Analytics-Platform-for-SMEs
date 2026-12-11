@@ -22,14 +22,10 @@ export class ProjectsController {
   findAll(
     @CurrentUser('organizationId') organizationId: string,
     @Query() query: ProjectQueryDto,
-    // 17/09/2026: can userId/permissions cua nguoi goi de ProjectsService.findAll() tu gioi han
-    // ket qua cho Employee (khong co PROJECT_CREATE) - xem chu thich chi tiet tai findAll().
-    @CurrentUser('userId') userId: string,
-    @CurrentUser('permissions') permissions: string[],
-    // 26/10/2026: phong ban cua nguoi goi (JWT) - Manager thay du an lien quan toi phong ban minh.
-    @CurrentUser('departmentId') departmentId: string | null,
+    // 08/12/2026: ngu canh nguoi goi day du (pham vi du lieu cua vai tro + cac phong ban trong pham vi).
+    @CurrentUser() caller: AuthContext,
   ) {
-    return this.projectsService.findAll(organizationId, query, userId, permissions ?? [], departmentId ?? null);
+    return this.projectsService.findAll(organizationId, query, toScopeCaller(caller));
   }
 
   @Get(':id')
@@ -37,14 +33,10 @@ export class ProjectsController {
   findOne(
     @CurrentUser('organizationId') organizationId: string,
     @Param('id') id: string,
-    // 17/09/2026: cung ly do voi findAll() o tren - ap dung dung ranh gioi cho GET 1 du an, tranh
-    // Employee vuot rao bang cach doan/nhan UUID du an khong thuoc pham vi cua ho.
-    @CurrentUser('userId') userId: string,
-    @CurrentUser('permissions') permissions: string[],
-    // 26/10/2026: xem findAll() o tren.
-    @CurrentUser('departmentId') departmentId: string | null,
+    // 08/12/2026: ngu canh nguoi goi day du (pham vi du lieu cua vai tro + cac phong ban trong pham vi).
+    @CurrentUser() caller: AuthContext,
   ) {
-    return this.projectsService.findById(organizationId, id, userId, permissions ?? [], departmentId ?? null);
+    return this.projectsService.findById(organizationId, id, toScopeCaller(caller));
   }
 
   @Post()
@@ -124,12 +116,10 @@ export class ProjectsController {
   listMembers(
     @CurrentUser('organizationId') organizationId: string,
     @Param('id') id: string,
-    // 26/10/2026: chi doc thanh vien cua du an nam trong pham vi xem cua nguoi goi.
-    @CurrentUser('userId') userId: string,
-    @CurrentUser('permissions') permissions: string[],
-    @CurrentUser('departmentId') departmentId: string | null,
+    // 08/12/2026: ngu canh nguoi goi day du (pham vi du lieu cua vai tro + cac phong ban trong pham vi).
+    @CurrentUser() caller: AuthContext,
   ) {
-    return this.projectsService.listMembers(organizationId, id, { userId, permissions: permissions ?? [], departmentId: departmentId ?? null });
+    return this.projectsService.listMembers(organizationId, id, toScopeCaller(caller));
   }
 
   @Post(':id/members')

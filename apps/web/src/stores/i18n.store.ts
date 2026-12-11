@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import i18n, { DEFAULT_LANGUAGE, type SupportedLanguage } from '@/i18n';
+import i18n, { DEFAULT_LANGUAGE, SUPPORTED_LANGUAGES, type SupportedLanguage } from '@/i18n';
 
 interface I18nState {
   language: SupportedLanguage;
@@ -34,7 +34,10 @@ export const useI18nStore = create<I18nState>()(
       name: 'ecap-i18n',
       partialize: (state) => ({ language: state.language }),
       onRehydrateStorage: () => (state) => {
-        if (state) applyLanguage(state.language);
+        if (!state) return;
+        // 10/12/2026: bo tieng Nhat - ngon ngu da luu khong con ho tro (vd 'ja') thi ve mac dinh.
+        if (SUPPORTED_LANGUAGES.includes(state.language)) applyLanguage(state.language);
+        else state.setLanguage(DEFAULT_LANGUAGE);
       },
     },
   ),

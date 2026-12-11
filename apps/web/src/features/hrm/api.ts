@@ -21,6 +21,10 @@ import type {
   TimesheetSymbol,
   TimesheetUserDetail,
   WorkSchedule,
+  RosterEntry,
+  WorkScheduleAssignment,
+  WorkScheduleItem,
+  WorkShift,
 } from '@/types';
 import type { CheckInLocation } from './components/CheckInCamera';
 
@@ -160,6 +164,9 @@ export interface CreateLeaveRequestPayload {
   reason: string;
   // 04/11/2026: gui loai nghi rieng, khong ghep tien to vao reason nua.
   leaveType?: LeaveType;
+  // 10/12/2026: nghi nua ngay.
+  startAfternoon?: boolean;
+  endMorning?: boolean;
 }
 
 export async function createLeaveRequest(payload: CreateLeaveRequestPayload): Promise<LeaveRequest> {
@@ -241,11 +248,16 @@ export interface LeavePolicy {
   organizationId: string;
   baseDaysPerYear: number;
   seniorityYearsPerBonusDay: number;
+  // 10/12/2026: tran gio lam them do doanh nghiep dat.
+  overtimeMonthlyCapHours: number;
+  overtimeYearlyCapHours: number;
 }
 
 export interface UpdateLeavePolicyPayload {
   baseDaysPerYear?: number;
   seniorityYearsPerBonusDay?: number;
+  overtimeMonthlyCapHours?: number;
+  overtimeYearlyCapHours?: number;
 }
 
 /** Khong yeu cau permission dac biet de XEM (moi nhan vien can biet chinh sach) - chi PATCH moi can PERMISSIONS.ORG_MANAGE. */
@@ -419,6 +431,33 @@ export async function updateWorkSchedule(payload: WorkSchedule): Promise<WorkSch
   const { data } = await apiClient.put<WorkSchedule>('/work-calendar/schedule', payload);
   return data;
 }
+
+// 11/12/2026: nhieu lich, ca va bang xep ca (/work-calendar/schedules|assignments|shifts|roster).
+export interface ScheduleList {
+  schedules: WorkScheduleItem[];
+  assignments: WorkScheduleAssignment[];
+}
+export type SchedulePayload = WorkSchedule & { name: string };
+export type ShiftPayload = Omit<WorkShift, 'id'>;
+/** shiftId: id ca, null = nghi, 'DEFAULT' = bo xep (theo lich). */
+export type RosterChange = { userId: string; workDate: string; shiftId: string | null | 'DEFAULT' };
+
+export const rosterApi = {
+  schedules: () => apiClient.get<ScheduleList>('/work-calendar/schedules').then((res) => res.data),
+  createSchedule: (payload: SchedulePayload) => apiClient.post<ScheduleList>('/work-calendar/schedules', payload).then((res) => res.data),
+  updateSchedule: (id: string, payload: SchedulePayload) => apiClient.patch<ScheduleList>(`/work-calendar/schedules/${id}`, payload).then((res) => res.data),
+  setDefault: (id: string) => apiClient.post<ScheduleList>(`/work-calendar/schedules/${id}/default`).then((res) => res.data),
+  deleteSchedule: (id: string) => apiClient.delete<ScheduleList>(`/work-calendar/schedules/${id}`).then((res) => res.data),
+  assign: (payload: { targetType: 'DEPARTMENT' | 'USER'; targetId: string; scheduleId: string | null }) =>
+    apiClient.put<ScheduleList>('/work-calendar/assignments', payload).then((res) => res.data),
+  shifts: () => apiClient.get<WorkShift[]>('/work-calendar/shifts').then((res) => res.data),
+  createShift: (payload: ShiftPayload) => apiClient.post<WorkShift>('/work-calendar/shifts', payload).then((res) => res.data),
+  updateShift: (id: string, payload: Partial<ShiftPayload>) => apiClient.patch<WorkShift>(`/work-calendar/shifts/${id}`, payload).then((res) => res.data),
+  deleteShift: (id: string) => apiClient.delete(`/work-calendar/shifts/${id}`).then(() => undefined),
+  roster: (from: string, to: string, onlySelf = false) =>
+    apiClient.get<RosterEntry[]>(onlySelf ? '/work-calendar/roster/me' : '/work-calendar/roster', { params: { from, to } }).then((res) => res.data),
+  saveRoster: (entries: RosterChange[]) => apiClient.put<{ saved: number }>('/work-calendar/roster', { entries }).then((res) => res.data),
+};
 
 // 04/11/2026: bang cong va ky cong do may chu tinh (module timesheets). Giao dien khong tu tinh nua.
 export async function fetchTimesheet(month: string): Promise<TimesheetMonth> {

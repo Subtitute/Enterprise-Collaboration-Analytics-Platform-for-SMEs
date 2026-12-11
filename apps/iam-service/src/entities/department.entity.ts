@@ -29,6 +29,12 @@ export class Department extends AppBaseEntity {
   @Column({ name: 'manager_id', type: 'uuid', nullable: true })
   managerId?: string | null;
 
+  // 08/12/2026: cay phong ban (Khoi -> Phong -> To) - phong cha cung to chuc, null = cap cao nhat. Cot
+  // UUID thuan nhu managerId; kiem tra vong lap va cung to chuc nam o DepartmentsService. Nguoi co pham vi
+  // phong ban thay ca du lieu cac phong con (IAM ky danh sach vao JWT - departmentIds).
+  @Column({ name: 'parent_id', type: 'uuid', nullable: true })
+  parentId?: string | null;
+
   @OneToMany(() => User, (user) => user.department)
   users: User[];
 }

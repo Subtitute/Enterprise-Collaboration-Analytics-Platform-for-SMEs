@@ -17,4 +17,13 @@ export class CreateDealDto {
   @IsOptional()
   @IsDateString({}, { message: 'Ngay du kien chot phai la ngay hop le (ISO-8601)' })
   expectedCloseDate?: string;
+
+  // 10/12/2026: quy trinh/giai doan tuy chon - thieu thi dung giai doan dau cua quy trinh mac dinh.
+  @IsOptional()
+  @IsUUID('4', { message: 'Quy trình không hợp lệ' })
+  pipelineId?: string;
+
+  @IsOptional()
+  @IsUUID('4', { message: 'Giai đoạn không hợp lệ' })
+  stageId?: string;
 }

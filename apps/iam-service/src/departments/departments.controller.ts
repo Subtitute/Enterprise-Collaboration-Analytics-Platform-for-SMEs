@@ -59,7 +59,9 @@ export class DepartmentsController {
   remove(
     @CurrentUser('organizationId') organizationId: string,
     @Param('id', uuidParamPipe()) id: string,
+    // 10/12/2026: nguoi xoa ghi vao thung rac/nhat ky xoa.
+    @CurrentUser('userId') actorId: string,
   ) {
-    return this.departmentsService.remove(organizationId, id);
+    return this.departmentsService.remove(organizationId, id, actorId);
   }
 }

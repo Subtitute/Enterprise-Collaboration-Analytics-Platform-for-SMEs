@@ -9,6 +9,7 @@ import { ProfileInfoCard } from './components/ProfileInfoCard';
 import { ProfileSecurityCard } from './components/ProfileSecurityCard';
 import { ProfileFaceEnrollmentCard } from './components/ProfileFaceEnrollmentCard';
 import { FacePendingBanner } from './components/FacePendingBanner';
+import { useModuleEnabled } from '@/hooks/useModules';
 
 /** Ho so ca nhan (Wireframe.md - bo sung 22/07/2026, xem changelog): trang chi-doc, hien thi du
  *  lieu that cua chinh nguoi dung dang dang nhap (ten, email, phong ban, vai tro, trang thai,
@@ -21,6 +22,7 @@ import { FacePendingBanner } from './components/FacePendingBanner';
  *  moi gia tri doc tu API that, cac card tu goi API ghi (Technical_Spec.md muc 27, Wireframe muc 16.5). */
 export function ProfilePage() {
   const { t } = useTranslation();
+  const hrmEnabled = useModuleEnabled('hrm');
   const profileQuery = useMyProfileQuery();
   const departmentsQuery = useDepartmentsQuery();
   const user = profileQuery.data;
@@ -41,7 +43,7 @@ export function ProfilePage() {
       </div>
 
       {/* 26/10/2026: banner khi quan tri vien tai anh nhan dien cho chinh minh (Wireframe muc 16.5). */}
-      <FacePendingBanner />
+      {hrmEnabled && <FacePendingBanner />}
 
       {/* 22/07/2026: sua loi thuc te - truoc ban sua nay isError chi doc tu profileQuery, nen neu
           GET /departments loi (departmentsQuery.isError) thi QueryState van coi la "thanh cong",
@@ -77,8 +79,8 @@ export function ProfilePage() {
               {/* CARD 2: BẢO MẬT TÀI KHOẢN */}
               <ProfileSecurityCard />
 
-              {/* CARD 3: NHAN DIEN KHUON MAT CHO CHAM CONG (24/10/2026) */}
-              <ProfileFaceEnrollmentCard />
+              {/* CARD 3: NHAN DIEN KHUON MAT CHO CHAM CONG (24/10/2026). 11/12/2026: an khi module Nhan su tat. */}
+              {hrmEnabled && <ProfileFaceEnrollmentCard />}
             </div>
           </div>
         )}

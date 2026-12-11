@@ -24,4 +24,10 @@ export class UpdateUserDto {
   @IsString()
   @MaxLength(32)
   employeeCode?: string | null;
+
+  // 08/12/2026: chuc danh - chuoi rong/null = xoa.
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  jobTitle?: string | null;
 }

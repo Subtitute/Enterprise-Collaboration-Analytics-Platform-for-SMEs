@@ -4,7 +4,10 @@ loop uvicorn (khong can tien trinh rieng) - luc tat: bao consumer dung lai gon g
 
 26/10/2026: them (1) nap san 2 model khuon mat truoc khi nhan request (GD 0 - tranh nap 2 lan model
 261MB khi 2 request dau den dong thoi), (2) handler loi `{ detail, errorCode }` cua /ml/face/*,
-(3) job hang gio huy ban anh cho xac nhan qua 30 ngay + xoa nhat ky qua 1 nam (Technical_Spec.md muc 27)."""
+(3) job hang gio huy ban anh cho xac nhan qua 30 ngay + xoa nhat ky qua 1 nam (Technical_Spec.md muc 27).
+
+11/12/2026: them vong lap phan tich nen (app/predictions.py) - tu huan luyen/du bao va phat len ml.events.
+11/12/2026: nap san model embedding cuc bo + router /api/v1/internal/embeddings (RAG tai lieu)."""
 
 import asyncio
 import logging
@@ -15,10 +18,13 @@ from fastapi.responses import JSONResponse
 
 from app import face_store
 from app.db import SessionLocal, bootstrap_schema
+from app.embedding import preload_embedding_model
+from app.embedding_routes import router as embedding_router
 from app.errors import FaceError
 from app.face import preload_models
 from app.face_routes import router as face_router
 from app.kafka_consumer import run_consumer_with_backoff
+from app.predictions import run_prediction_loop
 from app.routes import router
 from app.storage import storage
 
@@ -60,15 +66,17 @@ async def _run_expiry_loop(stop_event: asyncio.Event) -> None:
 async def lifespan(app: FastAPI):
     bootstrap_schema()
     await asyncio.to_thread(preload_models)
+    await asyncio.to_thread(preload_embedding_model)
     stop_event = asyncio.Event()
     consumer_task = asyncio.create_task(run_consumer_with_backoff(stop_event))
     expiry_task = asyncio.create_task(_run_expiry_loop(stop_event))
-    logger.info("ml-service da khoi dong - Kafka consumer + job anh cho xac nhan chay nen.")
+    prediction_task = asyncio.create_task(run_prediction_loop(stop_event))
+    logger.info("ml-service da khoi dong - Kafka consumer, job anh cho xac nhan va phan tich nen chay nen.")
     try:
         yield
     finally:
         stop_event.set()
-        for task in (consumer_task, expiry_task):
+        for task in (consumer_task, expiry_task, prediction_task):
             task.cancel()
             try:
                 await task
@@ -87,3 +95,4 @@ async def _face_error_handler(_request: Request, exc: FaceError) -> JSONResponse
 
 app.include_router(router)
 app.include_router(face_router)
+app.include_router(embedding_router)

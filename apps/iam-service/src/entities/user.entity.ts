@@ -58,6 +58,11 @@ export class User extends AppBaseEntity {
   @Column({ name: 'employee_code', type: 'varchar', length: 32, nullable: true })
   employeeCode?: string | null;
 
+  // 08/12/2026: chuc danh (Ke toan truong, Thu kho...) - chi de hien thi tren ho so/danh ba, khong quyet
+  // dinh quyen (quyen theo vai tro, pham vi theo vai tro + phong ban).
+  @Column({ name: 'job_title', type: 'varchar', length: 100, nullable: true })
+  jobTitle?: string | null;
+
   // Key trong bucket iam-avatars ({orgId}/{userId}/{uuid}.jpg) - doc qua presigned GET TTL ngan.
   @Column({ name: 'avatar_object_key', type: 'varchar', nullable: true })
   avatarObjectKey?: string | null;

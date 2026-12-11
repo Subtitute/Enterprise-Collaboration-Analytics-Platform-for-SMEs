@@ -6,6 +6,7 @@ import { CameraIcon, CheckIcon, ClockIcon } from '@/components/ui/Icons';
 import { cn, formatDate, formatTime } from '@/lib/utils';
 import { FaceMatchBadge, OnSiteBadge } from './attendance-shared';
 import type { Attendance } from '@/types';
+import { useRosterQuery, useShiftsQuery } from '../hooks';
 
 interface TodayAttendanceCardProps {
   today: string;
@@ -23,6 +24,10 @@ export const TodayAttendanceCard = memo(function TodayAttendanceCard({
   className,
 }: TodayAttendanceCardProps) {
   const { t } = useTranslation();
+  // 11/12/2026: ca duoc xep hom nay (bang xep ca); khong xep thi theo lich, khong hien gi.
+  const myRoster = useRosterQuery(today, today, true).data?.[0];
+  const shifts = useShiftsQuery(!!myRoster?.shiftId).data;
+  const todayShift = myRoster?.shiftId ? shifts?.find((s) => s.id === myRoster.shiftId) : undefined;
 
   // Đồng hồ chạy ngầm cô lập trong component này, không làm re-render toàn trang AttendancePage
   const [currentTime, setCurrentTime] = useState<Date>(new Date());
@@ -75,6 +80,15 @@ export const TodayAttendanceCard = memo(function TodayAttendanceCard({
             <p className="text-[12px] leading-[18px] text-text-tertiary font-normal mt-1 text-center">
               {t('hrm:attendancePage.today.systemTimeLabel')}
             </p>
+            {myRoster && (
+              <p className="mt-1 text-center text-[12px] font-medium text-text-secondary">
+                {todayShift
+                  ? t('hrm:roster.todayShift', { code: todayShift.code, name: todayShift.name, start: todayShift.startTime, end: todayShift.endTime })
+                  : myRoster.shiftId === null
+                    ? t('hrm:roster.todayOff')
+                    : null}
+              </p>
+            )}
           </div>
 
           {/* Trạng thái chấm công trong ngày: 2 row thông tin nền bg-subtle radius 6 padding 12 */}

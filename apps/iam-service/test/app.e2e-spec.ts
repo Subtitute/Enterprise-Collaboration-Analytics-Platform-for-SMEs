@@ -11,20 +11,17 @@
  *
  * MOI TRUONG GIA DINH (quan trong - doc truoc khi chay):
  * Bai test nay boot THAT SU AppModule cua IAM Service (Test.createTestingModule + AppModule
- * that, khong mock DataSource/Kafka/Redis) nen can ha tang that dang chay va co the ket noi
+ * that, khong mock DataSource/Kafka) nen can ha tang that dang chay va co the ket noi
  * duoc tu moi truong chay Jest:
  *   - PostgreSQL cua IAM Service (bang `synchronize: true` nen KHONG can migrate thu cong -
  *     xem app.module.ts).
  *   - Kafka broker (KafkaProducerService.onModuleInit() goi producer.connect() khi app khoi
  *     tao - se treo/loi neu khong ket noi duoc).
- *   - Redis (dung cho refresh-token blacklist).
  * Gia tri mac dinh cua cac bien moi truong ben duoi KHOP VOI cong host maptrong
  * infra/docker-compose.yml khi chay `docker compose up -d` tu thu muc infra/ (xem infra/.env):
  *   DB_HOST=localhost DB_PORT=5433 DB_NAME=iam_db DB_USER=iam_user DB_PASSWORD=iam_password
  *   KAFKA_BROKER=localhost:9092
- *   REDIS_HOST=localhost REDIS_PORT=6380 REDIS_PASSWORD=redis_password (luu y: host port cua
- *   Redis la 6380 khong phai 6379 mac dinh - xem chu thich trong infra/docker-compose.yml,
- *   may host co the da co Redis khac o cong 6379).
+ *   (10/12/2026: bo Redis; moi DB nam tren 1 server Postgres chung, cong host 5433.)
  * Neu ha tang cua ban chay o dia chi khac, ghi de qua bien moi truong tuong ung TRUOC khi chay
  * `npm run test:e2e -w apps/iam-service`, vi du (PowerShell):
  *   $env:DB_PORT=5433; $env:KAFKA_BROKER="localhost:9092"; npm run test:e2e -w apps/iam-service
@@ -44,9 +41,6 @@ process.env.DB_NAME = process.env.DB_NAME || 'iam_db';
 process.env.DB_USER = process.env.DB_USER || 'iam_user';
 process.env.DB_PASSWORD = process.env.DB_PASSWORD || 'iam_password';
 process.env.KAFKA_BROKER = process.env.KAFKA_BROKER || 'localhost:9092';
-process.env.REDIS_HOST = process.env.REDIS_HOST || 'localhost';
-process.env.REDIS_PORT = process.env.REDIS_PORT || '6380';
-process.env.REDIS_PASSWORD = process.env.REDIS_PASSWORD || 'redis_password';
 process.env.JWT_ACCESS_SECRET = process.env.JWT_ACCESS_SECRET || 'change_me_access_secret_dev_only';
 process.env.JWT_REFRESH_SECRET = process.env.JWT_REFRESH_SECRET || 'change_me_refresh_secret_dev_only';
 process.env.JWT_ACCESS_EXPIRES_IN = process.env.JWT_ACCESS_EXPIRES_IN || '15m';
@@ -303,7 +297,7 @@ describe('IAM Service - dang ky to chuc & dang nhap (e2e)', () => {
     );
 
     // Replay: dung LAI DUNG cookie refresh token da bi dang xuat -> phai bi tu choi 401 (session
-    // da thuc su bi thu hoi trong Postgres + Redis blacklist, khong con "song sot" duoc nua). Truoc
+    // da thuc su bi thu hoi trong Postgres, khong con "song sot" duoc nua). Truoc
     // Fix 1, buoc nay se sai vi logout() chua bao gio thu hoi token that su (van tra 200 + cap
     // token moi thay vi 401).
     await request(app.getHttpServer())

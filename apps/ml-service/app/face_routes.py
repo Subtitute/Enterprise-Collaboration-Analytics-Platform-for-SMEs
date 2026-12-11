@@ -74,7 +74,8 @@ def _ensure_target(session, ctx: AuthContext, target_user_id: str, for_write: bo
         raise out_of_scope
     if ref is None:
         raise not_synced if for_write else out_of_scope
-    if ref[0] is None or str(ref[0]) != ctx.department_id:
+    # 08/12/2026: ca cac phong con trong pham vi (khong chi phong cua minh).
+    if ref[0] is None or str(ref[0]) not in ctx.scope_department_ids:
         raise out_of_scope
     # role_level NULL = chua biet muc vai tro -> dong (fail-closed); ghi thi cho client thu lai.
     if ref[1] is None:
@@ -87,7 +88,7 @@ def _duplicate_in_scope(session, ctx: AuthContext, user_id: str) -> bool:
     if ctx.data_scope == "organization":
         return True
     ref = face_store.get_user_ref(session, ctx.organization_id, user_id)
-    return ref is not None and ref[0] is not None and str(ref[0]) == ctx.department_id and ref[1] == "EMPLOYEE"
+    return ref is not None and ref[0] is not None and str(ref[0]) in ctx.scope_department_ids and ref[1] == "EMPLOYEE"
 
 
 def _analyze_or_raise(image_bytes: bytes):
@@ -287,12 +288,12 @@ def list_enrollments(userIds: str = Query(default=""), ctx: AuthContext = Depend
             # Nguoi ngoai pham vi bi BO KHOI ket qua (khong bao 403 tung nguoi).
             rows = text(
                 "SELECT user_id FROM dim_user WHERE organization_id = :org AND user_id = ANY(CAST(:ids AS uuid[])) "
-                "AND department_id = CAST(:dept AS uuid) AND role_level = 'EMPLOYEE' AND user_id <> CAST(:me AS uuid)"
+                "AND department_id = ANY(CAST(:depts AS uuid[])) AND role_level = 'EMPLOYEE' AND user_id <> CAST(:me AS uuid)"
             )
             allowed = {
                 str(r[0])
                 for r in session.execute(
-                    rows, {"org": ctx.organization_id, "ids": requested, "dept": ctx.department_id, "me": ctx.user_id}
+                    rows, {"org": ctx.organization_id, "ids": requested, "depts": ctx.scope_department_ids, "me": ctx.user_id}
                 ).fetchall()
             }
             requested = [u for u in requested if u in allowed]

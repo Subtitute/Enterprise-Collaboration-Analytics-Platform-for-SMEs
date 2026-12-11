@@ -1,4 +1,5 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, OnModuleInit } from '@nestjs/common';
+import { TrashService, restoreRows } from '@app/common-guard';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, FindOptionsWhere, ILike, In, Repository } from 'typeorm';
 import {
@@ -6,6 +7,7 @@ import {
   CustomerDeletedPayload,
   DealDeletedPayload,
   DealStage,
+  EntityRestoredPayload,
   ERROR_CODES,
   EVENT_TYPES,
   PaginatedResponse,
@@ -37,13 +39,27 @@ interface CustomerStats {
 }
 
 @Injectable()
-export class CustomersService {
+export class CustomersService implements OnModuleInit {
   constructor(
     @InjectDataSource() private readonly dataSource: DataSource,
     @InjectRepository(Customer) private readonly customerRepo: Repository<Customer>,
     @InjectRepository(Deal) private readonly dealRepo: Repository<Deal>,
     private readonly outboxService: OutboxService,
+    private readonly trashService: TrashService,
   ) {}
+
+  /** 10/12/2026: khoi phuc khach hang kem cac deal da bi xoa cung luc (giu nguyen id). */
+  onModuleInit(): void {
+    this.trashService.register('customer', {
+      restore: async (manager, item, actorId) => {
+        const snapshot = item.snapshot as { customer: Customer; deals: Deal[] };
+        await restoreRows(manager, Customer, [snapshot.customer]);
+        await restoreRows(manager, Deal, snapshot.deals);
+        const payload: EntityRestoredPayload = { entityId: snapshot.customer.id, actorId, childIds: snapshot.deals.map((deal) => deal.id), title: snapshot.customer.name };
+        await this.outboxService.record(manager, { eventType: EVENT_TYPES.CUSTOMER_RESTORED, organizationId: item.organizationId, producer: PRODUCER, payload: payload as unknown as Record<string, unknown> });
+      },
+    });
+  }
 
   /**
    * Danh sach khach hang (Wireframe.md muc 12): ho tro tim kiem theo ten (khong phan biet hoa/
@@ -64,11 +80,9 @@ export class CustomersService {
   async findAll(
     organizationId: string,
     query: CustomerQueryDto,
-    callerId: string,
-    callerPermissions: string[],
-    departmentId: string | null = null,
+    caller: ScopeCaller,
   ): Promise<PaginatedResponse<CustomerListItem>> {
-    const where = await this.scopedWhere(organizationId, { userId: callerId, permissions: callerPermissions, departmentId });
+    const where = await this.scopedWhere(organizationId, caller);
     if (query.search) where.name = ILike(`%${query.search}%`);
 
     const [data, total] = await this.customerRepo.findAndCount({
@@ -96,11 +110,9 @@ export class CustomersService {
   async findById(
     organizationId: string,
     id: string,
-    callerId: string,
-    callerPermissions: string[],
-    departmentId: string | null = null,
+    caller: ScopeCaller,
   ): Promise<CustomerListItem> {
-    const customer = await this.findScopedOrFail(organizationId, id, { userId: callerId, permissions: callerPermissions, departmentId });
+    const customer = await this.findScopedOrFail(organizationId, id, caller);
 
     const stats = await this.computeCustomerStats([id]);
     const stat = stats.get(id) ?? { openDealCount: 0, openDealValue: 0 };
@@ -168,14 +180,16 @@ export class CustomersService {
       });
       if (!customer) return;
 
-      const orphanedDealIds = (
-        await manager.find(Deal, { where: { customerId: id }, select: ['id'] })
-      ).map((deal) => deal.id);
+      // 10/12/2026: chup khach hang kem deal vao thung rac truoc khi xoa.
+      const deals = await manager.find(Deal, { where: { customerId: id } });
+      const orphanedDealIds = deals.map((deal) => deal.id);
+      await this.trashService.record(manager, { organizationId, entityType: 'customer', entityId: customer.id, title: customer.name, snapshot: { customer, deals }, deletedBy: actorId });
 
       // Cascade xoa toan bo Deal cua khach hang nay qua FK onDelete: CASCADE.
       await manager.remove(customer);
 
-      const payload: CustomerDeletedPayload = { customerId: customer.id, actorId };
+      // 11/12/2026: dung `id` cua tham so - manager.remove() cua TypeORM dat lai khoa chinh cua entity thanh undefined, payload mat id.
+      const payload: CustomerDeletedPayload = { customerId: id, actorId };
       await this.outboxService.record(manager, {
         eventType: EVENT_TYPES.CUSTOMER_DELETED,
         organizationId,
@@ -202,14 +216,7 @@ export class CustomersService {
    */
   async scopedWhere(organizationId: string, caller?: ScopeCaller): Promise<FindOptionsWhere<Customer>> {
     if (!caller) return { organizationId };
-    const ownerIds = await resolveScopeUserIds(
-      this.dataSource,
-      organizationId,
-      caller.userId,
-      caller.permissions ?? [],
-      PERMISSIONS.CUSTOMER_CREATE,
-      caller.departmentId,
-    );
+    const ownerIds = await resolveScopeUserIds(this.dataSource, organizationId, caller);
     return ownerIds ? { organizationId, ownerUserId: In(ownerIds) } : { organizationId };
   }
 

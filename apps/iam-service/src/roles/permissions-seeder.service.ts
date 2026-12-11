@@ -3,7 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Permission } from '../entities/permission.entity';
 import { Role } from '../entities/role.entity';
-import { DefaultRoleName, PERMISSIONS } from '@app/common-dto';
+import { DEFAULT_ROLE_PERMISSIONS, DEFAULT_ROLE_SCOPE, DefaultRoleName, PERMISSIONS } from '@app/common-dto';
 import { isPostgresUniqueViolation } from '../common/db-errors.util';
 
 /** Dam bao moi permission khai bao trong packages/common-dto/enums/permission.enum.ts ton tai trong DB. */
@@ -18,9 +18,12 @@ export class PermissionsSeederService implements OnApplicationBootstrap {
 
   async onApplicationBootstrap(): Promise<void> {
     const keys = Object.values(PERMISSIONS);
+    // 10/12/2026: quyen vua tao lan dau o lan khoi dong nay - cap cho vai tro mac dinh cua to chuc cu.
+    const created: string[] = [];
     for (const key of keys) {
       const exists = await this.permissionRepo.findOne({ where: { key } });
       if (!exists) {
+        created.push(key);
         // 25/07/2026: MINOR (review 25/07/2026) - pre-check findOne() o tren khong nguyen tu voi
         // save() ngay duoi (giong tinh huong isPostgresUniqueViolation da tung xu ly cho
         // AuthService.registerOrganization()/UsersService.invite()): neu NHIEU instance cua
@@ -46,7 +49,75 @@ export class PermissionsSeederService implements OnApplicationBootstrap {
       }
     }
     this.logger.log(`Da dam bao ${keys.length} permission toan cuc trong DB`);
+    await this.backfillSystemRoles();
     await this.syncOrgAdminRoles();
+    await this.grantNewPermissions(created);
+  }
+
+  /**
+   * 10/12/2026: quyen MOI (chua tung ton tai) duoc cap cho Giam doc/Truong phong/Nhan vien cua to chuc cu
+   * theo DEFAULT_ROLE_PERMISSIONS. Chi xet quyen vua tao nen khong dung lai lua chon bat/tat truoc do cua
+   * Quan tri vien (quyen cu bi tat van giu nguyen trang thai tat).
+   */
+  private async grantNewPermissions(created: string[]): Promise<void> {
+    if (!created.length) return;
+    const permissions = await this.permissionRepo.find();
+    for (const name of [DefaultRoleName.DIRECTOR, DefaultRoleName.MANAGER, DefaultRoleName.EMPLOYEE]) {
+      const ids = permissions.filter((p) => created.includes(p.key) && DEFAULT_ROLE_PERMISSIONS[name].includes(p.key as never)).map((p) => p.id);
+      if (!ids.length) continue;
+      const roles = await this.roleRepo.find({ where: { systemKey: name } });
+      for (const role of roles) {
+        const owned = new Set((role.permissions ?? []).map((p) => p.id));
+        const missing = ids.filter((id) => !owned.has(id));
+        if (!missing.length) continue;
+        try {
+          await this.roleRepo.createQueryBuilder().relation(Role, 'permissions').of(role.id).add(missing);
+        } catch (err) {
+          if (!isPostgresUniqueViolation(err)) throw err;
+        }
+      }
+    }
+    this.logger.log(`Da cap ${created.length} quyen moi cho cac vai tro mac dinh`);
+  }
+
+  /**
+   * 08/12/2026: vai tro tuy chinh - to chuc tao truoc ngay nay co 3 vai tro mac dinh chi nhan dien bang
+   * TEN. Dien system_key + pham vi du lieu theo ten (idempotent: chi dong system_key con trong) va bo
+   * sung vai tro Giam doc cho to chuc nghiep vu chua co. Chay SQL truc tiep de khong nap ca bang roles.
+   */
+  private async backfillSystemRoles(): Promise<void> {
+    const manager = this.roleRepo.manager;
+    for (const name of Object.values(DefaultRoleName)) {
+      await manager.query(
+        `UPDATE roles SET system_key = $1, data_scope = $2 WHERE system_key IS NULL AND name = $1`,
+        [name, DEFAULT_ROLE_SCOPE[name]],
+      );
+    }
+    const missing: { id: string }[] = await manager.query(
+      `SELECT o.id FROM organizations o
+        WHERE o.is_system = false
+          AND NOT EXISTS (SELECT 1 FROM roles r WHERE r.organization_id = o.id AND r.system_key = $1)`,
+      [DefaultRoleName.DIRECTOR],
+    );
+    if (!missing.length) return;
+    const permissions = await this.permissionRepo.find();
+    const directorKeys = new Set<string>(DEFAULT_ROLE_PERMISSIONS[DefaultRoleName.DIRECTOR]);
+    for (const { id: organizationId } of missing) {
+      try {
+        await this.roleRepo.save(
+          this.roleRepo.create({
+            organizationId,
+            name: DefaultRoleName.DIRECTOR,
+            systemKey: DefaultRoleName.DIRECTOR,
+            dataScope: DEFAULT_ROLE_SCOPE[DefaultRoleName.DIRECTOR],
+            permissions: permissions.filter((p) => directorKeys.has(p.key)),
+          }),
+        );
+      } catch (err) {
+        if (!isPostgresUniqueViolation(err)) throw err;
+      }
+    }
+    this.logger.log(`Da bo sung vai tro Giam doc cho ${missing.length} to chuc`);
   }
 
   /**
@@ -62,7 +133,8 @@ export class PermissionsSeederService implements OnApplicationBootstrap {
    */
   private async syncOrgAdminRoles(): Promise<void> {
     const allPermissions = await this.permissionRepo.find();
-    const orgAdminRoles = await this.roleRepo.find({ where: { name: DefaultRoleName.ORG_ADMIN } });
+    // 08/12/2026: nhan dien theo system_key (ten vai tro gio doi duoc, xem backfillSystemRoles()).
+    const orgAdminRoles = await this.roleRepo.find({ where: { systemKey: DefaultRoleName.ORG_ADMIN } });
     let updatedRoles = 0;
     for (const role of orgAdminRoles) {
       const owned = new Set((role.permissions ?? []).map((p) => p.id));

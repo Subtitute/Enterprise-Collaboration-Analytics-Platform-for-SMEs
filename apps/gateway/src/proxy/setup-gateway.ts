@@ -4,10 +4,13 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import type { Server } from 'http';
 import type { Duplex } from 'stream';
-import { RedisService } from '../redis/redis.service';
+import { RevokedUsersService } from '@app/common-guard';
+import type { OptionalModule } from '@app/common-dto';
 import { createRateLimitMiddleware } from '../rate-limit/rate-limit.middleware';
+import { RateLimitStore } from '../rate-limit/rate-limit.store';
 import { correlationIdMiddleware } from './correlation-id.middleware';
 import { createJwtAuthMiddleware } from './jwt-auth.middleware';
+import { createModuleDisabledHandler } from './module-disabled.handler';
 import { createServiceProxy } from './rest-proxy.factory';
 import { createWsServiceProxy } from './ws-proxy.factory';
 import { matchesPrefix } from './path-match.util';
@@ -47,16 +50,26 @@ interface UpgradeCapableProxy {
 export function setupGateway(app: INestApplication): (server: Server) => void {
   const configService = app.get(ConfigService);
   const jwtService = app.get(JwtService);
-  const redisService = app.get(RedisService);
+  // 10/12/2026: bo Redis - danh sach thu hoi lay tu iam-service, bo dem rate-limit trong bo nho.
+  const revokedUsers = app.get(RevokedUsersService);
+  const rateLimitStore = app.get(RateLimitStore);
 
   app.use(correlationIdMiddleware);
-  app.use(createJwtAuthMiddleware(jwtService, configService, redisService));
-  app.use(createRateLimitMiddleware(redisService, configService));
+  app.use(createJwtAuthMiddleware(jwtService, configService, revokedUsers, rateLimitStore));
+  app.use(createRateLimitMiddleware(rateLimitStore, configService));
 
+  // 11/12/2026: module tuy chon dang tat (ECAP_MODULES) -> tra 503 thay vi proxy toi container khong chay.
+  const enabledModules = configService.get<OptionalModule[]>('modules') ?? [];
   for (const group of REST_PROXY_ROUTES) {
+    const disabledModule = group.modules?.find((m) => !enabledModules.includes(m));
+    if (disabledModule) {
+      app.use(createModuleDisabledHandler(group.prefixes, disabledModule));
+      continue;
+    }
     const target = configService.get<string>(group.targetConfigKey);
     app.use(createServiceProxy(group.prefixes, target as string, group.timeoutMs));
   }
+  logger.log(`Module tuy chon dang bat: ${enabledModules.join(', ') || '(khong co)'}`);
 
   const wsProxies = WS_PROXY_ROUTES.map((route) => {
     const target = configService.get<string>(route.targetConfigKey);

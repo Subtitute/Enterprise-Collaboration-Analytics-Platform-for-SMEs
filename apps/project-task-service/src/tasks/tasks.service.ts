@@ -25,6 +25,8 @@ import { TaskComment } from '../entities/task-comment.entity';
 import { TaskStatusHistory } from '../entities/task-status-history.entity';
 import { Project } from '../entities/project.entity';
 import { OutboxService } from '../outbox/outbox.service';
+import { TrashService } from '@app/common-guard';
+import { snapshotTasks } from '../trash/project-trash';
 // 26/10/2026: pham vi xem 3 cap - xem resolveScopeUserIds() (src/user-directory).
 // 29/11/2026: assertOrganizationUser() - nguoi duoc giao Task phai thuoc to chuc (dim_user).
 import { ScopeCaller, assertOrganizationUser, resolveScopeUserIds } from '../user-directory/user-directory';
@@ -82,6 +84,7 @@ export class TasksService {
     @InjectRepository(TaskStatusHistory)
     private readonly statusHistoryRepo: Repository<TaskStatusHistory>,
     private readonly outboxService: OutboxService,
+    private readonly trashService: TrashService,
   ) {}
 
   /**
@@ -107,15 +110,13 @@ export class TasksService {
   async findAll(
     organizationId: string,
     query: TaskQueryDto,
-    userId: string,
-    permissions: string[],
-    departmentId: string | null = null,
+    caller: ScopeCaller,
   ): Promise<PaginatedResponse<TaskWithAssignees>> {
     const where: FindOptionsWhere<Task> = { organizationId };
     if (query.projectId) where.projectId = query.projectId;
     if (query.status) where.status = query.status;
 
-    const visibleProjectIds = await this.resolveVisibleProjectIds(organizationId, userId, permissions, departmentId);
+    const visibleProjectIds = await this.resolveVisibleProjectIds(organizationId, caller);
     if (visibleProjectIds) {
       if (query.projectId) {
         // Client da tu loc theo 1 projectId cu the - neu du an do KHONG nam trong pham vi duoc
@@ -157,11 +158,9 @@ export class TasksService {
   async findById(
     organizationId: string,
     id: string,
-    userId: string,
-    permissions: string[],
-    departmentId: string | null = null,
+    caller: ScopeCaller,
   ): Promise<TaskDetail> {
-    const task = await this.findVisibleTaskOrFail(organizationId, id, { userId, permissions, departmentId });
+    const task = await this.findVisibleTaskOrFail(organizationId, id, caller);
 
     const [assignees, commentCount] = await Promise.all([
       this.assigneeRepo.find({ where: { taskId: id } }),
@@ -224,18 +223,9 @@ export class TasksService {
    */
   private async resolveVisibleProjectIds(
     organizationId: string,
-    userId: string,
-    permissions: string[],
-    departmentId: string | null,
+    caller: ScopeCaller,
   ): Promise<string[] | null> {
-    const scopeUserIds = await resolveScopeUserIds(
-      this.dataSource,
-      organizationId,
-      userId,
-      permissions ?? [],
-      PERMISSIONS.TASK_DELETE,
-      departmentId,
-    );
+    const scopeUserIds = await resolveScopeUserIds(this.dataSource, organizationId, caller);
     return scopeUserIds ? this.getVisibleProjectIds(organizationId, scopeUserIds) : null;
   }
 
@@ -251,7 +241,7 @@ export class TasksService {
   ): Promise<Task> {
     const task = await this.findTaskOrFail(organizationId, id);
     if (!caller) return task;
-    const visibleProjectIds = await this.resolveVisibleProjectIds(organizationId, caller.userId, caller.permissions, caller.departmentId);
+    const visibleProjectIds = await this.resolveVisibleProjectIds(organizationId, caller);
     if (visibleProjectIds && !visibleProjectIds.includes(task.projectId)) {
       throw new NotFoundException({ message: 'Khong tim thay cong viec', errorCode: ERROR_CODES.TASK_NOT_FOUND });
     }
@@ -282,7 +272,7 @@ export class TasksService {
   // an bat ky cua to chuc roi tu giao cho minh de "mo" du an do). 404 cung errorCode voi du an khong ton tai.
   async create(organizationId: string, actorId: string, dto: CreateTaskDto, caller?: ScopeCaller): Promise<Task> {
     const visibleProjectIds = caller
-      ? await this.resolveVisibleProjectIds(organizationId, caller.userId, caller.permissions, caller.departmentId)
+      ? await this.resolveVisibleProjectIds(organizationId, caller)
       : null;
     if (visibleProjectIds && !visibleProjectIds.includes(dto.projectId)) {
       throw new NotFoundException({ message: 'Khong tim thay du an trong to chuc cua ban', errorCode: ERROR_CODES.PROJECT_NOT_FOUND_IN_ORG });
@@ -465,11 +455,14 @@ export class TasksService {
       });
       if (!task) return;
 
+      // 10/12/2026: chup cong viec kem du lieu con vao thung rac truoc khi xoa.
+      await this.trashService.record(manager, { organizationId, entityType: 'task', entityId: task.id, title: task.title, snapshot: { ...(await snapshotTasks(manager, [task.id])) }, deletedBy: actorId });
       // Cascade xoa TaskAssignee/TaskComment/TaskStatusHistory cua task nay qua FK onDelete: CASCADE.
       await manager.remove(task);
 
+      // 11/12/2026: dung `id` cua tham so - manager.remove() cua TypeORM dat lai khoa chinh cua entity thanh undefined, payload mat id.
       const payload: TaskDeletedPayload = {
-        taskId: task.id,
+        taskId: id,
         projectId: task.projectId,
         actorId,
       };

@@ -1,14 +1,17 @@
 import { Module } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { ConfigModule, ConfigService } from '@nestjs/config';
-import { MongooseModule } from '@nestjs/mongoose';
+import { TypeOrmModule } from '@nestjs/typeorm';
 import { TerminusModule } from '@nestjs/terminus';
-import { AllExceptionsFilter, InternalAuthGuard, PermissionsGuard } from '@app/common-guard';
+import { AllExceptionsFilter, InternalAuthGuard, PermissionsGuard, RevokedUsersModule } from '@app/common-guard';
 // 04/08/2026: metric Prometheus dung chung (Technical_Spec.md muc 15) - xem
 // packages/common-metrics/src/index.ts.
 import { HttpMetricsInterceptor, MetricsController, MetricsService } from '@app/common-metrics';
 import configuration from './config/configuration';
-import { RedisModule } from './redis/redis.module';
+import { Notification } from './notifications/notification.entity';
+import { OrgMember } from './org-members/org-member.entity';
+import { DepartmentManager } from './department-managers/department-manager.entity';
+import { FailedEvent } from './failed-events/failed-event.entity';
 import { NotificationsModule } from './notifications/notifications.module';
 import { RealtimeModule } from './realtime/realtime.module';
 import { KafkaModule } from './kafka/kafka.module';
@@ -20,16 +23,23 @@ import { FailedEventsModule } from './failed-events/failed-events.module';
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true, load: [configuration] }),
-    MongooseModule.forRootAsync({
+    // 10/12/2026: MongoDB -> PostgreSQL (1 loai CSDL cho ca he thong), cung mau TypeORM voi cac service khac.
+    TypeOrmModule.forRootAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({
-        uri: config.get<string>('mongo.uri'),
+        type: 'postgres' as const,
+        host: config.get<string>('db.host'),
+        port: config.get<number>('db.port'),
+        username: config.get<string>('db.user'),
+        password: config.get<string>('db.password'),
+        database: config.get<string>('db.name'),
+        entities: [Notification, OrgMember, DepartmentManager, FailedEvent],
+        synchronize: true,
       }),
     }),
-    // 22/08/2026: fix audit "/health liveness-only" - TerminusModule cung cap HealthCheckService
-    // + MongooseHealthIndicator (dung that connection Mongoose mac dinh o tren) cho HealthController.
     TerminusModule,
-    RedisModule,
+    // 10/12/2026: thay RedisModule - danh sach tai khoan bi thu hoi lay tu iam-service.
+    RevokedUsersModule,
     RealtimeModule,
     NotificationsModule,
     KafkaModule,

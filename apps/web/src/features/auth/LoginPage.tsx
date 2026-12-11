@@ -43,6 +43,7 @@ const DEMO_ACCOUNTS: DemoAccountItem[] = [
     // 24/10/2026 (merge Frontend2): nhanh Frontend2 dung "an.nguyen+246317" - hau to sinh tu lan
     // seed tren may khac; giu "+227860" khop DB demo hien tai va Doc/Mock_data.md. Seed lai tren
     // may moi thi phai doi chieu lai hau to trong iam_db.
+    // 08/12/2026: hau to "+227860" nay co dinh trong scripts/seed.js (EMAIL_SUFFIX) - seed tren may moi van khop.
     email: 'an.nguyen+227860@demo-sme.vn',
     password: 'Password123!',
   },

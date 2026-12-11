@@ -13,7 +13,7 @@ import { isUUID } from 'class-validator';
 import { ERROR_CODES, PaginatedResponse, PaginationQueryDto, paginate } from '@app/common-dto';
 import { ChatbotAgentService } from './chatbot-agent.service';
 import { DocumentHit, ToolContext } from './chatbot-tools.service';
-import { HistoryMessage } from './llm/llm.types';
+import { HistoryMessage } from '../llm/llm.types';
 import { toGmt7DateString } from './utils/gmt7.util';
 
 // So tin nhan gan nhat cua hoi thoai gui kem lam ngu canh (5 cap hoi-dap) - du de hoi tiep "con viec

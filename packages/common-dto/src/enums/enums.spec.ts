@@ -54,7 +54,7 @@ describe('DealStage', () => {
 
 describe('LeaveRequestStatus / CalendarEventType', () => {
   it('giu dung 3 gia tri LeaveRequestStatus', () => {
-    expect(Object.values(LeaveRequestStatus)).toEqual(['PENDING', 'APPROVED', 'REJECTED']);
+    expect(Object.values(LeaveRequestStatus)).toEqual(['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED']);
   });
 
   // 04/11/2026: them MAKEUP_WORKDAY (ngay lam bu).
@@ -86,8 +86,9 @@ describe('TimesheetSymbol / TIMESHEET_SYMBOL_VALUE', () => {
 });
 
 describe('DefaultRoleName / PERMISSIONS / DEFAULT_ROLE_PERMISSIONS', () => {
-  it('giu dung 3 vai tro mac dinh (khop RolesService.seedDefaultRoles())', () => {
-    expect(Object.values(DefaultRoleName)).toEqual(['Org Admin', 'Manager', 'Employee']);
+  // 08/12/2026: them Giam doc (Director) - 4 vai tro mac dinh.
+  it('giu dung 4 vai tro mac dinh (khop RolesService.seedDefaultRoles())', () => {
+    expect(Object.values(DefaultRoleName)).toEqual(['Org Admin', 'Director', 'Manager', 'Employee']);
   });
 
   it('Org Admin luon ke thua TOAN BO permission he thong (khong sot key moi them ve sau)', () => {

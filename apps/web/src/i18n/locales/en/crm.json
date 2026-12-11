@@ -60,7 +60,8 @@
     "fieldValue": "Value (VND)",
     "fieldExpectedCloseDate": "Expected close date",
     "cancel": "Cancel",
-    "submit": "Create deal"
+    "submit": "Create deal",
+    "fieldPipeline": "Sales pipeline"
   },
   "newCustomerModal": {
     "title": "Add new customer",
@@ -105,7 +106,8 @@
   "kanban": {
     "scrollLeftAriaLabel": "Scroll left",
     "scrollRightAriaLabel": "Scroll right",
-    "emptyColumn": "Empty"
+    "emptyColumn": "Empty",
+    "columnForecast": "{{probability}}% · forecast {{weighted}}"
   },
   "dealDetailModal": {
     "title": "Deal details",
@@ -183,5 +185,49 @@
     "fieldNote": "Note",
     "cancel": "Cancel",
     "save": "Save changes"
+  },
+  "pipelines": {
+    "title": "Sales pipelines",
+    "subtitle": "Revenue forecast by win probability and configuration of sales pipelines and stages",
+    "create": "New pipeline",
+    "off": "off",
+    "forecast": "Revenue forecast",
+    "forecastHint": "Forecast value = deal value × stage win probability, open deals only.",
+    "openDeals": "Open deals",
+    "totalValue": "Total value",
+    "weightedValue": "Forecast value",
+    "stage": "Stage",
+    "closeMonth": "Expected close month",
+    "noCloseDate": "No close date",
+    "noOpenDeals": "No open deals",
+    "deals": "Deals",
+    "settings": "Pipeline settings",
+    "name": "Pipeline name",
+    "save": "Save",
+    "turnOff": "Turn off",
+    "turnOn": "Turn on",
+    "makeDefault": "Make default",
+    "delete": "Delete",
+    "confirmDelete": "Delete this pipeline?",
+    "defaultHint": "Default pipeline: new deals without a pipeline go here; it cannot be turned off or deleted.",
+    "probability": "Win probability (%)",
+    "newStage": "New stage",
+    "addStage": "Add stage",
+    "moveUp": "Up",
+    "moveDown": "Down",
+    "confirmDeleteStage": "Delete this stage?",
+    "moveDealsTitle": "Delete stage \"{{name}}\"",
+    "moveDealsHint": "This stage has {{count}} deals. Choose a stage to move them to before deleting.",
+    "chooseStage": "Choose a stage",
+    "moveAndDelete": "Move deals and delete",
+    "createHint": "Enter the open stages and their win probability; Won and Lost are added automatically at the end.",
+    "saved": "Pipeline saved",
+    "deleted": "Deleted",
+    "created": "Pipeline created",
+    "actionFailed": "Action failed",
+    "kind": {
+      "WON": "Won (100%)",
+      "LOST": "Lost (0%)"
+    }
   }
 }

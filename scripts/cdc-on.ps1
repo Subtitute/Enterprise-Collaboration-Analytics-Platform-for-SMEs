@@ -6,7 +6,7 @@
 # lan CDC cung chay - vo hai vi analytics-service (ON CONFLICT eventId) va notification-service
 # (unique eventId+userId) deu idempotent:
 #  1. Bat polling neu dang tat (trang thai do dang tu lan chay truoc) - moi dong ton deu se duoc gui.
-#  2. Bat debezium (+ tao lai postgres-pt neu chua co wal_level=logical).
+#  2. Bat debezium, cap quyen REPLICATION cho role project-task (10/12/2026: server postgres chung).
 #  3. Dang ky connector (PUT config = tao moi hoac cap nhat, chay lai an toan). snapshot.mode=no_data:
 #     khong doc lai dong outbox cu, chi doc WAL tu luc tao slot.
 #  4. Cho connector RUNNING + slot active: tu day MOI dong outbox moi commit deu do CDC gui.
@@ -36,7 +36,8 @@ Write-Host '[2/6] Bat container debezium (profile cdc)...' -ForegroundColor Cyan
 # chay voi connector loi se khong healthy, --wait that bai: huong dan cach phuc hoi ro rang.
 try { Invoke-Compose --profile cdc up -d --wait debezium }
 catch { throw "debezium khong healthy (connector loi?) - polling van bat, khong mat su kien. Chay .\scripts\cdc-off.ps1 roi .\scripts\cdc-on.ps1. Chi tiet: $_" }
-if ((Invoke-PtSql 'SHOW wal_level') -ne 'logical') { throw 'postgres-pt chua co wal_level=logical' }
+if ((Invoke-PtSql 'SHOW wal_level') -ne 'logical') { throw 'postgres chua co wal_level=logical' }
+Set-PtReplication $true
 
 Write-Host "[3/6] Dang ky connector '$Connector'..." -ForegroundColor Cyan
 Invoke-RestMethod -Method Put "$ConnectUrl/connectors/$Connector/config" -Body $config -ContentType 'application/json' | Out-Null

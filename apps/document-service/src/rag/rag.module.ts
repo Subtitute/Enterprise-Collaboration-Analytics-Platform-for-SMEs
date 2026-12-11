@@ -3,7 +3,8 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { DocumentChunk } from '../entities/document-chunk.entity';
 import { FileMeta } from '../entities/file-meta.entity';
 import { FilesModule } from '../files/files.module';
-import { GeminiEmbeddingService } from './gemini-embedding.service';
+// 11/12/2026: GeminiEmbeddingService -> EmbeddingService (model cuc bo trong ml-service).
+import { EmbeddingService } from './embedding.service';
 import { DocumentIndexerService } from './document-indexer.service';
 import { DocumentSearchService } from './document-search.service';
 import { RagController } from './rag.controller';
@@ -14,7 +15,7 @@ import { RagController } from './rag.controller';
 // MinioService da @Global() (minio.module.ts) nen khong can import MinioModule.
 @Module({
   imports: [TypeOrmModule.forFeature([DocumentChunk, FileMeta]), FilesModule],
-  providers: [GeminiEmbeddingService, DocumentIndexerService, DocumentSearchService],
+  providers: [EmbeddingService, DocumentIndexerService, DocumentSearchService],
   controllers: [RagController],
 })
 export class RagModule {}

@@ -1,5 +1,5 @@
 import { apiClient } from '@/lib/api-client';
-import type { Department, FailedEvent, PaginatedResponse, Permission, RoleWithPermissions, User } from '@/types';
+import type { DataScope, Department, FailedEvent, PaginatedResponse, Permission, RoleWithPermissions, User } from '@/types';
 
 // 26/10/2026: mat khau tuy chon (de trong -> email kich hoat), them so dien thoai/ma nhan vien
 // (Technical_Spec.md muc 27.6/27.9).
@@ -11,6 +11,8 @@ export interface InviteUserPayload {
   roleIds?: string[];
   phoneNumber?: string;
   employeeCode?: string;
+  // 08/12/2026: chuc danh.
+  jobTitle?: string;
 }
 
 export interface UpdateUserPayload {
@@ -19,6 +21,7 @@ export interface UpdateUserPayload {
   roleIds?: string[];
   phoneNumber?: string | null;
   employeeCode?: string | null;
+  jobTitle?: string | null;
 }
 
 export interface DirectoryParams {
@@ -88,15 +91,20 @@ export async function fetchDepartments(): Promise<Department[]> {
 // 17/09/2026: bo sung managerId?: string | null (Department.managerId that tu backend, xem
 // apps/iam-service/src/entities/department.entity.ts) - CreateDepartmentDto/UpdateDepartmentDto
 // da validate gia tri nay thuoc ve nguoi trong to chuc (backend). `null` = go bo truong phong ban.
-export async function createDepartment(payload: { name: string; description?: string; managerId?: string | null }): Promise<Department> {
+// 08/12/2026: parentId - phong ban cha (cay Khoi -> Phong -> To), null = cap cao nhat.
+export interface DepartmentPayload {
+  name?: string;
+  description?: string;
+  managerId?: string | null;
+  parentId?: string | null;
+}
+
+export async function createDepartment(payload: DepartmentPayload & { name: string }): Promise<Department> {
   const { data } = await apiClient.post<Department>('/departments', payload);
   return data;
 }
 
-export async function updateDepartment(
-  id: string,
-  payload: { name?: string; description?: string; managerId?: string | null },
-): Promise<Department> {
+export async function updateDepartment(id: string, payload: DepartmentPayload): Promise<Department> {
   const { data } = await apiClient.patch<Department>(`/departments/${id}`, payload);
   return data;
 }
@@ -120,6 +128,28 @@ export async function fetchPermissions(): Promise<Permission[]> {
 export async function updateRolePermissions(roleId: string, permissionKeys: string[]): Promise<RoleWithPermissions> {
   const { data } = await apiClient.patch<RoleWithPermissions>(`/roles/${roleId}/permissions`, { permissionKeys });
   return data;
+}
+
+// 08/12/2026: doanh nghiep tu tao/sua/xoa vai tro (vai tro he thong chi sua duoc quyen, khong doi ten/pham vi).
+export interface RolePayload {
+  name: string;
+  description?: string;
+  dataScope: DataScope;
+  permissionKeys: string[];
+}
+
+export async function createRole(payload: RolePayload): Promise<RoleWithPermissions> {
+  const { data } = await apiClient.post<RoleWithPermissions>('/roles', payload);
+  return data;
+}
+
+export async function updateRole(id: string, payload: Partial<Omit<RolePayload, 'permissionKeys'>>): Promise<RoleWithPermissions> {
+  const { data } = await apiClient.patch<RoleWithPermissions>(`/roles/${id}`, payload);
+  return data;
+}
+
+export async function deleteRole(id: string): Promise<void> {
+  await apiClient.delete(`/roles/${id}`);
 }
 
 // 28/07/2026: GET /failed-events (Dead Letter Queue) - danh sach chi doc cac su kien xu ly noi

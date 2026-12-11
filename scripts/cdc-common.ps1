@@ -17,11 +17,20 @@ function Invoke-Compose {
     if ($LASTEXITCODE -ne 0) { throw "docker compose $args that bai (exit $LASTEXITCODE)" }
 }
 
-# Chay SQL tren postgres-pt qua socket noi bo cua container (khong can mat khau tren host).
+# Chay SQL tren DB project-task qua socket noi bo cua container (khong can mat khau tren host).
+# 10/12/2026: gop CSDL - DB project-task nam tren server `postgres` chung; chay bang superuser, bien psql
+# :"pt_user" la role cua project-task-service (dung de cap/thu quyen REPLICATION).
 function Invoke-PtSql([string]$Sql) {
-    $out = $Sql | docker exec -i postgres-pt sh -c 'psql -U $POSTGRES_USER -d $POSTGRES_DB -tAq -v ON_ERROR_STOP=1'
+    $out = $Sql | docker exec -i postgres sh -c 'psql -U $POSTGRES_USER -d $POSTGRES_PT_DB -tAq -v ON_ERROR_STOP=1 -v pt_user="$POSTGRES_PT_USER"'
     if ($LASTEXITCODE -ne 0) { throw "SQL that bai: $Sql" }
     return ($out | Out-String).Trim()
+}
+
+# 10/12/2026: Debezium dang nhap bang role project-task, can thuoc tinh REPLICATION. Truoc day role nay la
+# superuser cua container rieng; nay chi cap khi bat CDC va thu lai khi tat (it quyen nhat).
+function Set-PtReplication([bool]$Enabled) {
+    $attr = if ($Enabled) { 'REPLICATION' } else { 'NOREPLICATION' }
+    Invoke-PtSql "ALTER ROLE :""pt_user"" $attr" | Out-Null
 }
 
 function Wait-Until([scriptblock]$Condition, [string]$What, [int]$TimeoutSec = 90) {

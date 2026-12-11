@@ -2,8 +2,7 @@
   "language": {
     "switcherLabel": "Ngôn ngữ",
     "vi": "Tiếng Việt",
-    "en": "English",
-    "ja": "日本語"
+    "en": "English"
   },
   "actions": {
     "cancel": "Hủy",
@@ -111,6 +110,11 @@
   "session": {
     "restoring": "Đang khôi phục phiên đăng nhập…"
   },
+  "modules": {
+    "disabledTitle": "Module này chưa được bật",
+    "disabledDescription": "Quản trị hệ thống chưa bật module này trong cấu hình ECAP_MODULES. Liên hệ quản trị viên nếu doanh nghiệp cần dùng.",
+    "backToDashboard": "Về trang chủ"
+  },
   "nav": {
     "home": "Trang chủ",
     "attendance": "Chấm công",
@@ -118,6 +122,10 @@
     "messages": "Nhắn tin",
     "analytics": "Báo cáo & Phân tích",
     "admin": "Quản trị",
+    "payroll": "Lương & Hợp đồng",
+    "contracts": "Hợp đồng lao động",
+    "offboarding": "Nghỉ việc",
+    "accounting": "Kế toán",
     "mainAria": "Điều hướng chính",
     "homeGroupAria": "Điều hướng nhóm trang chủ",
     "homeAccordionExpandAria": "Mở rộng danh sách trang chủ",
@@ -135,7 +143,8 @@
       "customers": "Khách hàng",
       "products": "Danh mục sản phẩm",
       "warehouse": "Kho hàng"
-    }
+    },
+    "trash": "Thùng rác"
   },
   "datePicker": {
     "openCalendarAria": "Mở bảng chọn lịch",

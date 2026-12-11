@@ -1,6 +1,6 @@
 import { NotFoundException } from '@nestjs/common';
-import { DataSource } from 'typeorm';
-import { AuthContext, DomainEvent, ERROR_CODES, EVENT_TYPES, resolveDataScope } from '@app/common-dto';
+import { DataSource, In } from 'typeorm';
+import { AuthContext, DataScope, DomainEvent, ERROR_CODES, EVENT_TYPES, resolveDataScope, scopeDepartmentIds } from '@app/common-dto';
 import { DimUser } from '../entities/dim-user.entity';
 
 /**
@@ -51,16 +51,27 @@ export async function handleDirectoryMessage(dataSource: DataSource, raw: Buffer
   return applyDirectoryEvent(dataSource, event);
 }
 
-/** Ngu canh nguoi goi cho pham vi xem (userId/permissions/departmentId lay tu JWT qua AuthContext). */
+/**
+ * Ngu canh nguoi goi cho pham vi xem (lay tu JWT qua AuthContext).
+ * 08/12/2026: pham vi gan vao VAI TRO (dataScope) kem danh sach phong ban trong pham vi (departmentIds =
+ * phong cua minh + phong minh quan ly + cac phong con) - bo cach suy pham vi tu 1 quyen rieng cua module.
+ */
 export interface ScopeCaller {
   userId: string;
   permissions: string[];
   departmentId: string | null;
+  dataScope?: DataScope;
+  departmentIds?: string[];
 }
 
-// 26/10/2026: dung ScopeCaller tu AuthContext - cac endpoint GHI theo id cung kiem tra pham vi xem (giong crm-service).
 export function toScopeCaller(ctx: AuthContext): ScopeCaller {
-  return { userId: ctx.userId, permissions: ctx.permissions ?? [], departmentId: ctx.departmentId ?? null };
+  return {
+    userId: ctx.userId,
+    permissions: ctx.permissions ?? [],
+    departmentId: ctx.departmentId ?? null,
+    dataScope: ctx.dataScope,
+    departmentIds: ctx.departmentIds ?? [],
+  };
 }
 
 /**
@@ -74,32 +85,32 @@ export async function assertOrganizationUser(dataSource: DataSource, organizatio
   if (!found) throw new NotFoundException({ message: 'Khong tim thay nguoi dung', errorCode: ERROR_CODES.USER_NOT_FOUND });
 }
 
-/** Danh sach userId HIEN dang thuoc 1 phong ban cua to chuc - dung cho pham vi 'department'. */
+/** Danh sach userId HIEN dang thuoc cac phong ban cho truoc - dung cho pham vi 'department'. */
 export async function listDepartmentUserIds(
   dataSource: DataSource,
   organizationId: string,
-  departmentId: string,
+  departmentIds: string[],
 ): Promise<string[]> {
-  const rows = await dataSource.getRepository(DimUser).find({ where: { organizationId, departmentId }, select: ['userId'] });
+  if (departmentIds.length === 0) return [];
+  const rows = await dataSource
+    .getRepository(DimUser)
+    .find({ where: { organizationId, departmentId: In(departmentIds) }, select: ['userId'] });
   return rows.map((row) => row.userId);
 }
 
 /**
  * Tap nguoi dung "dai dien" cho pham vi xem cua nguoi goi (resolveDataScope, @app/common-dto):
- * null = khong gioi han (Org Admin); [userId] = chi chinh minh; [userId + thanh vien phong ban] =
- * Manager. `departmentScopePermission` la quyen cap Manager rieng cua module (vd PROJECT_CREATE).
+ * null = khong gioi han (toan doanh nghiep); [userId] = chi chinh minh; [userId + thanh vien cac phong
+ * trong pham vi] = pham vi phong ban. 08/12/2026: nhan thang ScopeCaller, pham vi lay tu vai tro.
  */
 export async function resolveScopeUserIds(
   dataSource: DataSource,
   organizationId: string,
-  userId: string,
-  permissions: string[],
-  departmentScopePermission: string,
-  departmentId: string | null,
+  caller: ScopeCaller,
 ): Promise<string[] | null> {
-  const scope = resolveDataScope(permissions, departmentScopePermission, departmentId);
+  const scope = resolveDataScope(caller);
   if (scope === 'organization') return null;
-  if (scope === 'self' || !departmentId) return [userId];
-  const members = await listDepartmentUserIds(dataSource, organizationId, departmentId);
-  return Array.from(new Set([userId, ...members]));
+  if (scope === 'self') return [caller.userId];
+  const members = await listDepartmentUserIds(dataSource, organizationId, scopeDepartmentIds(caller));
+  return Array.from(new Set([caller.userId, ...members]));
 }

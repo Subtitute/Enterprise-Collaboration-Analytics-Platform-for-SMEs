@@ -1,3 +1,6 @@
+// 10/12/2026: thung rac + nhat ky xoa (dung chung).
+import { TrashItem, TrashModule } from '@app/common-guard';
+import { IamTrashHandlers } from './trash/iam-trash';
 import { Module } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { ConfigModule, ConfigService } from '@nestjs/config';
@@ -20,9 +23,12 @@ import { RolePermissionChangeLog } from './entities/role-permission-change-log.e
 import { OutboxEvent } from './entities/outbox-event.entity';
 // 26/10/2026: danh sach nhan vien & ho so that (Technical_Spec.md muc 27) - nhat ky sua ho so + avatar MinIO.
 import { UserProfileChangeLog } from './entities/user-profile-change-log.entity';
+// 10/12/2026: bo Redis - thu hoi tai khoan va dem dang nhap sai luu trong Postgres (xem revocation/).
+import { RevokedUser } from './entities/revoked-user.entity';
+import { LoginAttempt } from './entities/login-attempt.entity';
 import { MinioModule } from './minio/minio.module';
 import { KafkaModule } from './kafka/kafka.module';
-import { RedisModule } from './redis/redis.module';
+import { RevocationModule } from './revocation/revocation.module';
 import { OutboxModule } from './outbox/outbox.module';
 import { AuthModule } from './auth/auth.module';
 import { UsersModule } from './users/users.module';
@@ -35,6 +41,7 @@ import { HealthController } from './health/health.controller';
 
 @Module({
   imports: [
+    TrashModule.forRoot({ path: 'trash/iam' }),
     ConfigModule.forRoot({ isGlobal: true, load: [configuration] }),
     TypeOrmModule.forRootAsync({
       inject: [ConfigService],
@@ -56,6 +63,9 @@ import { HealthController } from './health/health.controller';
           RolePermissionChangeLog,
           OutboxEvent,
           UserProfileChangeLog,
+          RevokedUser,
+          LoginAttempt,
+          TrashItem,
         ],
         // MVP: dung synchronize thay vi migration thu cong - Technical_Spec.md muc 14 (gioi han da biet).
         synchronize: true,
@@ -66,7 +76,7 @@ import { HealthController } from './health/health.controller';
     // liveness-only) - xem apps/iam-service/src/health/health.controller.ts.
     TerminusModule,
     KafkaModule,
-    RedisModule,
+    RevocationModule,
     MinioModule,
     OutboxModule,
     AuthModule,
@@ -78,6 +88,7 @@ import { HealthController } from './health/health.controller';
   ],
   controllers: [HealthController, MetricsController],
   providers: [
+    IamTrashHandlers,
     { provide: APP_GUARD, useClass: InternalAuthGuard },
     { provide: APP_GUARD, useClass: PermissionsGuard },
     // 16/09/2026: "Super Admin" - guard thu 3, kiem tra @RequireSuperAdmin() (xem

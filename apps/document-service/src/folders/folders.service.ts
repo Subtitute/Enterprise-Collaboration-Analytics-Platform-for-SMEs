@@ -12,6 +12,8 @@ import { AccessContext, FolderAccessService } from './folder-access.service';
 import { ProjectRef } from '../entities/project-ref.entity';
 import { MinioService } from '../minio/minio.service';
 import { OutboxService } from '../outbox/outbox.service';
+import { TrashService } from '@app/common-guard';
+import { snapshotFolders } from '../trash/document-trash';
 import { CreateFolderDto } from './dto/create-folder.dto';
 import { UpdateFolderDto } from './dto/update-folder.dto';
 import { CreateFolderShareDto } from './dto/create-folder-share.dto';
@@ -37,6 +39,8 @@ export class FoldersService {
     private readonly folderAccessService: FolderAccessService,
     // 26/10/2026: xem import ProjectRef o tren.
     @InjectRepository(ProjectRef) private readonly projectRefRepo: Repository<ProjectRef>,
+    // 10/12/2026: thung rac - xem trash/document-trash.ts.
+    private readonly trashService: TrashService,
   ) {}
 
   /** 26/10/2026: `GET /folders/accessible-projects` - du an nguoi goi gan/xem duoc tai lieu (bo chon du an o FE). */
@@ -320,14 +324,15 @@ export class FoldersService {
     // moi uploadNewVersion() dong thoi tren BAT KY file nao trong so nay se phai doi transaction nay
     // commit/rollback xong (roi that bai voi 404 vi FileMeta da bi xoa) thay vi chen duoc 1
     // FileVersion "mo coi" giua chung.
-    const versions = await this.dataSource.transaction(async (manager) => {
+    // 10/12/2026: chup ca cay thu muc (kem tep, phien ban, chia se) vao thung rac roi moi xoa; object MinIO giu lai
+    // toi khi xoa han.
+    await this.dataSource.transaction(async (manager) => {
       const files = await manager.find(FileMeta, {
         where: { folderId: In(folderIds) },
         lock: { mode: 'pessimistic_write' },
       });
       const fileIds = files.map((f) => f.id);
-      const versionsInTx =
-        fileIds.length > 0 ? await manager.find(FileVersion, { where: { fileId: In(fileIds) } }) : [];
+      await this.trashService.record(manager, { organizationId, entityType: 'folder', entityId: folder.id, title: folder.name, snapshot: { ...(await snapshotFolders(manager, folderIds, fileIds)) }, deletedBy: actorId });
 
       if (files.length > 0) {
         // Cascade xoa FileVersion + FileShare o tang DB (onDelete: CASCADE tren ca 2 entity),
@@ -346,14 +351,7 @@ export class FoldersService {
       }
 
       await manager.remove(folder);
-      return versionsInTx;
     });
-
-    for (const version of versions) {
-      await this.minioService
-        .removeObject(version.objectKey)
-        .catch((err) => this.logger.warn(`Khong the xoa object MinIO ${version.objectKey}: ${err}`));
-    }
   }
 
   private async collectFolderTreeIds(organizationId: string, rootId: string): Promise<string[]> {

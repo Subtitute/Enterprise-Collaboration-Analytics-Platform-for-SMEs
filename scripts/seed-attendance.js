@@ -1,13 +1,16 @@
-// 04/11/2026: du lieu cham cong demo cho Bang cong/Ngoai le cua 2 to chuc demo, tu 01/10/2026 toi hom qua
-// (GMT+7). Ghi thang vao postgres-hrm vi API check-in chi nhan gio hien tai, khong nhan ngay da qua; khong
+// 04/11/2026: du lieu cham cong demo cho Bang cong/Ngoai le cua to chuc demo, tu 01/10/2026 toi hom qua
+// (GMT+7). Ghi thang vao DB hrm (server postgres chung, 10/12/2026) vi API check-in chi nhan gio hien tai, khong nhan ngay da qua; khong
 // phat outbox de khong sinh thong bao cho nhung viec "da xay ra tu thang truoc". Tat dinh theo bam user + ngay;
 // id cung sinh tu bam nen chay lai khong tao trung va khong dung toi dong co san. Anh chi la 1 JPEG xam,
 // khong dung anh khuon mat that. Chay: npm run seed:attendance
 const crypto = require('crypto');
 const { execFileSync } = require('child_process');
 const { sql, q } = require('./mock-data/lib');
+// 11/12/2026: module Nhan su tat thi hrm-service chua tung chay, bang cua no chua co - bo qua.
+const { moduleEnabled } = require('./seed-modules');
 
-const ORGS = ['Demo SME (Seed Script)', 'Nội thất An Gia (Demo)'];
+// 08/12/2026: bo to chuc Noi that An Gia (bo du lieu da xoa) - chi con to chuc demo.
+const ORGS = ['Demo SME (Seed Script)'];
 const FROM = '2026-10-01';
 const PHOTO_KEY = 'seed/placeholder.jpg';
 const BUCKET = process.env.MINIO_HRM_BUCKET || 'hrm-attendance';
@@ -199,7 +202,19 @@ function insert(table, columns, values, conflict = 'on conflict do nothing') {
   return Number(sql('postgres-hrm', `with ins as (insert into ${table} (${columns.join(', ')}) values\n${body}\n${conflict} returning 1) select count(*) from ins;`));
 }
 
+// 08/12/2026: to chuc demo vua seed tren volume moi co ngay vao lam = hom nay -> khong con ngay nao de cham
+// cong. Lui ngay tao tai khoan (IAM - nguon cua joinedAt ma IAM phat lai moi lan khoi dong) va joined_at (HRM)
+// cua nguoi tao sau FROM ve DEMO_JOINED_AT. Chi ap cho to chuc trong ORGS (du lieu demo).
+const DEMO_JOINED_AT = '2026-09-01';
+function backdateJoinedAt(name) {
+  const [org] = rows(sql('postgres-iam', `select id from organizations where name = ${q(name)};`));
+  if (!org) return;
+  sql('postgres-iam', `update users set created_at = '${DEMO_JOINED_AT} 08:00:00+07' where organization_id = ${q(org[0])} and created_at > '${FROM}';`);
+  sql('postgres-hrm', `update dim_user set joined_at = '${DEMO_JOINED_AT}' where organization_id = ${q(org[0])} and (joined_at is null or joined_at > '${FROM}');`);
+}
+
 function seedOrg(name, lastDate) {
+  backdateJoinedAt(name);
   const org = loadOrg(name);
   if (!org) {
     console.log(`Bo qua "${name}": chua co to chuc nay`);
@@ -233,6 +248,10 @@ function seedOrg(name, lastDate) {
 }
 
 function main() {
+  if (!moduleEnabled('hrm')) {
+    console.log('Module hrm dang tat - bo qua seed cham cong/nghi phep.');
+    return;
+  }
   const lastDate = addDays(todayGmt7(), -1);
   uploadPlaceholder();
   for (const name of ORGS) seedOrg(name, lastDate);

@@ -1,2 +1,5 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# 10/12/2026: script khoi tao Postgres chay trong container Linux - giu LF ke ca khi clone tren Windows.
+*.sh text eol=lf

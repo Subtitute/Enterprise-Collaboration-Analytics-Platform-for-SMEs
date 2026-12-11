@@ -2,6 +2,7 @@
   "page": {
     "targets": {
       "leave_request": "Leave request",
+      "attendance": "Attendance",
       "deal": "Sales (Deal)",
       "task": "Task",
       "document": "Document",
@@ -14,7 +15,11 @@
       "dealWon": "Deal successfully closed",
       "leaveApproved": "Leave request approved",
       "leaveRejected": "Leave request rejected",
-      "holidayAnnounced": "Company holiday announcement"
+      "holidayAnnounced": "Company holiday announcement",
+      "leaveSubmitted": "New leave request awaiting approval",
+      "leaveCancelled": "Leave request cancelled",
+      "overtimeSubmitted": "New overtime request awaiting approval",
+      "adjustmentSubmitted": "New attendance correction awaiting approval"
     }
   },
   "bell": {

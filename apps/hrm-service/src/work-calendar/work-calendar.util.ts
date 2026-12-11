@@ -103,9 +103,62 @@ export interface HolidayEntry {
   title: string;
 }
 
+/**
+ * 11/12/2026: ca lam viec (gio ket thuc <= gio bat dau = ca qua nua dem, ket thuc ngay hom sau).
+ */
+export interface ShiftRule {
+  id: string;
+  code: string;
+  name: string;
+  startTime: string;
+  endTime: string;
+  breakMinutes: number;
+  lateGraceMinutes: number;
+  earlyLeaveGraceMinutes: number;
+}
+
+/** 11/12/2026: gio chuan cua 1 ngay cua 1 nguoi - theo ca duoc xep, khong co thi theo lich lam viec. */
+export interface DayRule {
+  startMinute: number;
+  /** Phut ke tu 00:00 cua ngay lam; ca qua nua dem co gia tri > 1440. */
+  endMinute: number;
+  breakMinutes: number;
+  lateGraceMinutes: number;
+  earlyLeaveGraceMinutes: number;
+  shift: Pick<ShiftRule, 'id' | 'code' | 'name'> | null;
+}
+
+export function shiftWindow(rule: { startTime: string; endTime: string }): { startMinute: number; endMinute: number } {
+  const startMinute = hhmmToMinutes(rule.startTime);
+  let endMinute = hhmmToMinutes(rule.endTime);
+  if (endMinute <= startMinute) endMinute += 24 * 60;
+  return { startMinute, endMinute };
+}
+
+export function hoursOfRule(rule: Pick<DayRule, 'startMinute' | 'endMinute' | 'breakMinutes'>): number {
+  return (rule.endMinute - rule.startMinute - rule.breakMinutes) / 60;
+}
+
+/** 11/12/2026: loi tieng Viet neu ca khong hop le, null neu hop le. */
+export function findShiftError(shift: Pick<ShiftRule, 'name' | 'code' | 'startTime' | 'endTime' | 'breakMinutes' | 'lateGraceMinutes' | 'earlyLeaveGraceMinutes'>): string | null {
+  if (!shift.name?.trim() || !shift.code?.trim()) return 'Ca cần có tên và ký hiệu';
+  for (const value of [shift.startTime, shift.endTime]) {
+    if (typeof value !== 'string' || !HHMM_RE.test(value)) return 'Giờ ca phải có dạng HH:mm';
+  }
+  if (shift.startTime === shift.endTime) return 'Giờ bắt đầu và kết thúc ca không được trùng nhau';
+  for (const value of [shift.lateGraceMinutes, shift.earlyLeaveGraceMinutes, shift.breakMinutes]) {
+    if (!Number.isInteger(value) || value < 0 || value > MAX_MINUTES) return `Số phút gia hạn và nghỉ giữa ca phải từ 0 đến ${MAX_MINUTES}`;
+  }
+  const window = shiftWindow(shift);
+  if (window.endMinute - window.startMinute - shift.breakMinutes <= 0) return 'Giờ nghỉ phải ngắn hơn ca làm việc';
+  return null;
+}
+
 /** Bo tra cuu ngay, chi dung cho cac ngay trong khoang [from, to] da nap su kien. */
 export interface CalendarBook {
   schedule: WorkScheduleRules;
+  /** 11/12/2026: gio chuan cua ngay (ca duoc xep hoac lich lam viec). */
+  ruleOf(date: string): DayRule;
   /** Ngay phai di lam that su: le thang tat ca, lam bu bien ngay nghi tuan thanh ngay lam, con lai theo tuan. */
   isWorkingDay(date: string): boolean;
   /** Ngay nam trong lich lam (theo tuan hoac lam bu), khong xet le - de phan biet le roi vao ngay lam voi le roi vao ngay nghi. */
@@ -114,7 +167,11 @@ export interface CalendarBook {
   isMakeup(date: string): boolean;
 }
 
-export function buildCalendarBook(schedule: WorkScheduleRules, events: CalendarBookEvent[], from: string, to: string): CalendarBook {
+/**
+ * 11/12/2026: `roster` (tuy chon) la bang xep ca cua 1 nguoi: ngay co ca thanh ngay phai lam theo gio cua ca (ke ca cuoi
+ * tuan), ngay `null` la nghi; ngay khong co trong roster theo lich lam viec.
+ */
+export function buildCalendarBook(schedule: WorkScheduleRules, events: CalendarBookEvent[], from: string, to: string, roster?: Map<string, ShiftRule | null>): CalendarBook {
   const holidays = new Map<string, string>();
   const makeups = new Set<string>();
   for (const event of events) {
@@ -128,9 +185,22 @@ export function buildCalendarBook(schedule: WorkScheduleRules, events: CalendarB
   }
 
   const weekly = new Set(schedule.workingWeekdays);
-  const isScheduledWorkday = (date: string) => makeups.has(date) || weekly.has(weekdayOf(date));
+  const isScheduledWorkday = (date: string) => (roster?.has(date) ? roster.get(date) !== null : makeups.has(date) || weekly.has(weekdayOf(date)));
+  const scheduleRule: DayRule = {
+    startMinute: hhmmToMinutes(schedule.workStart),
+    endMinute: hhmmToMinutes(schedule.workEnd),
+    breakMinutes: schedule.breakMinutes,
+    lateGraceMinutes: schedule.lateGraceMinutes,
+    earlyLeaveGraceMinutes: schedule.earlyLeaveGraceMinutes,
+    shift: null,
+  };
   return {
     schedule,
+    ruleOf: (date) => {
+      const shift = roster?.get(date);
+      if (!shift) return scheduleRule;
+      return { ...shiftWindow(shift), breakMinutes: shift.breakMinutes, lateGraceMinutes: shift.lateGraceMinutes, earlyLeaveGraceMinutes: shift.earlyLeaveGraceMinutes, shift: { id: shift.id, code: shift.code, name: shift.name } };
+    },
     isScheduledWorkday,
     isWorkingDay: (date) => !holidays.has(date) && isScheduledWorkday(date),
     holidayOf: (date) => {

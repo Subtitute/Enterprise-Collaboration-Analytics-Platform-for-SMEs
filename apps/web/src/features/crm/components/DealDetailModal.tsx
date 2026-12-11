@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
+import { stageTone } from '../utils';
 import { Modal, ConfirmDialog } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Button';
 import { FormField, Input } from '@/components/ui/Input';
@@ -66,19 +67,9 @@ export const DealDetailModal = React.memo(function DealDetailModal({
     });
   }
 
-  const STAGE_CONFIG: Record<
-    Deal['stage'],
-    { bg: string; text: string; dot: string }
-  > = {
-    NEW: { bg: 'bg-bg-subtle', text: 'text-text-tertiary', dot: 'bg-text-tertiary' },
-    CONTACTED: { bg: 'bg-info-soft', text: 'text-info', dot: 'bg-info' },
-    PROPOSAL: { bg: 'bg-accent-soft', text: 'text-accent', dot: 'bg-accent' },
-    NEGOTIATION: { bg: 'bg-warning-soft', text: 'text-warning', dot: 'bg-warning' },
-    WON: { bg: 'bg-success-soft', text: 'text-success', dot: 'bg-success' },
-    LOST: { bg: 'bg-error-soft', text: 'text-error', dot: 'bg-error' },
-  };
-
-  const currentStage = STAGE_CONFIG[deal.stage] || STAGE_CONFIG.NEW;
+  // 10/12/2026: badge theo giai doan tu cau hinh (ten + mau theo loai); deal cu chua gan thi dung nhan gia tri cu.
+  const currentStage = stageTone(deal.pipelineStage);
+  const stageLabel = deal.pipelineStage?.name ?? t(`crm:enums.dealStage.${deal.stage}`);
 
   return (
     <>
@@ -115,7 +106,7 @@ export const DealDetailModal = React.memo(function DealDetailModal({
               className={`inline-flex items-center gap-1.5 h-[22px] px-2 rounded-[2px] text-[11px] font-semibold ${currentStage.bg} ${currentStage.text}`}
             >
               <span className={`h-1 w-1 rounded-full ${currentStage.dot}`} />
-              {t(`crm:enums.dealStage.${deal.stage}`)}
+              {stageLabel}
             </span>
             <button
               type="button"

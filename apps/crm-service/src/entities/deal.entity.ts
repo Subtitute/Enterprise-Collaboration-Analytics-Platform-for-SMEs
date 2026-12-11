@@ -3,6 +3,7 @@ import { DealStage } from '@app/common-dto';
 import { AppBaseEntity } from '../common/base.entity';
 import { numericTransformer } from '../common/numeric.transformer';
 import { Customer } from './customer.entity';
+import { PipelineStage } from './pipeline-stage.entity';
 
 /** Co hoi ban hang (deal pipeline, Kanban) - Technical_Spec.md muc 16, Wireframe.md muc 12. */
 @Entity('deals')
@@ -27,8 +28,22 @@ export class Deal extends AppBaseEntity {
   @Column({ type: 'numeric', precision: 14, scale: 2, default: 0, transformer: numericTransformer })
   value: number;
 
+  // 10/12/2026: gia tri cu, nay la "ket qua" (WON/LOST khi chot) - giai doan that la `stageId` (quy trinh tu cau hinh).
   @Column({ type: 'enum', enum: DealStage, default: DealStage.NEW })
   stage: DealStage;
+
+  // 10/12/2026: quy trinh va giai doan tu cau hinh; null = deal cu chua gan (PipelinesService.ensureDefault gan).
+  @Index()
+  @Column({ name: 'pipeline_id', type: 'uuid', nullable: true })
+  pipelineId: string | null;
+
+  @Index()
+  @Column({ name: 'stage_id', type: 'uuid', nullable: true })
+  stageId: string | null;
+
+  @ManyToOne(() => PipelineStage, { createForeignKeyConstraints: false })
+  @JoinColumn({ name: 'stage_id' })
+  pipelineStage?: PipelineStage | null;
 
   @Column({ name: 'expected_close_date', type: 'timestamptz', nullable: true })
   expectedCloseDate?: Date | null;

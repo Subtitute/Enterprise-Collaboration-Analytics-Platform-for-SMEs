@@ -27,6 +27,12 @@ import platformAdminVi from './locales/vi/platformAdmin.json';
 import inventoryVi from './locales/vi/inventory.json';
 // 24/10/2026: Chat bot noi bo (RAG tai lieu + tool-calling) - xem features/chatbot/.
 import chatbotVi from './locales/vi/chatbot.json';
+// 10/12/2026: Luong, hop dong lao dong va nghi viec (module payroll trong hrm-service) - xem features/payroll/.
+import payrollVi from './locales/vi/payroll.json';
+// 10/12/2026: Ke toan (accounting-service) - xem features/accounting/.
+import accountingVi from './locales/vi/accounting.json';
+// 10/12/2026: thung rac.
+import trashVi from './locales/vi/trash.json';
 
 import commonEn from './locales/en/common.json';
 import authEn from './locales/en/auth.json';
@@ -44,25 +50,13 @@ import messagingEn from './locales/en/messaging.json';
 import platformAdminEn from './locales/en/platformAdmin.json';
 import inventoryEn from './locales/en/inventory.json';
 import chatbotEn from './locales/en/chatbot.json';
+import payrollEn from './locales/en/payroll.json';
+import accountingEn from './locales/en/accounting.json';
+import trashEn from './locales/en/trash.json';
 
-import commonJa from './locales/ja/common.json';
-import authJa from './locales/ja/auth.json';
-import dashboardJa from './locales/ja/dashboard.json';
-import projectsJa from './locales/ja/projects.json';
-import documentsJa from './locales/ja/documents.json';
-import crmJa from './locales/ja/crm.json';
-import hrmJa from './locales/ja/hrm.json';
-import analyticsJa from './locales/ja/analytics.json';
-import adminJa from './locales/ja/admin.json';
-import notificationsJa from './locales/ja/notifications.json';
-import profileJa from './locales/ja/profile.json';
-import errorsJa from './locales/ja/errors.json';
-import messagingJa from './locales/ja/messaging.json';
-import platformAdminJa from './locales/ja/platformAdmin.json';
-import inventoryJa from './locales/ja/inventory.json';
-import chatbotJa from './locales/ja/chatbot.json';
 
-export const SUPPORTED_LANGUAGES = ['vi', 'en', 'ja'] as const;
+// 10/12/2026: bo tieng Nhat - giao dien chi con tieng Viet (mac dinh) va tieng Anh.
+export const SUPPORTED_LANGUAGES = ['vi', 'en'] as const;
 export type SupportedLanguage = (typeof SUPPORTED_LANGUAGES)[number];
 export const DEFAULT_LANGUAGE: SupportedLanguage = 'vi';
 
@@ -84,6 +78,9 @@ const resources = {
     messaging: messagingVi,
     inventory: inventoryVi,
     chatbot: chatbotVi,
+    payroll: payrollVi,
+    accounting: accountingVi,
+    trash: trashVi,
   },
   en: {
     common: commonEn,
@@ -102,24 +99,9 @@ const resources = {
     messaging: messagingEn,
     inventory: inventoryEn,
     chatbot: chatbotEn,
-  },
-  ja: {
-    common: commonJa,
-    auth: authJa,
-    dashboard: dashboardJa,
-    projects: projectsJa,
-    documents: documentsJa,
-    crm: crmJa,
-    hrm: hrmJa,
-    analytics: analyticsJa,
-    admin: adminJa,
-    notifications: notificationsJa,
-    profile: profileJa,
-    errors: errorsJa,
-    platformAdmin: platformAdminJa,
-    messaging: messagingJa,
-    inventory: inventoryJa,
-    chatbot: chatbotJa,
+    payroll: payrollEn,
+    accounting: accountingEn,
+    trash: trashEn,
   },
 };
 

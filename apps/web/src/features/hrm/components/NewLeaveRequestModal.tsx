@@ -17,13 +17,19 @@ export function NewLeaveRequestModal({ open, onClose }: { open: boolean; onClose
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [reason, setReason] = useState('');
+  // 10/12/2026: nghi nua ngay - ngay dau chi nghi chieu / ngay cuoi chi nghi sang (don 1 ngay: chon sang hoac chieu).
+  const [startAfternoon, setStartAfternoon] = useState(false);
+  const [endMorning, setEndMorning] = useState(false);
+  const singleDay = !!startDate && startDate === endDate;
+  const multiDay = !!startDate && !!endDate && startDate < endDate;
   const [error, setError] = useState('');
   const createLeaveRequest = useCreateLeaveRequest();
 
   // 04/11/2026: so ngay lam viec lay tu lich cong ty (GET /work-calendar/working-days); neu API loi/chua co
   // thi lui ve dem thu 2-6 de form van dung duoc.
   const workingDaysQuery = useWorkingDaysQuery(startDate, endDate);
-  const totalWorkingDays = workingDaysQuery.data?.workingDays ?? calculateWorkingDays(startDate, endDate);
+  const baseWorkingDays = workingDaysQuery.data?.workingDays ?? calculateWorkingDays(startDate, endDate);
+  const totalWorkingDays = Math.max(0, baseWorkingDays - (startAfternoon ? 0.5 : 0) - (endMorning ? 0.5 : 0));
   const balanceQuery = useMyLeaveBalanceQuery();
   const remainingDays = balanceQuery.data?.remainingDays;
   const exceedsBalance =
@@ -42,6 +48,8 @@ export function NewLeaveRequestModal({ open, onClose }: { open: boolean; onClose
     setEndDate('');
     setReason('');
     setError('');
+    setStartAfternoon(false);
+    setEndMorning(false);
   }
 
   function handleClose() {
@@ -75,7 +83,7 @@ export function NewLeaveRequestModal({ open, onClose }: { open: boolean; onClose
     // 04/11/2026: gui leaveType rieng, khong ghep tien to vao reason nua. Loi LEAVE_* (het phep, trung don,
     // khong co ngay lam viec) hien ngay duoi o ly do, da dich theo errorCode.
     createLeaveRequest.mutate(
-      { startDate, endDate, reason: reason.trim(), leaveType: leaveType as LeaveTypeOption },
+      { startDate, endDate, reason: reason.trim(), leaveType: leaveType as LeaveTypeOption, startAfternoon, endMorning },
       { onSuccess: handleClose, onError: (err) => setError(extractErrorMessage(err)) },
     );
   }
@@ -120,6 +128,8 @@ export function NewLeaveRequestModal({ open, onClose }: { open: boolean; onClose
               minDate={todayGmt7}
               onChange={(val) => {
                 setStartDate(val);
+                setStartAfternoon(false);
+                setEndMorning(false);
                 if (error) setError('');
               }}
               position="bottom"
@@ -135,6 +145,8 @@ export function NewLeaveRequestModal({ open, onClose }: { open: boolean; onClose
               minDate={startDate || todayGmt7}
               onChange={(val) => {
                 setEndDate(val);
+                setStartAfternoon(false);
+                setEndMorning(false);
                 if (error) setError('');
               }}
               position="bottom"
@@ -142,6 +154,36 @@ export function NewLeaveRequestModal({ open, onClose }: { open: boolean; onClose
             />
           </div>
         </div>
+
+        {/* 10/12/2026: nghi nua ngay */}
+        {singleDay && (
+          <CustomFilterSelect
+            value={startAfternoon ? 'AFTERNOON' : endMorning ? 'MORNING' : 'FULL'}
+            options={[
+              { value: 'FULL', label: t('hrm:newLeaveRequestModal.halfDay.full') },
+              { value: 'MORNING', label: t('hrm:newLeaveRequestModal.halfDay.morning') },
+              { value: 'AFTERNOON', label: t('hrm:newLeaveRequestModal.halfDay.afternoon') },
+            ]}
+            onChange={(value) => {
+              setStartAfternoon(value === 'AFTERNOON');
+              setEndMorning(value === 'MORNING');
+            }}
+            ariaLabel={t('hrm:newLeaveRequestModal.halfDay.label')}
+            position="bottom"
+          />
+        )}
+        {multiDay && (
+          <div className="space-y-1.5 text-[12px] text-text-secondary">
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input type="checkbox" checked={startAfternoon} onChange={(e) => setStartAfternoon(e.target.checked)} />
+              {t('hrm:newLeaveRequestModal.halfDay.startAfternoon')}
+            </label>
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input type="checkbox" checked={endMorning} onChange={(e) => setEndMorning(e.target.checked)} />
+              {t('hrm:newLeaveRequestModal.halfDay.endMorning')}
+            </label>
+          </div>
+        )}
 
         {totalWorkingDays > 0 && (
           <div className="flex items-center gap-1.5 text-[12px] font-normal text-text-secondary">

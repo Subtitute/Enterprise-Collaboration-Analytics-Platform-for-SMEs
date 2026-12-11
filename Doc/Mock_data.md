@@ -1,15 +1,9 @@
 # Dữ liệu kiểm thử (Mock data) — ECAP
 
-> Trạng thái: **ĐÃ TRIỂN KHAI** — bộ tài khoản, file mẫu và kịch bản kiểm thử sống (live) dưới đây đã
-> được dùng cho đợt nghiệm thu toàn hệ thống ngày 24/10/2026 (sau khi hoàn thành Chatbot RAG và đợt giảm
-> RAM). Mã nguồn kịch bản và file mẫu nằm ở `scripts/mock-data/`. Chi tiết lịch sử đầy đủ: xem
-> `RevisionHistory.md`. Cập nhật 26/10/2026: chính sách tài liệu theo dự án và phạm vi dữ liệu của Manager
-> (`Technical_Spec.md` §28) — kịch bản 04/08 đã sửa theo, kết quả chạy lại ở mục 9. Cập nhật 26/10/2026
-> (tiếp): kịch bản mới `10-employee-directory.js` cho Danh sách nhân viên & kho ảnh nhận diện
-> (`Technical_Spec.md` §27), xem mục 4.9 và mục 10. Cập nhật 28/10/2026: kho tài liệu demo đã dọn (seed không
-> còn tệp `.txt/.csv` mẫu, 2 tài liệu công ty là PDF/DOCX thật — `Technical_Spec.md` §29), kết quả chạy lại ở
-> mục 11. Cập nhật 29/11/2026: kịch bản 03 kiểm tra người ngoài tổ chức, kịch bản mới `12-performance.js` (mục 4.11),
-> kết quả chạy lại và số đo hiệu năng ở mục 14.
+> Trạng thái: **ĐÃ TRIỂN KHAI**. Bộ tài khoản, file mẫu và kịch bản kiểm thử sống trong tài liệu này đang được dùng
+> cho mọi đợt nghiệm thu. Mã nguồn kịch bản và file mẫu nằm ở `scripts/mock-data/`.
+>
+> Bộ demo duy nhất chạy bằng `infra/.env.demo` (mục 2). Lịch sử thay đổi: `RevisionHistory.md`.
 
 **Mục đích:** gom về một chỗ (1) các tài khoản dùng để kiểm thử theo từng vai trò, (2) các bộ dữ liệu
 và kịch bản tái sử dụng được cùng kết quả mong đợi, (3) cách dựng lại toàn bộ khi cần — để lần kiểm
@@ -28,8 +22,9 @@ Kỹ thuật, Marketing, Nhân sự). Mật khẩu mặc định của mọi tà
 
 | Vai trò | Email | Mật khẩu | Ghi chú |
 |---|---|---|---|
-| Org Admin | `admin@demo-sme.vn` | `Password123!` | Toàn quyền tổ chức (52 quyền), không thuộc phòng ban |
-| Manager | `an.nguyen+227860@demo-sme.vn` | `Password123!` | Nguyễn Văn An, phòng Kinh doanh (46 quyền) |
+| Org Admin | `admin@demo-sme.vn` | `Password123!` | Toàn quyền tổ chức (62 quyền), không thuộc phòng ban |
+| Director | `huong.bui+227860@demo-sme.vn` | `Password123!` | Bùi Thanh Hương, Giám đốc điều hành: phạm vi toàn tổ chức (56 quyền), không quản trị hệ thống |
+| Manager | `an.nguyen+227860@demo-sme.vn` | `Password123!` | Nguyễn Văn An, phòng Kinh doanh (47 quyền) |
 | Employee | `duc.hoang+227860@demo-sme.vn` | `Password123!` | Hoàng Văn Đức, phòng Kinh doanh (23 quyền) |
 | Super Admin (nền tảng) | `superadmin@ecap-platform.local` | `SuperAdmin123!` | Không thuộc tổ chức nào, không có quyền nghiệp vụ |
 | Org Admin tổ chức E2E | `admin@e2e-test.local` | `Password123!` | Tổ chức riêng cho bộ Playwright `e2e/`, **không dùng để demo** |
@@ -37,13 +32,24 @@ Kỹ thuật, Marketing, Nhân sự). Mật khẩu mặc định của mọi tà
 Lưu ý: tổ chức demo có 2 lô người dùng (hậu tố `+216140` và `+227860`) do seed chạy 2 lần; cùng họ tên
 nhưng **khác vai trò** (vd `an.nguyen+216140` là Employee). Kịch bản luôn dùng lô `+227860`.
 
+**Bản demo seed mới (08/12/2026):** hậu tố email cố định `+227860` nên 3 tài khoản kịch bản ở trên vẫn đúng. Gồm:
+
+- Cây phòng ban: Khối Kinh doanh (Kinh doanh, Marketing) và Khối Vận hành (Kỹ thuật, Nhân sự, Kế toán).
+- 13 nhân viên có chức danh và vai trò:
+  - Giám đốc `huong.bui+227860`;
+  - Giám đốc khối Kinh doanh `bao.trinh+227860` (Manager của khối, thấy cả 2 phòng con);
+  - 4 trưởng phòng;
+  - 2 người giữ vai trò tự tạo "Kế toán" (`hanh.ly+227860`, `long.mai+227860`, phạm vi toàn doanh nghiệp, chỉ các module được cấp);
+  - 5 nhân viên.
+
 Hộp thư MailHog (email quên mật khẩu, lời mời thành viên): `http://127.0.0.1:8025`.
 
 ## 2. Dữ liệu nền và cách dựng lại
 
 | Lệnh (chạy ở thư mục gốc repo) | Tạo ra |
 |---|---|
-| `docker compose -f infra/docker-compose.yml --env-file infra/.env up -d` | Toàn bộ stack (điều kiện tiên quyết cho mọi mục dưới) |
+| `docker compose -f infra/docker-compose.yml --env-file infra/.env up -d` | Toàn bộ stack (điều kiện tiên quyết cho mọi mục dưới). Từ 08/12/2026 đây là **hệ thống trống** |
+| `docker compose -f infra/docker-compose.yml --env-file infra/.env --env-file infra/.env.demo up -d` | *(08/12/2026)* Bản demo: project `ecap-demo` có volume riêng. Container `demo-seed` chạy một lần `seed.js` → `seed-inventory.js` → `seed-attendance.js` rồi ghi dấu vào volume `demo-seed-state` |
 | `npm run seed` | Tổ chức demo, người dùng, phòng ban, dự án/công việc và thư mục "`<dự án>` - Tai lieu", khách hàng (`scripts/seed.js`); ở cuối gọi 3 script idempotent dưới đây (26/10/2026). Từ 27/10/2026 không còn tải 15 tệp mẫu `bao-cao-tien-do-N.txt`/`du-lieu-cong-viec-N.csv` |
 | `node scripts/migrate-project-documents.js` | Gắn thư mục "`<dự án>` - Tai lieu" vào dự án, người được giao việc thành thành viên dự án, 2 thư mục toàn công ty "Chính sách công ty"/"Sổ tay nhân viên". Từ 27/10/2026 tải 2 tài liệu thật "Nội quy làm việc.pdf" và "Sổ tay nhân viên.docx" từ `scripts/seed-assets/company-docs/` (bỏ qua nếu đã có cùng tên) rồi mới xoá `noi-quy-lam-viec.txt`/`so-tay-nhan-vien.txt` cũ |
 | `node scripts/seed-project-docs.js` | 20 tài liệu mẫu Word/PDF/Excel/PowerPoint (`scripts/seed-assets/project-docs/`) vào thư mục của 5 dự án — bỏ qua tệp đã có cùng tên |
@@ -161,7 +167,7 @@ xuất vượt tồn → 4xx; Employee ghi nhận giao dịch mua 3 → tồn c�
 ### 4.6. `06-analytics-messaging.js` — Báo cáo, ML, thông báo, nhắn tin
 
 Org Admin/Manager xem 8 biểu đồ dashboard (200), Employee → 403; drill-down theo dự án; scope sai → 400;
-`GET /analytics/ai-insights` (dùng cache Redis 30 phút; cache trống thì gọi Gemini 1 lần, Gemini lỗi
+`GET /analytics/ai-insights` (dùng cache 30 phút trong bộ nhớ; cache trống thì gọi Gemini 1 lần, Gemini lỗi
 thì trả nhận xét dự phòng, vẫn 200). ML: Manager chạy phát hiện bất thường `range=30d` → 200,
 Employee → 403, `range=1y` → 422. DLQ: Org Admin 200, Manager 403. Nhắn tin 1:1 Manager ↔ Employee: mở lại
 trả về cùng cuộc trò chuyện, tin rỗng → 400, người ngoài cuộc → 403/404, xoá tin người khác → 403.
@@ -276,7 +282,7 @@ Biến môi trường (mặc định là giá trị demo): `ECAP_API_BASE` (`htt
 | Bản ghi chấm công, đơn nghỉ phép/tăng ca (không có API xoá, có chủ đích) | `postgres-hrm` + ảnh chấm công trong MinIO (`mc rm`) |
 | Sổ cái nhập/xuất kho, tồn kho của kho kiểm thử | `postgres-inventory` (trước khi xoá kho/sản phẩm) |
 | Cuộc trò chuyện nhắn tin do kịch bản tạo mới (API chỉ xoá mềm tin nhắn) | `postgres-messaging` |
-| Sự kiện phân tích (`fact_*` trong TimescaleDB), thông báo (MongoDB), email MailHog | `purgeTraces()` trong `lib.js`: xoá bản ghi chứa id do kịch bản tạo, kể từ lúc bắt đầu chạy |
+| Sự kiện phân tích (`fact_*` trong TimescaleDB), thông báo (PostgreSQL), email MailHog | `purgeTraces()` trong `lib.js`: xoá bản ghi chứa id do kịch bản tạo, kể từ lúc bắt đầu chạy |
 
 Ngoại lệ còn lại có chủ đích: bộ đếm hạn ngạch chatbot theo ngày (`chatbot_daily_usage`) và sự kiện
 đăng nhập trong `fact_user_activity` (hoạt động sử dụng bình thường).
@@ -406,7 +412,10 @@ mọi yêu cầu tải/đăng ký ảnh khuôn mặt bị chặn trong trình du
 - `e2e/tests/documents.spec.ts` (tổ chức E2E, đã sửa theo cửa sổ xem trước): 1/1 PASS.
 
 
-## 12. Tổ chức demo thứ hai — Nội thất An Gia *(bổ sung 28/10/2026)*
+## 12. Tổ chức demo thứ hai — Nội thất An Gia *(bổ sung 28/10/2026, đã gỡ 08/12/2026)*
+
+> 08/12/2026: đã gỡ `scripts/seed-noi-that.js`, `scripts/seed-datasets/` và lệnh `npm run seed:noi-that`. Chỉ còn bộ demo
+> "Demo SME" (mục 2). Nội dung dưới đây giữ lại làm lịch sử.
 
 Minh chứng cho câu hỏi "ECAP có dùng cho ngành khác được không": một công ty nội thất – xây dựng hư cấu chạy
 trên cùng hệ thống, **không sửa code ứng dụng**, chỉ đổi dữ liệu seed.
@@ -519,21 +528,3 @@ bộ), `hrm` (429 vì cả bộ dùng một Org Admin, ~50 giây) là lỗi ở 
 thiếu những ngày không nằm trong cửa sổ làm mới 3 ngày (ngày 04/11 của tổ chức E2E; 26/52 giao dịch mua của
 `seed-inventory.js`). Đã làm mới thủ công và Analytics Service nay tự làm mới toàn bộ khi khởi động (`Technical_Spec.md` §31.7);
 kịch bản 06 chạy lại sau khi dựng lại Analytics: 24/24.
-
-## Lịch sử thay đổi file này
-
-- 24/10/2026: khởi tạo tài liệu — tài khoản theo vai trò, bộ file mẫu, 9 kịch bản kiểm thử sống kèm kết
-  quả mong đợi, cơ chế dọn dẹp và kết quả đợt nghiệm thu toàn hệ thống.
-- 26/10/2026: tài liệu theo phạm vi dự án + phạm vi dữ liệu của Manager — mục 2 thêm 3 script dữ liệu (migration,
-  20 tài liệu mẫu, giao khách hàng demo); mục 4.4 cây thư mục gắn dự án + 7 kiểm tra mới của 04; mục 4.7 thay
-  đổi của 08; mục 9 (mới) kết quả chạy lại và các kiểm tra sống của đợt.
-- 26/10/2026 (tiếp): danh sách nhân viên & kho ảnh nhận diện — mục 4.9 (mới) kịch bản `10-employee-directory.js`
-  và cách sinh thư mục ảnh `ECAP_FACE_FIXTURES` (ảnh khuôn mặt không nằm trong repo); mục 10 (mới) kết quả chạy
-  và kiểm tra giả mạo header qua Gateway.
-- 28/10/2026: xem trước tài liệu trong ứng dụng, dọn kho tài liệu demo, chụp ảnh nhận diện bằng camera — mục 2:
-  `seed.js` không còn tải 15 tệp `.txt/.csv` mẫu, `migrate-project-documents.js` tải "Nội quy làm việc.pdf"/"Sổ tay
-  nhân viên.docx" từ `scripts/seed-assets/company-docs/` và xoá 2 tệp `.txt` cũ, ghi số liệu tài liệu demo hiện có
-  (22 tệp, 7 thư mục, 12 tệp / 286 đoạn RAG); mục 11 (mới) kết quả chạy lại 01–07, 10 và các kiểm tra sống của đợt.
-- **28/10/2026 (mục 12)** — Thêm tổ chức demo thứ hai Nội thất An Gia (`npm run seed:noi-that`): cách tạo, tài khoản, dữ liệu, kết quả lần chạy đầu.
-- **04/11/2026 (mục 4.10, 13)** — Thêm kịch bản `11-timesheet.js` (loại nghỉ, lịch làm việc, kỳ công, ngoại lệ; chỉ tổ chức kiểm thử), lệnh `npm run seed:attendance` và kết quả chạy lại 01–11, Playwright 18/18 (`Technical_Spec.md` §30).
-- **29/11/2026 (mục 4.3, 4.11, 5, 14)** — Kịch bản 03 thêm 5 kiểm tra người ngoài tổ chức (tài khoản `otherOrg` trong `lib.js`, biến `ECAP_OTHER_ORG_EMAIL`); kịch bản mới `12-performance.js` (số đo hiệu năng, chỉ đọc); sửa 3 chỗ phụ thuộc ngày chạy của `11-timesheet.js`; kết quả chạy lại 01–07 (phần 1), 09, 11, 12 và Playwright 18/18; ghi chú làm mới bảng tổng hợp sau `seed:inventory` ở mục 2 (`Technical_Spec.md` §31).

@@ -44,7 +44,8 @@ export const MemberCard = memo(function MemberCard({
           <Avatar name={u.fullName} src={u.avatarUrl} size="sm" className="h-9 w-9 text-xs shrink-0 bg-accent-soft text-accent font-medium" />
           <div className="min-w-0">
             <p className="truncate font-medium text-[14px] text-text-primary">{u.fullName}</p>
-            <p className="truncate text-[12px] text-text-tertiary">{u.email}</p>
+            {/* 08/12/2026: chuc danh (neu co) truoc email. */}
+            <p className="truncate text-[12px] text-text-tertiary">{u.jobTitle ? `${u.jobTitle} · ${u.email}` : u.email}</p>
           </div>
         </div>
 

@@ -28,6 +28,19 @@ export function SymbolBadge({ symbol }: { symbol: TimesheetSymbol | null | undef
   );
 }
 
+/** 10/12/2026: ky hieu cua 1 ngay - ngay chia doi (nghi nua ngay) hien 2 ky hieu sang/chieu, vd "X / P". */
+export function DaySymbol({ day }: { day: { symbol: TimesheetSymbol | null; halves?: { morning: TimesheetSymbol | null; afternoon: TimesheetSymbol | null } | null } }) {
+  const { t } = useTranslation();
+  if (!day.halves) return <SymbolBadge symbol={day.symbol} />;
+  return (
+    <span className="inline-flex items-center gap-1" title={t('hrm:timesheet.halfDayTitle')}>
+      <SymbolBadge symbol={day.halves.morning} />
+      <span className="text-text-tertiary">/</span>
+      <SymbolBadge symbol={day.halves.afternoon} />
+    </span>
+  );
+}
+
 /** Chu giai ky hieu: hien duoi bang cong de nguoi doc tra nghia nhanh. */
 export function SymbolLegend() {
   const { t } = useTranslation();

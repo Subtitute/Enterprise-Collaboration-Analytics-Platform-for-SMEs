@@ -10,4 +10,20 @@ export class DealQueryDto extends PaginationQueryDto {
   @IsOptional()
   @IsEnum(DealStage, { message: 'Giai doan deal khong hop le' })
   stage?: DealStage;
+
+  // 10/12/2026: loc theo quy trinh/giai doan tu cau hinh.
+  @IsOptional()
+  @IsUUID()
+  pipelineId?: string;
+
+  @IsOptional()
+  @IsUUID()
+  stageId?: string;
+}
+
+// 10/12/2026: du bao doanh thu theo pipeline.
+export class DealForecastQueryDto {
+  @IsOptional()
+  @IsUUID()
+  pipelineId?: string;
 }

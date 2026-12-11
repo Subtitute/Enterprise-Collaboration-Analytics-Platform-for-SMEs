@@ -14,16 +14,21 @@ const NETWORK = 'ecap-sme_internal-net';
 const MC_IMAGE = 'minio/mc:latest@sha256:a7fe349ef4bd8521fb8497f55c6042871b2ae640607cf99d9bede5e9bdf11727';
 
 // 26/10/2026: them 3 CSDL bi bo sot tu khi co ml-service (24/09), messaging-service (28/09), inventory-service (16/10).
-const POSTGRES_CONTAINERS = [
-  'postgres-iam',
-  'postgres-pt',
-  'postgres-doc',
-  'postgres-crm',
-  'postgres-hrm',
-  'postgres-ml',
-  'postgres-messaging',
-  'postgres-inventory',
-  'timescaledb',
+// 10/12/2026: gop CSDL - moi DB nam tren 1 container `postgres`, phuc hoi bang superuser. Ten file .sql giu
+// theo ten container cu nen ban sao luu truoc day van dung duoc. Ban sao luu MongoDB cu (mongo/) khong con
+// phuc hoi duoc - he thong khong con MongoDB.
+const POSTGRES_DATABASES = [
+  { file: 'postgres-iam', dbVar: 'POSTGRES_IAM_DB' },
+  { file: 'postgres-pt', dbVar: 'POSTGRES_PT_DB' },
+  { file: 'postgres-doc', dbVar: 'POSTGRES_DOC_DB' },
+  { file: 'postgres-crm', dbVar: 'POSTGRES_CRM_DB' },
+  { file: 'postgres-hrm', dbVar: 'POSTGRES_HRM_DB' },
+  { file: 'postgres-ml', dbVar: 'POSTGRES_ML_DB' },
+  { file: 'postgres-messaging', dbVar: 'POSTGRES_MESSAGING_DB' },
+  { file: 'postgres-inventory', dbVar: 'POSTGRES_INVENTORY_DB' },
+  { file: 'postgres-notification', dbVar: 'POSTGRES_NOTIFICATION_DB' },
+  { file: 'postgres-accounting', dbVar: 'POSTGRES_ACCOUNTING_DB' },
+  { file: 'timescaledb', dbVar: 'TIMESCALE_DB' },
 ];
 
 const backupName = process.argv[2];
@@ -48,40 +53,22 @@ function getContainerEnvVar(container, varName) {
     .trim();
 }
 
-function restorePostgres(container) {
-  const file = path.join(backupDir, `${container}.sql`);
+function restorePostgres({ file: name, dbVar }) {
+  const file = path.join(backupDir, `${name}.sql`);
   if (!fs.existsSync(file)) {
-    console.log(`  (bo qua ${container} - khong co ${container}.sql trong ban sao luu nay)`);
+    console.log(`  (bo qua ${name} - khong co ${name}.sql trong ban sao luu nay)`);
     return;
   }
-  console.log(`\n=== Postgres: ${container} ===`);
+  console.log(`\n=== Postgres: ${name} ===`);
   const sql = fs.readFileSync(file);
   // pg_dump plain-text (khong --clean) - restore de len CSDL rong nhat quan thoi diem sao luu; neu
   // CSDL dich da co du lieu, cau lenh CREATE trong file .sql se bao loi "already exists" cho tung
   // bang (khong lam sap script, chi bao loi tren dau ra - phu hop truong hop phuc hoi vao CSDL rong
   // moi tao, la kich ban thuong gap nhat: may moi/volume moi sau su co mat du lieu).
-  run('docker', ['compose', 'exec', '-T', container, 'sh', '-c', 'psql -U "$POSTGRES_USER" "$POSTGRES_DB"'], {
+  run('docker', ['compose', 'exec', '-T', 'postgres', 'sh', '-c', `psql -U "$POSTGRES_USER" "$${dbVar}"`], {
     input: sql,
     stdio: ['pipe', 'inherit', 'inherit'],
   });
-  console.log(`  <- ${path.relative(process.cwd(), file)}`);
-}
-
-function restoreMongo() {
-  const file = path.join(backupDir, 'mongo', 'mongodb.archive');
-  if (!fs.existsSync(file)) {
-    console.log('  (bo qua MongoDB - khong co mongo/mongodb.archive trong ban sao luu nay)');
-    return;
-  }
-  console.log('\n=== MongoDB ===');
-  const archive = fs.readFileSync(file);
-  // --drop: xoa tung collection truoc khi ghi lai (thay vi chi INSERT chong len, co the tao trung
-  // _id/du thua neu CSDL dich da co du lieu) - dam bao ket qua sau restore GIONG HET luc sao luu.
-  run(
-    'docker',
-    ['compose', 'exec', '-T', 'mongodb', 'sh', '-c', 'mongorestore --username "$MONGO_INITDB_ROOT_USERNAME" --password "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --archive --drop'],
-    { input: archive, stdio: ['pipe', 'inherit', 'inherit'] },
-  );
   console.log(`  <- ${path.relative(process.cwd(), file)}`);
 }
 
@@ -151,7 +138,7 @@ function main() {
   console.log(`Phuc hoi tu: ${path.relative(process.cwd(), backupDir)}/`);
   console.log('CANH BAO: se GHI DE du lieu hien tai cua tung nguon co mat trong ban sao luu nay.\n');
 
-  const steps = [...POSTGRES_CONTAINERS.map((c) => ({ name: c, run: () => restorePostgres(c) })), { name: 'mongodb', run: restoreMongo }, { name: 'minio', run: restoreMinio }];
+  const steps = [...POSTGRES_DATABASES.map((db) => ({ name: db.file, run: () => restorePostgres(db) })), { name: 'minio', run: restoreMinio }];
 
   const failed = [];
   for (const step of steps) {

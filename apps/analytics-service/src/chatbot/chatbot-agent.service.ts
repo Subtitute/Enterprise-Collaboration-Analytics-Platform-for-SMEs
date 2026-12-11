@@ -3,16 +3,15 @@ import { ConfigService } from '@nestjs/config';
 import { ERROR_CODES } from '@app/common-dto';
 import { buildSystemPrompt } from './chatbot-prompt';
 import { ChatbotToolsService, DocumentHit, ToolContext, ToolExecution } from './chatbot-tools.service';
-import { GeminiChatSession } from './llm/gemini-chat.session';
-import { GroqChatSession } from './llm/groq-chat.session';
-import { HistoryMessage, LlmSession, LlmToolCall, SessionInput } from './llm/llm.types';
+import { buildLlmProviders } from '../llm/llm-providers';
+import { HistoryMessage, LlmSession, LlmToolCall, SessionInput } from '../llm/llm.types';
 
 // Toi da 4 vong goi tool cho 1 cau hoi, vong thu 5 (neu toi) bat buoc tra loi bang van ban.
 export const MAX_TOOL_ROUNDS = 4;
 // Tran thoi gian toan bo 1 cau hoi - Gateway cho nhom route analytics 120s (proxy-routes.config.ts)
 // va nginx cua web mac dinh 60s; 45s de cau tra loi (hoac loi ro rang) LUON ve truoc ca 2 moc do.
 export const TOTAL_BUDGET_MS = 45_000;
-// Cung muc AI_PROVIDER_TIMEOUT_MS cua AiInsightsService.
+// 11/12/2026: ngan hon AI_PROVIDER_TIMEOUT_MS (30s) cua phan tich nen - 1 cau hoi co the qua nhieu luot goi LLM trong 45s.
 const LLM_CALL_TIMEOUT_MS = 15_000;
 const TOOL_CALL_TIMEOUT_MS = 10_000;
 // Con it hon muc nay thi khong bat dau them 1 lan goi LLM nua (chac chan khong kip).
@@ -39,11 +38,12 @@ type SessionFactory = (input: SessionInput) => LlmSession;
  * -> model chon tool -> goi tool (qua Gateway, bang JWT nguoi hoi) -> dua ket qua lai cho model -> ...
  * -> cau tra loi cuoi. KHONG streaming (frontend chi hien "dang xu ly...").
  *
- * Du phong nha cung cap mirror "Nhan xet AI": Gemini truoc, Groq sau. Khi 1 nha cung cap loi o BAT KY
+ * Du phong nha cung cap theo thu tu LLM_PROVIDER_ORDER (11/12/2026: Claude/Gemini/Groq/ChatGPT). Khi 1 nha cung cap loi o BAT KY
  * vong nao, cau hoi duoc chay LAI tu dau voi nha cung cap ke tiep (2 ben khac dinh dang hoi thoai - Gemini
  * con bat buoc gui lai thoughtSignature cua chinh no - nen khong "noi tiep" giua chung duoc). Ket qua
- * tool duoc CACHE theo (ten, tham so) trong pham vi 1 cau hoi: chay lai voi Groq khong goi lai Gateway/
- * Gemini embedding cho cung 1 tool call. Ca 2 lan thu dung chung 1 tran thoi gian TOTAL_BUDGET_MS.
+ * tool duoc CACHE theo (ten, tham so) trong pham vi 1 cau hoi: chay lai voi nha cung cap ke tiep khong goi
+ * lai Gateway/model embedding (11/12/2026: chay cuc bo trong ml-service) cho cung 1 tool call. Moi lan thu
+ * dung chung 1 tran thoi gian TOTAL_BUDGET_MS.
  */
 @Injectable()
 export class ChatbotAgentService {
@@ -144,18 +144,8 @@ export class ChatbotAgentService {
     return pending;
   }
 
+  // 11/12/2026: danh sach nha cung cap lay tu llm-providers.ts (Claude/Gemini/Groq/ChatGPT, thu tu LLM_PROVIDER_ORDER).
   private sessionFactories(): SessionFactory[] {
-    const factories: SessionFactory[] = [];
-    const geminiApiKey = this.configService.get<string>('gemini.apiKey');
-    const groqApiKey = this.configService.get<string>('groq.apiKey');
-    if (geminiApiKey) {
-      const model = this.configService.get<string>('chatbot.geminiModel') ?? 'gemini-flash-lite-latest';
-      factories.push((input) => new GeminiChatSession(geminiApiKey, model, input));
-    }
-    if (groqApiKey) {
-      const model = this.configService.get<string>('groq.model') ?? 'openai/gpt-oss-120b';
-      factories.push((input) => new GroqChatSession(groqApiKey, model, input));
-    }
-    return factories;
+    return buildLlmProviders(this.configService, 'chat').map((provider) => (input: SessionInput) => provider.createSession(input));
   }
 }

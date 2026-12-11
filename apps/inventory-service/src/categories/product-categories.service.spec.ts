@@ -2,12 +2,15 @@ import { ERROR_CODES } from '@app/common-dto';
 import { ProductCategoriesService } from './product-categories.service';
 
 /** Mirror pattern cua apps/crm-service/src/customers/customers.service.spec.ts (mock thu cong Repository). */
+// 10/12/2026: thung rac (TrashService) duoc mock.
+const trashMock = () => ({ record: jest.fn().mockResolvedValue(undefined), register: jest.fn() });
+
 describe('ProductCategoriesService', () => {
   const organizationId = 'org-1';
   const categoryId = 'cat-1';
 
   function createService(opts: {
-    categoryRepoMock?: Partial<Record<string, jest.Mock>>;
+    categoryRepoMock?: Partial<Record<string, any>>;
     productRepoMock?: Partial<Record<string, jest.Mock>>;
   } = {}) {
     const categoryRepoMock = {
@@ -29,7 +32,7 @@ describe('ProductCategoriesService', () => {
       })),
       ...opts.productRepoMock,
     };
-    const service = new ProductCategoriesService(categoryRepoMock as any, productRepoMock as any);
+    const service = new ProductCategoriesService(categoryRepoMock as any, productRepoMock as any, trashMock() as any);
     return { service, categoryRepoMock, productRepoMock };
   }
 
@@ -65,15 +68,18 @@ describe('ProductCategoriesService', () => {
       });
     });
 
-    it('xoa thanh cong khi danh muc khong con san pham nao', async () => {
-      const { service, categoryRepoMock } = createService({
-        categoryRepoMock: { findOne: jest.fn().mockResolvedValue({ id: categoryId, organizationId, name: 'Laptop' }) },
+    // 10/12/2026: xoa trong giao dich, chup vao thung rac truoc.
+    it('xoa thanh cong khi danh muc khong con san pham nao (chup vao thung rac truoc)', async () => {
+      const manager = { delete: jest.fn(), insert: jest.fn() };
+      const category = { id: categoryId, organizationId, name: 'Laptop' };
+      const { service } = createService({
+        categoryRepoMock: { findOne: jest.fn().mockResolvedValue(category), manager: { transaction: jest.fn((cb: any) => cb(manager)) } },
         productRepoMock: { count: jest.fn().mockResolvedValue(0) },
       });
 
-      await service.remove(organizationId, categoryId);
+      await service.remove(organizationId, categoryId, 'actor-1');
 
-      expect(categoryRepoMock.delete).toHaveBeenCalledWith({ id: categoryId, organizationId });
+      expect(manager.delete).toHaveBeenCalledWith(expect.anything(), { id: categoryId, organizationId });
     });
   });
 

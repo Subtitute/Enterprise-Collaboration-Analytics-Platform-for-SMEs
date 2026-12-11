@@ -1,7 +1,7 @@
-import { ForbiddenException, Injectable } from '@nestjs/common';
+import { ExecutionContext, ForbiddenException, Injectable, createParamDecorator } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { ERROR_CODES, PERMISSIONS, resolveDataScope } from '@app/common-dto';
+import { AuthContext, ERROR_CODES, PERMISSIONS, resolveDataScope, scopeDepartmentIds } from '@app/common-dto';
 import { Folder, FolderVisibility } from '../entities/folder.entity';
 // 26/10/2026: read-model du an (tai lieu theo pham vi du an) - xem entities/project-ref.entity.ts.
 import { ProjectRef } from '../entities/project-ref.entity';
@@ -16,6 +16,12 @@ export interface AccessContext {
   // 26/10/2026: Manager da gan phong ban - xem them tai lieu cua moi du an co thanh vien/nguoi phu
   // trach thuoc phong ban minh (quy tac 4). Optional: thieu = khong mo rong theo phong ban.
   isDepartmentManager?: boolean;
+  // 08/12/2026: cac phong ban trong pham vi cua vai tro pham vi phong ban (phong minh + phong minh quan
+  // ly + phong con) - mo rong du an theo CA cay phong ban thay vi 1 phong.
+  departmentIds?: string[];
+  // 08/12/2026: vai tro pham vi toan doanh nghiep (vd Giam doc) - thay tai lieu cua MOI du an, nhung van
+  // khong vao duoc thu muc RESTRICTED va khong ghi vao cay toan cong ty (2 quyen do chi cua Quan tri vien).
+  isOrganizationScope?: boolean;
 }
 
 /**
@@ -24,15 +30,25 @@ export interface AccessContext {
  * gioi Manager dung chung resolveDataScope() voi cac service khac (@app/common-dto, data-scope.ts),
  * voi quyen cap Manager cua module du an la PROJECT_CREATE - tai lieu o day di theo du an.
  */
-export function toAccessContext(userId: string, departmentId: string | null, permissions: string[] | null | undefined): AccessContext {
-  const granted = permissions ?? [];
+// 08/12/2026: pham vi lay tu vai tro (dataScope/departmentIds trong JWT) thay vi suy tu PROJECT_CREATE.
+export type AccessSource = Pick<AuthContext, 'userId' | 'departmentId' | 'permissions'> & Partial<Pick<AuthContext, 'dataScope' | 'departmentIds'>>;
+
+export function toAccessContext(user: AccessSource): AccessContext {
+  const scope = resolveDataScope(user);
   return {
-    userId,
-    departmentId,
-    isOrgAdmin: granted.includes(PERMISSIONS.ORG_MANAGE),
-    isDepartmentManager: resolveDataScope(granted, PERMISSIONS.PROJECT_CREATE, departmentId) !== 'self',
+    userId: user.userId,
+    departmentId: user.departmentId ?? null,
+    isOrgAdmin: (user.permissions ?? []).includes(PERMISSIONS.ORG_MANAGE),
+    isDepartmentManager: scope === 'department',
+    departmentIds: scope === 'department' ? scopeDepartmentIds(user) : [],
+    isOrganizationScope: scope === 'organization',
   };
 }
+
+/** 08/12/2026: AccessContext cua nguoi goi lay thang tu req.user (thay 3 tham so userId/departmentId/permissions o moi endpoint). */
+export const CurrentAccess = createParamDecorator((_data: unknown, ctx: ExecutionContext): AccessContext => {
+  return toAccessContext(ctx.switchToHttp().getRequest().user as AuthContext);
+});
 
 export type FolderAccessNode = Pick<Folder, 'id' | 'parentFolderId' | 'visibility' | 'createdByUserId' | 'projectId'>;
 
@@ -151,7 +167,7 @@ export function resolveFolderWrite(
 
 /**
  * 26/10/2026: 1 truy van cho MOI quyen tuong minh cua nguoi goi - FolderShare (theo user/phong ban,
- * nhu truoc) UNION du an thuoc pham vi (thanh vien/lead; voi Manager ($4 = phong ban) them du an co
+ * nhu truoc) UNION du an thuoc pham vi (thanh vien/lead; voi Manager ($4 = cac phong ban) them du an co
  * thanh vien hoac lead thuoc phong ban do). 26/10/2026: "thuoc du an" = lead/thanh vien/NGUOI TAO, "du an
  * lien quan phong ban" = lead/thanh vien/nguoi tao thuoc phong ban - CUNG dinh nghia voi Project-Task Service
  * (ProjectsService.getVisibleProjectIds). Gop 1 cau de createChecker() van chi ton 2 truy van va
@@ -166,11 +182,12 @@ export const GRANTS_SQL = `
   SELECT 'project' AS kind, p.project_id AS id
     FROM project_refs p
    WHERE p.organization_id = $1
-     AND (p.lead_user_id = $2 OR p.created_by_user_id = $2
+     AND ($5::boolean
+          OR p.lead_user_id = $2 OR p.created_by_user_id = $2
           OR EXISTS (SELECT 1 FROM project_member_refs m WHERE m.project_id = p.project_id AND m.user_id = $2)
-          OR ($4::uuid IS NOT NULL AND EXISTS (
+          OR (cardinality($4::uuid[]) > 0 AND EXISTS (
                 SELECT 1 FROM user_department_refs d
-                 WHERE d.department_id = $4::uuid
+                 WHERE d.department_id = ANY($4::uuid[])
                    AND (d.user_id = p.lead_user_id OR d.user_id = p.created_by_user_id
                         OR EXISTS (SELECT 1 FROM project_member_refs m2
                                     WHERE m2.project_id = p.project_id AND m2.user_id = d.user_id)))))`;
@@ -196,13 +213,16 @@ export class FolderAccessService {
     @InjectRepository(ProjectRef) private readonly projectRefRepo: Repository<ProjectRef>,
   ) {}
 
+  // 08/12/2026: $4 = cac phong ban trong pham vi (mang, gom phong con), $5 = pham vi toan doanh nghiep.
   async loadGrants(organizationId: string, ctx: AccessContext): Promise<AccessGrants> {
-    const managerDepartmentId = ctx.isDepartmentManager ? ctx.departmentId : null;
+    const scopeDepartments = ctx.departmentIds?.length ? ctx.departmentIds : ctx.departmentId ? [ctx.departmentId] : [];
+    const managerDepartmentIds = ctx.isDepartmentManager ? scopeDepartments : [];
     const rows: { kind: 'folder' | 'project'; id: string }[] = await this.folderRepo.query(GRANTS_SQL, [
       organizationId,
       ctx.userId,
       ctx.departmentId,
-      managerDepartmentId,
+      managerDepartmentIds,
+      ctx.isOrganizationScope ?? false,
     ]);
     const folderIds = new Set<string>();
     const projectIds = new Set<string>();

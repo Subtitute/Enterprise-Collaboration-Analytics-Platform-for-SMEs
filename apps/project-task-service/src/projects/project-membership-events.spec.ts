@@ -28,9 +28,12 @@ function buildService(project: Record<string, unknown>, leadInOrganization = tru
     getRepository: jest.fn().mockImplementation((entity) => (entity === DimUser ? dimUserRepo : undefined)),
   };
   const outbox = { record: jest.fn().mockResolvedValue(undefined) };
-  const service = new ProjectsService(dataSource as never, projectRepo as never, {} as never, {} as never, outbox as never);
+  const service = new ProjectsService(dataSource as never, projectRepo as never, {} as never, {} as never, outbox as never, trashMock() as any);
   return { service, projectRepo, manager, dataSource, outbox, dimUserRepo };
 }
+
+// 10/12/2026: thung rac (TrashService) duoc mock.
+const trashMock = () => ({ record: jest.fn().mockResolvedValue(undefined), register: jest.fn() });
 
 describe('ProjectsService - nguoi phu trach phai thuoc to chuc (29/11/2026)', () => {
   it('tao du an voi lead ngoai to chuc -> 404 USER_NOT_FOUND, khong tao du an', async () => {

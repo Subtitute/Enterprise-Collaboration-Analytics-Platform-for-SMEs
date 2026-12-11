@@ -10,7 +10,8 @@ import { t } from '@/i18n';
 // 'message', nhan nhom doi thanh "Nhan tin & Tro ly AI") - truoc day cac quyen nay roi vao nhom
 // 'Khac' voi nhan la key ky thuat tho. RolesPermissionsPage.test.ts doi chieu PERMISSION_META voi
 // PERMISSIONS (common-dto): quyen moi nao quen khai bao o day se lam test that bai.
-export type ModuleKey = 'hrm' | 'crm' | 'inventory' | 'project' | 'document' | 'message' | 'analytics' | 'iam' | 'system';
+// 10/12/2026: them nhom 'payroll' (Luong, Hop dong & Nghi viec) cho 5 quyen moi cua module luong.
+export type ModuleKey = 'hrm' | 'payroll' | 'accounting' | 'crm' | 'inventory' | 'project' | 'document' | 'message' | 'analytics' | 'iam' | 'system';
 
 export interface PermissionMeta {
   label: string;
@@ -38,6 +39,18 @@ export const PERMISSION_META: Record<string, PermissionMeta> = {
   'overtime_request:approve': { label: t('admin:rolesPermissionsPage.permissions.overtime_request_approve'), moduleKey: 'hrm', order: 11 },
   'calendar:manage': { label: t('admin:rolesPermissionsPage.permissions.calendar_manage'), moduleKey: 'hrm', order: 12 },
 
+  // 10/12/2026: Luong, Hop dong lao dong & Nghi viec
+  'payroll:view': { label: t('admin:rolesPermissionsPage.permissions.payroll_view'), moduleKey: 'payroll', order: 13 },
+  'payroll:manage': { label: t('admin:rolesPermissionsPage.permissions.payroll_manage'), moduleKey: 'payroll', order: 14 },
+  'contract:view': { label: t('admin:rolesPermissionsPage.permissions.contract_view'), moduleKey: 'payroll', order: 15 },
+  'contract:manage': { label: t('admin:rolesPermissionsPage.permissions.contract_manage'), moduleKey: 'payroll', order: 16 },
+  'offboarding:approve': { label: t('admin:rolesPermissionsPage.permissions.offboarding_approve'), moduleKey: 'payroll', order: 17 },
+
+  // 10/12/2026: Ke toan
+  'accounting:view': { label: t('admin:rolesPermissionsPage.permissions.accounting_view'), moduleKey: 'accounting', order: 18 },
+  'accounting:manage': { label: t('admin:rolesPermissionsPage.permissions.accounting_manage'), moduleKey: 'accounting', order: 19 },
+  'accounting:close': { label: t('admin:rolesPermissionsPage.permissions.accounting_close'), moduleKey: 'accounting', order: 20 },
+
   // CRM-lite: Khách hàng & Bán hàng
   'customer:view': { label: t('admin:rolesPermissionsPage.permissions.customer_view'), moduleKey: 'crm', order: 20 },
   'customer:create': { label: t('admin:rolesPermissionsPage.permissions.customer_create'), moduleKey: 'crm', order: 21 },
@@ -47,6 +60,8 @@ export const PERMISSION_META: Record<string, PermissionMeta> = {
   'deal:create': { label: t('admin:rolesPermissionsPage.permissions.deal_create'), moduleKey: 'crm', order: 25 },
   'deal:update': { label: t('admin:rolesPermissionsPage.permissions.deal_update'), moduleKey: 'crm', order: 26 },
   'deal:delete': { label: t('admin:rolesPermissionsPage.permissions.deal_delete'), moduleKey: 'crm', order: 27 },
+  // 10/12/2026: cau hinh quy trinh ban hang.
+  'pipeline:manage': { label: t('admin:rolesPermissionsPage.permissions.pipeline_manage'), moduleKey: 'crm', order: 28 },
 
   // 24/10/2026: Inventory: Sản phẩm & Kho (gồm giao dịch mua hàng của khách)
   'product:view': { label: t('admin:rolesPermissionsPage.permissions.product_view'), moduleKey: 'inventory', order: 90 },
@@ -93,12 +108,16 @@ export const PERMISSION_META: Record<string, PermissionMeta> = {
 
   // System & Diagnostics: Hạ tầng & Hệ thống
   'system:manage': { label: t('admin:rolesPermissionsPage.permissions.system_manage'), moduleKey: 'system', order: 80 },
+  // 10/12/2026: thung rac.
+  'trash:manage': { label: t('admin:rolesPermissionsPage.permissions.trash_manage'), moduleKey: 'system', order: 81 },
 };
 
 /** Danh sách thứ tự hiển thị của các module nghiệp vụ */
 // 26/10/2026 - Rà soát phân quyền: gom đủ nhóm 'inventory' (Sản phẩm & Kho) và 'message' (Nhắn tin & Trợ lý AI), loại bỏ hoàn toàn nhóm 'Khác'
 export const MODULE_ORDER: Array<{ key: ModuleKey }> = [
   { key: 'hrm' },
+  { key: 'payroll' },
+  { key: 'accounting' },
   { key: 'crm' },
   { key: 'inventory' },
   { key: 'project' },
@@ -109,33 +128,23 @@ export const MODULE_ORDER: Array<{ key: ModuleKey }> = [
   { key: 'system' },
 ];
 
-/**
- * Kiểm tra xem vai trò có phải là Org Admin (Quản trị viên tối cao) hay không để áp dụng cơ chế khóa an toàn (Safety Lock)
- */
+// 08/12/2026: 4 vai tro he thong co ten CO DINH (backend khoa doi ten/xoa) -> so khop CHINH XAC theo ten
+// thay cho doan theo chuoi con (vai tro tu tao nhu "Quan ly kho" truoc day bi hien nham la "Quan ly").
+// Vai tro tu tao hien dung ten doanh nghiep dat.
+const SYSTEM_ROLE_LABEL_KEYS: Record<string, string> = {
+  'Org Admin': 'admin:roles.orgAdmin',
+  Director: 'admin:roles.director',
+  Manager: 'admin:roles.manager',
+  Employee: 'admin:roles.employee',
+};
+
+/** Vai tro Quan tri vien (khoa sua quyen - Safety Lock). */
 export function isOrgAdminRole(roleName: string): boolean {
-  const lower = roleName.trim().toLowerCase();
-  // 16/09/2026: chuoi tieng Viet ben duoi la gia tri SO KHOP ten vai tro (phong truong hop 1 to
-  // chuc da tu doi ten vai tro sang tieng Viet), khong phai text hien thi cho nguoi dung - text
-  // hien thi luon di qua t() o formatRoleName ben duoi. (i18n-lint-ignore)
-  return lower.includes('org admin') || lower === 'admin' || lower.includes('quản trị viên tối cao') || lower.includes('organization admin');
+  return roleName === 'Org Admin';
 }
 
-/**
- * Định dạng tên vai trò theo ngôn ngữ hiện hành
- */
-export function formatRoleName(roleName: string, tFunc: (key: string) => string): string {
-  const lower = roleName.trim().toLowerCase();
-  // 16/09/2026: cac chuoi tieng Viet trong 3 dieu kien duoi day la gia tri SO KHOP ten vai tro cu/
-  // da tuy chinh, khong phai text hien thi cho nguoi dung - text hien thi luon di qua t() ngay ben duoi.
-  if (lower.includes('admin') || lower.includes('quản trị')) { // i18n-lint-ignore
-    return tFunc('admin:roles.orgAdmin');
-  }
-  if (lower.includes('manager') || lower.includes('quản lý')) { // i18n-lint-ignore
-    return tFunc('admin:roles.manager');
-  }
-  if (lower.includes('employee') || lower.includes('nhân viên')) { // i18n-lint-ignore
-    return tFunc('admin:roles.employee');
-  }
-  return roleName;
+/** Ten hien thi cua vai tro theo ngon ngu hien hanh. */
+export function formatRoleName(roleName: string, tFunc: (key: string) => string = t): string {
+  const key = SYSTEM_ROLE_LABEL_KEYS[roleName];
+  return key ? tFunc(key) : roleName;
 }
-

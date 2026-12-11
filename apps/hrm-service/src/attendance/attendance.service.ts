@@ -12,6 +12,7 @@ import {
   paginate,
 } from '@app/common-dto';
 import { Attendance } from '../entities/attendance.entity';
+import { ShiftAssignment } from '../entities/shift-assignment.entity';
 import { OutboxService } from '../outbox/outbox.service';
 import { MinioService } from '../minio/minio.service';
 import { CalendarEventsService } from '../calendar-events/calendar-events.service';
@@ -101,8 +102,12 @@ export class AttendanceService {
     // doc lap voi trang thai rieng cua tung nguoi dung. Chi chan checkIn() (tao ban ghi MOI cho
     // ngay hom nay) - KHONG chan checkOut() vi ca lam viec vat qua nua dem (checkin toi hom truoc,
     // checkout sang hom sau roi vao dung ngay le) van phai hop le, xem checkOut() ben duoi.
+    // 11/12/2026: ngoai le - nguoi duoc xep ca truc vao dung ngay le (bang xep ca) van cham cong duoc.
     const holiday = await this.calendarEventsService.findHolidayForDate(organizationId, workDate);
-    if (holiday) {
+    const rostered = holiday
+      ? await this.dataSource.getRepository(ShiftAssignment).findOne({ where: { organizationId, userId, workDate } })
+      : null;
+    if (holiday && !rostered?.shiftId) {
       throw new BadRequestException({
         message: `Hôm nay là ngày nghỉ lễ công ty "${holiday.title}", bạn không thể chấm công`,
         errorCode: ERROR_CODES.ATTENDANCE_BLOCKED_HOLIDAY,
@@ -286,7 +291,7 @@ export class AttendanceService {
    */
   async findAll(organizationId: string, query: AttendanceQueryDto, caller?: ScopeCaller): Promise<PaginatedResponse<Attendance>> {
     const where: { organizationId: string; userId?: string | FindOperator<string>; workDate?: string | FindOperator<string> } = { organizationId };
-    const userFilter = await scopeUserFilter(this.dataSource, organizationId, caller, PERMISSIONS.ATTENDANCE_VIEW, query.userId);
+    const userFilter = await scopeUserFilter(this.dataSource, organizationId, caller, query.userId);
     if (userFilter === false) return paginate([], 0, query.page, query.limit);
     if (userFilter) where.userId = userFilter;
     if (query.startDate && query.endDate) where.workDate = Between(query.startDate, query.endDate);
@@ -311,21 +316,18 @@ export class AttendanceService {
     organizationId: string,
     id: string,
     kind: 'checkin' | 'checkout',
-    requesterUserId: string,
-    requesterPermissions: string[],
-    // 26/10/2026: phong ban cua nguoi xem (JWT) - xem chu thich canViewInScope ben duoi.
-    requesterDepartmentId: string | null = null,
+    // 08/12/2026: ngu canh nguoi xem day du (pham vi du lieu cua vai tro) thay cho userId/quyen/phong ban rieng le.
+    caller: ScopeCaller,
   ): Promise<{ url: string }> {
     const attendance = await this.attendanceRepo.findOne({ where: { id, organizationId } });
     if (!attendance) throw new NotFoundException({ message: 'Không tìm thấy bản ghi chấm công', errorCode: ERROR_CODES.ATTENDANCE_NOT_FOUND });
 
-    const isOwner = attendance.userId === requesterUserId;
+    const isOwner = attendance.userId === caller.userId;
     // 26/10/2026: ATTENDANCE_VIEW chi con nghia "xem anh cua nguoi trong pham vi" - Org Admin moi
     // nguoi, Manager thanh vien phong ban minh (truoc day: anh cua BAT KY ai trong to chuc).
     let canViewInScope = false;
-    if (!isOwner && requesterPermissions.includes(PERMISSIONS.ATTENDANCE_VIEW)) {
-      const caller = { userId: requesterUserId, permissions: requesterPermissions, departmentId: requesterDepartmentId };
-      canViewInScope = (await scopeUserFilter(this.dataSource, organizationId, caller, PERMISSIONS.ATTENDANCE_VIEW, attendance.userId)) !== false;
+    if (!isOwner && caller.permissions.includes(PERMISSIONS.ATTENDANCE_VIEW)) {
+      canViewInScope = (await scopeUserFilter(this.dataSource, organizationId, caller, attendance.userId)) !== false;
     }
     if (!isOwner && !canViewInScope) {
       throw new ForbiddenException({ message: 'Bạn không có quyền xem ảnh chấm công này', errorCode: ERROR_CODES.FORBIDDEN_ATTENDANCE_PHOTO });

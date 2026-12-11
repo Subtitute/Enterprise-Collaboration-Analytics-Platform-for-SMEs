@@ -1,3 +1,6 @@
+// 10/12/2026: thung rac + nhat ky xoa (dung chung).
+import { TrashItem, TrashModule } from '@app/common-guard';
+import { DocumentTrashHandlers } from './trash/document-trash';
 import { Module } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { ConfigModule, ConfigService } from '@nestjs/config';
@@ -33,6 +36,7 @@ import { HealthController } from './health/health.controller';
 
 @Module({
   imports: [
+    TrashModule.forRoot({ path: 'trash/documents' }),
     ConfigModule.forRoot({ isGlobal: true, load: [configuration] }),
     TypeOrmModule.forRootAsync({
       inject: [ConfigService],
@@ -59,6 +63,7 @@ import { HealthController } from './health/health.controller';
           ProjectRef,
           ProjectMemberRef,
           UserDepartmentRef,
+          TrashItem,
         ],
         // MVP: dung synchronize thay vi migration thu cong - Technical_Spec.md muc 14 (gioi han da biet).
         synchronize: true,
@@ -76,6 +81,7 @@ import { HealthController } from './health/health.controller';
   ],
   controllers: [HealthController, MetricsController],
   providers: [
+    DocumentTrashHandlers,
     { provide: APP_GUARD, useClass: InternalAuthGuard },
     { provide: APP_GUARD, useClass: PermissionsGuard },
     { provide: APP_FILTER, useClass: AllExceptionsFilter },

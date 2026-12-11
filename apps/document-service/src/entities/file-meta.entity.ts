@@ -56,6 +56,12 @@ export class FileMeta extends AppBaseEntity {
   @Column({ name: 'rag_extract_attempt_version', type: 'int', nullable: true, select: false })
   ragExtractAttemptVersion?: number | null;
 
+  // 11/12/2026: ma model embedding da dung khi index (vd multilingual-e5-small-int8). Lech model ml-service
+  // dang chay (NULL = index bang Gemini truoc day) -> DocumentIndexerService index lai; tim kiem chi cham
+  // diem chunk cua file cung model voi cau hoi. Cung quy uoc select: false + chi ghi bang SQL tho.
+  @Column({ name: 'rag_embedding_model', type: 'varchar', length: 64, nullable: true, select: false })
+  ragEmbeddingModel?: string | null;
+
   @OneToMany(() => FileVersion, (version) => version.file)
   versions: FileVersion[];
 }

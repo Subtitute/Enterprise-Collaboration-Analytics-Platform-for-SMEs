@@ -119,6 +119,44 @@ describe('InternalAuthGuard', () => {
     guard.canActivate(ctx);
     expect((req as unknown as { user: { isSuperAdmin: boolean } }).user.isSuperAdmin).toBe(false);
   });
+
+  // 08/12/2026: pham vi du lieu gan vao vai tro - header x-data-scope/x-department-ids.
+  const runWith = (extra: Record<string, string>) => {
+    const guard = new InternalAuthGuard(reflectorReturning(false));
+    const req = {
+      headers: { [INTERNAL_SHARED_SECRET_HEADER]: 'test-shared-secret', 'x-user-id': 'user-1', 'x-org-id': 'org-1', ...extra },
+    };
+    const ctx = {
+      switchToHttp: () => ({ getRequest: () => req }),
+      getHandler: () => ({}),
+      getClass: () => ({}),
+    } as unknown as ExecutionContext;
+    guard.canActivate(ctx);
+    return (req as unknown as { user: { dataScope: string; departmentIds: string[] } }).user;
+  };
+
+  it('doc pham vi + danh sach phong ban trong pham vi', () => {
+    const user = runWith({ 'x-data-scope': 'department', 'x-department-ids': 'd1, d2' });
+    expect(user.dataScope).toBe('department');
+    expect(user.departmentIds).toEqual(['d1', 'd2']);
+  });
+
+  it('thieu header hoac gia tri la -> self, khong co phong ban', () => {
+    expect(runWith({}).dataScope).toBe('self');
+    expect(runWith({ 'x-data-scope': 'toan-cong-ty' }).dataScope).toBe('self');
+    expect(runWith({}).departmentIds).toEqual([]);
+  });
+
+  it('08/12/2026: giai ma ten vai tro Gateway da ma hoa (ten tu tao co dau, co dau phay)', () => {
+    const user = runWith({ 'x-roles': `${encodeURIComponent('Kế toán')},${encodeURIComponent('Kho, vận chuyển')},Manager,%E0%A4%A` }) as unknown as { roles: string[] };
+    expect(user.roles).toEqual(['Kế toán', 'Kho, vận chuyển', 'Manager', '%E0%A4%A']);
+  });
+
+  it('09/12/2026: giai ma email Gateway da ma hoa phan ngoai ASCII va dau %', () => {
+    const emailOf = (raw: string) => (runWith({ 'x-user-email': raw }) as unknown as { email: string }).email;
+    expect(emailOf('th%E1%BA%A3o@vd.vn')).toBe('thảo@vd.vn');
+    expect(emailOf('a%2541@vd.vn')).toBe('a%41@vd.vn');
+  });
 });
 
 // 22/07/2026: bo sung nhom test cho fix fail-open cua INTERNAL_SHARED_SECRET (xem

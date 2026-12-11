@@ -17,6 +17,7 @@ import { QuickCreateTaskModal } from '@/features/projects/components/QuickCreate
 // 26/10/2026: avatar that cua nguoi dang dang nhap (presigned URL tu GET /users/:id, Technical_Spec.md muc 27.5).
 import { useMyProfileQuery } from '@/features/profile/hooks';
 import { cn } from '@/lib/utils';
+import { isModuleEnabled, useEnabledModules } from '@/hooks/useModules';
 import {
   MenuIcon,
   PanelLeftIcon,
@@ -34,6 +35,7 @@ import {
   SettingsIcon,
   XIcon,
 } from '@/components/ui/Icons';
+import { formatRoleName } from '@/features/admin/roles-permissions.constants';
 
 
 const CATEGORY_LABEL_KEY: Record<SearchResult['category'], string> = {
@@ -281,6 +283,8 @@ export function Topbar() {
       return name.includes('admin') || name.includes('manager');
     });
   }, [user?.roles]);
+  // 11/12/2026: an muc tao nhanh cua module dang tat (ECAP_MODULES).
+  const enabledModules = useEnabledModules();
 
   // Phím tắt toàn cục: Bấm 'c' hoặc 'C' để mở nhanh modal tạo Task khi không focus vào ô nhập liệu
   useEffect(() => {
@@ -439,7 +443,7 @@ export function Topbar() {
                 )}
 
                 {/* Thêm khách hàng — Quản lý & Admin (§6.3) */}
-                {canManageProjectsOrCRM && (
+                {canManageProjectsOrCRM && isModuleEnabled(enabledModules, 'crm') && (
                   <DropdownItem
                     onClick={() => {
                       close();
@@ -455,7 +459,7 @@ export function Topbar() {
                 )}
 
                 {/* Thêm sản phẩm mới — Quản lý & Admin */}
-                {canManageProjectsOrCRM && (
+                {canManageProjectsOrCRM && isModuleEnabled(enabledModules, 'inventory') && (
                   <DropdownItem
                     onClick={() => {
                       close();
@@ -471,18 +475,20 @@ export function Topbar() {
                 )}
 
                 {/* Gửi đơn nghỉ phép — Mọi role (§6.3) */}
-                <DropdownItem
-                  onClick={() => {
-                    close();
-                    navigate('/leave-requests?action=create');
-                  }}
-                  className="flex items-center gap-2.5 rounded-radius-sm px-2.5 py-2 hover:bg-bg-subtle transition-colors"
-                >
-                  <CalendarIcon className="h-4 w-4 shrink-0 text-text-secondary" />
-                  <span className="text-[13px] font-medium text-text-primary truncate">
-                    {t('common:quickCreate.requestLeave')}
-                  </span>
-                </DropdownItem>
+                {isModuleEnabled(enabledModules, 'hrm') && (
+                  <DropdownItem
+                    onClick={() => {
+                      close();
+                      navigate('/leave-requests?action=create');
+                    }}
+                    className="flex items-center gap-2.5 rounded-radius-sm px-2.5 py-2 hover:bg-bg-subtle transition-colors"
+                  >
+                    <CalendarIcon className="h-4 w-4 shrink-0 text-text-secondary" />
+                    <span className="text-[13px] font-medium text-text-primary truncate">
+                      {t('common:quickCreate.requestLeave')}
+                    </span>
+                  </DropdownItem>
+                )}
               </div>
             </div>
           )}
@@ -532,19 +538,8 @@ export function Topbar() {
                   </p>
                   {user?.roles && user.roles.length > 0 && (
                     <span className="mt-1 inline-block rounded-[3px] bg-bg-subtle px-1.5 py-0.5 text-[10px] font-medium text-text-secondary">
-                      {(() => {
-                        const rName = user.roles[0].name.trim().toLowerCase();
-                        if (rName.includes('admin') || rName.includes('quản trị')) { // i18n-lint-ignore - gia tri SO KHOP du lieu, khong phai text hien thi
-                          return t('admin:roles.orgAdmin');
-                        }
-                        if (rName.includes('manager') || rName.includes('quản lý')) { // i18n-lint-ignore - gia tri SO KHOP du lieu, khong phai text hien thi
-                          return t('admin:roles.manager');
-                        }
-                        if (rName.includes('employee') || rName.includes('nhân viên')) { // i18n-lint-ignore - gia tri SO KHOP du lieu, khong phai text hien thi
-                          return t('admin:roles.employee');
-                        }
-                        return user.roles[0].name;
-                      })()}
+                      {/* 08/12/2026: chuc danh neu co, nguoc lai ten vai tro (so khop chinh xac - formatRoleName). */}
+                      {user.jobTitle || formatRoleName(user.roles[0].name, t)}
                     </span>
                   )}
                 </div>

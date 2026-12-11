@@ -4,13 +4,13 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { DocumentChunk } from '../entities/document-chunk.entity';
 import { MinioService } from '../minio/minio.service';
-import { GeminiEmbeddingError, GeminiEmbeddingService } from './gemini-embedding.service';
+import { EmbeddingError, EmbeddingService } from './embedding.service';
 import { CHUNK_SIZE, chunkText } from './utils/chunking.util';
 import { extractText, isIndexableMimeType } from './utils/text-extraction.util';
 
 const INDEX_POLL_INTERVAL_MS = 10_000;
-// So file toi da xu ly trong 1 lan quet - xu ly TUAN TU (khong song song) de ton trong han ngach
-// free tier cua Gemini embedding API (dung chung voi cau hoi tim kiem cua nguoi dung).
+// So file toi da xu ly trong 1 lan quet - xu ly TUAN TU (khong song song).
+// 11/12/2026: nay de khong chiem CPU cua ml-service (model embedding cuc bo, dung chung voi cau hoi tim kiem).
 const FILES_PER_TICK = 3;
 // Tran an toan bo nho/chi phi: file lon hon (toi da 25MB - MAX_UPLOAD_SIZE_BYTES) van luu/tai binh
 // thuong, chi khong duoc index. 100 doan x ~800 ky tu ~ 80.000 ky tu (~30 trang van ban) - phan sau
@@ -20,11 +20,11 @@ export const MAX_CHUNKS_PER_FILE = 100;
 // 24/10/2026 (fix kiem thu RAG): chi trich toi da chung nay ky tu (du cho MAX_CHUNKS_PER_FILE doan, du
 // 50% cho phan khoang trang bi gop khi chuan hoa) - xem extractText() ve ly do bo nho.
 export const MAX_EXTRACTED_CHARS = Math.ceil(MAX_CHUNKS_PER_FILE * CHUNK_SIZE * 1.5);
-// File index loi (Gemini qua tai/het han ngach, MinIO tam mat...) tam bo qua 10 phut thay vi thu lai
+// File index loi (ml-service loi du lieu, MinIO tam mat...) tam bo qua 10 phut thay vi thu lai
 // moi 10s; danh sach nay chi nam trong bo nho - restart service la thu lai ngay (chap nhan duoc).
 const FAILURE_BACKOFF_MS = 10 * 60_000;
-// 24/10/2026 (fix kiem thu RAG): loi cap DICH VU cua Gemini (GeminiEmbeddingError.serviceLevel: het han
-// ngach, key sai, 5xx, mat mang) -> tam dung CA vong index, tang gap doi moi lan lien tiep (1 -> 2 -> 4
+// 24/10/2026 (fix kiem thu RAG): loi cap DICH VU (11/12/2026: EmbeddingError.serviceLevel - ml-service tat,
+// thieu model, sai bi mat noi bo, mat mang) -> tam dung CA vong index, tang gap doi moi lan lien tiep (1 -> 2 -> 4
 // ... toi da 30 phut), ve 0 khi co 1 file index thanh cong. Truoc day chi lui lich TUNG file nen key
 // sai/het han ngach ngay van goi API cho 3 file moi moi 10s, lan luot qua toan bo kho tai lieu.
 const SERVICE_PAUSE_BASE_MS = 60_000;
@@ -45,7 +45,7 @@ export interface PendingFile {
 /**
  * 24/10/2026: index tai lieu cho RAG (Chat bot noi bo, Technical_Spec.md muc 23) - quet DINH KY (mirror
  * OutboxPublisherJob: @Interval + co `isRunning` chong chay chong) moi FileMeta co `rag_indexed_version`
- * lech `current_version` roi: tai noi dung tu MinIO -> trich van ban -> chia doan -> nhung (Gemini) ->
+ * lech `current_version` roi: tai noi dung tu MinIO -> trich van ban -> chia doan -> nhung (model cuc bo trong ml-service, 11/12/2026) ->
  * thay the TOAN BO chunk cu cua file.
  *
  * Vi sao quet dinh ky thay vi goi ngay trong FilesService.upload(): (1) upload KHONG BAO GIO bi chan
@@ -65,7 +65,7 @@ export class DocumentIndexerService {
   constructor(
     @InjectDataSource() private readonly dataSource: DataSource,
     private readonly minioService: MinioService,
-    private readonly embeddingService: GeminiEmbeddingService,
+    private readonly embeddingService: EmbeddingService,
   ) {}
 
   @Interval(INDEX_POLL_INTERVAL_MS)
@@ -77,10 +77,12 @@ export class DocumentIndexerService {
       for (const [fileId, until] of this.retryAfter) {
         if (until <= now) this.retryAfter.delete(fileId);
       }
-      const pending = await this.findPendingFiles([...this.retryAfter.keys()]);
+      // 11/12/2026: file index bang model khac (vd Gemini truoc day) cung duoc coi la can index lai.
+      const model = await this.embeddingService.currentModel();
+      const pending = await this.findPendingFiles([...this.retryAfter.keys()], model);
       for (const file of pending) {
         try {
-          const chunkCount = await this.indexFile(file);
+          const chunkCount = await this.indexFile(file, model);
           if (chunkCount !== null && chunkCount > 0) this.consecutiveServiceFailures = 0;
           if (chunkCount === null) {
             this.logger.log(`Bo qua ket qua index file ${file.id}: file da doi phien ban/bi xoa trong luc xu ly`);
@@ -88,11 +90,8 @@ export class DocumentIndexerService {
             this.logger.log(`Da index file ${file.id} v${file.currentVersion} (${chunkCount} doan van ban)`);
           }
         } catch (err) {
-          if (err instanceof GeminiEmbeddingError && err.serviceLevel) {
-            this.consecutiveServiceFailures++;
-            const pauseMs = Math.min(SERVICE_PAUSE_BASE_MS * 2 ** (this.consecutiveServiceFailures - 1), SERVICE_PAUSE_MAX_MS);
-            this.pausedUntil = Date.now() + pauseMs;
-            this.logger.warn(`Gemini embedding tam thoi khong dung duoc - tam dung index ${pauseMs / 1000}s: ${err.message}`);
+          if (err instanceof EmbeddingError && err.serviceLevel) {
+            this.pauseIndexing(err);
             break;
           }
           this.retryAfter.set(file.id, Date.now() + FAILURE_BACKOFF_MS);
@@ -100,17 +99,25 @@ export class DocumentIndexerService {
         }
       }
     } catch (err) {
-      this.logger.error(`Loi khi quet file can index: ${(err as Error).message}`);
+      if (err instanceof EmbeddingError && err.serviceLevel) this.pauseIndexing(err);
+      else this.logger.error(`Loi khi quet file can index: ${(err as Error).message}`);
     } finally {
       this.isRunning = false;
     }
+  }
+
+  private pauseIndexing(err: EmbeddingError): void {
+    this.consecutiveServiceFailures++;
+    const pauseMs = Math.min(SERVICE_PAUSE_BASE_MS * 2 ** (this.consecutiveServiceFailures - 1), SERVICE_PAUSE_MAX_MS);
+    this.pausedUntil = Date.now() + pauseMs;
+    this.logger.warn(`Model embedding (ml-service) tam thoi khong dung duoc - tam dung index ${pauseMs / 1000}s: ${err.message}`);
   }
 
   /**
    * So doan da ghi (0 = loai file khong ho tro/qua lon/khong co chu - van danh dau DA index de khong
    * quet lai mai), hoac null neu ket qua bi bo vi file da doi phien ban/bi xoa trong luc xu ly.
    */
-  async indexFile(file: PendingFile): Promise<number | null> {
+  async indexFile(file: PendingFile, model: string): Promise<number | null> {
     let chunks: string[] = [];
     const indexable = isIndexableMimeType(file.mimeType) && Number(file.sizeBytes) <= MAX_INDEXABLE_FILE_BYTES;
     if (indexable && file.extractAttemptVersion === file.currentVersion) {
@@ -118,8 +125,8 @@ export class DocumentIndexerService {
     } else if (indexable) {
       chunks = await this.extractChunks(file);
     }
-    const embeddings = chunks.length > 0 ? await this.embeddingService.embedDocuments(chunks, file.fileName) : [];
-    const applied = await this.replaceChunks(file, chunks, embeddings);
+    const embedded = chunks.length > 0 ? await this.embeddingService.embedDocuments(chunks) : { model, vectors: [] };
+    const applied = await this.replaceChunks(file, chunks, embedded.vectors, embedded.model);
     return applied ? chunks.length : null;
   }
 
@@ -138,7 +145,7 @@ export class DocumentIndexerService {
       } catch (err) {
         // 24/10/2026 (fix kiem thu RAG): PDF/DOCX hong la loi VINH VIEN cua phien ban nay - danh dau da
         // index (0 doan) thay vi lui lich thu lai: truoc day file hong bi tai + phan tich lai moi 10
-        // phut (va ngay moi lan restart service) mai mai. Loi MinIO/Gemini van nem ra de thu lai.
+        // phut (va ngay moi lan restart service) mai mai. Loi MinIO/embedding van nem ra de thu lai.
         this.logger.warn(`Khong trich duoc van ban file ${file.id} (bo qua, khong index): ${(err as Error).message}`);
       }
       return chunkText(text ?? '').slice(0, MAX_CHUNKS_PER_FILE);
@@ -151,17 +158,17 @@ export class DocumentIndexerService {
     await this.dataSource.query('UPDATE file_metas SET rag_extract_attempt_version = $1 WHERE id = $2', [version, fileId]);
   }
 
-  private findPendingFiles(excludedIds: string[]): Promise<PendingFile[]> {
+  private findPendingFiles(excludedIds: string[], model: string): Promise<PendingFile[]> {
     return this.dataSource.query(
       `SELECT id, organization_id AS "organizationId", file_name AS "fileName", mime_type AS "mimeType",
               size_bytes AS "sizeBytes", object_key AS "objectKey", current_version AS "currentVersion",
               rag_extract_attempt_version AS "extractAttemptVersion"
          FROM file_metas
-        WHERE rag_indexed_version IS DISTINCT FROM current_version
+        WHERE (rag_indexed_version IS DISTINCT FROM current_version OR rag_embedding_model IS DISTINCT FROM $3)
           AND NOT (id = ANY($1::uuid[]))
         ORDER BY updated_at DESC
         LIMIT $2`,
-      [excludedIds, FILES_PER_TICK],
+      [excludedIds, FILES_PER_TICK, model],
     );
   }
 
@@ -171,7 +178,7 @@ export class DocumentIndexerService {
    * vua xu ly: neu nguoi dung tai phien ban moi trong luc dang nhung, ket qua cu bi bo (lan quet sau
    * se index phien ban moi) thay vi ghi de chunk sai phien ban.
    */
-  private replaceChunks(file: PendingFile, chunks: string[], embeddings: number[][]): Promise<boolean> {
+  private replaceChunks(file: PendingFile, chunks: string[], embeddings: number[][], model: string): Promise<boolean> {
     return this.dataSource.transaction(async (manager) => {
       const rows: { current_version: number }[] = await manager.query(
         'SELECT current_version FROM file_metas WHERE id = $1 FOR UPDATE',
@@ -193,10 +200,10 @@ export class DocumentIndexerService {
         );
       }
       // SQL tho (khong qua save()) de KHONG cap nhat updated_at - xem chu thich cot rag_indexed_version.
-      await manager.query('UPDATE file_metas SET rag_indexed_version = $1, rag_extract_attempt_version = NULL WHERE id = $2', [
-        file.currentVersion,
-        file.id,
-      ]);
+      await manager.query(
+        'UPDATE file_metas SET rag_indexed_version = $1, rag_extract_attempt_version = NULL, rag_embedding_model = $3 WHERE id = $2',
+        [file.currentVersion, file.id, model],
+      );
       return true;
     });
   }

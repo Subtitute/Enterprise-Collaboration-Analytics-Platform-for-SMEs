@@ -5,7 +5,8 @@ import { Modal } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Button';
 import { FormField, Input } from '@/components/ui/Input';
 import { DatePicker } from '@/components/ui/DatePicker';
-import { useCreateDeal } from '../hooks';
+import { useCreateDeal, usePipelinesQuery } from '../hooks';
+import { CustomFilterSelect } from '@/components/ui/CustomFilterSelect';
 
 export const NewDealModal = React.memo(function NewDealModal({ customerId, open, onClose }: { customerId: string; open: boolean; onClose: () => void }) {
   const { t } = useTranslation();
@@ -14,12 +15,17 @@ export const NewDealModal = React.memo(function NewDealModal({ customerId, open,
   const [expectedCloseDate, setExpectedCloseDate] = useState('');
   const [error, setError] = useState('');
   const createDeal = useCreateDeal(customerId);
+  // 10/12/2026: chon quy trinh ban hang (chi quy trinh dang bat; mac dinh la quy trinh mac dinh).
+  const pipelines = (usePipelinesQuery().data ?? []).filter((pipeline) => pipeline.isActive);
+  const [pipelineId, setPipelineId] = useState('');
+  const selectedPipelineId = pipelineId || pipelines.find((pipeline) => pipeline.isDefault)?.id || '';
 
   function reset() {
     setTitle('');
     setValue('');
     setExpectedCloseDate('');
     setError('');
+    setPipelineId('');
   }
 
   function handleClose() {
@@ -51,6 +57,7 @@ export const NewDealModal = React.memo(function NewDealModal({ customerId, open,
         title: title.trim(),
         value: cleanNumber,
         expectedCloseDate: expectedCloseDate || undefined,
+        pipelineId: selectedPipelineId || undefined,
       },
       { onSuccess: handleClose },
     );
@@ -85,6 +92,17 @@ export const NewDealModal = React.memo(function NewDealModal({ customerId, open,
       }
     >
       <form id="new-deal-form" onSubmit={handleSubmit} className="space-y-4" noValidate>
+        {pipelines.length > 1 && (
+          <FormField label={t('crm:newDealModal.fieldPipeline')} htmlFor="deal-pipeline">
+            <CustomFilterSelect
+              value={selectedPipelineId}
+              options={pipelines.map((pipeline) => ({ value: pipeline.id, label: pipeline.name }))}
+              onChange={setPipelineId}
+              ariaLabel={t('crm:newDealModal.fieldPipeline')}
+              position="bottom"
+            />
+          </FormField>
+        )}
         <FormField label={t('crm:newDealModal.fieldTitle')} htmlFor="deal-title" error={error} required>
           <Input
             id="deal-title"

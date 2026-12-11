@@ -109,8 +109,9 @@ export function useDeleteProductCategory() {
 // San pham (Products)
 // ---------------------------------------------------------------------------
 
-export function useProductsQuery(params: FetchProductsParams = {}) {
-  return useQuery({ queryKey: ['products', params], queryFn: () => fetchProducts(params) });
+// 11/12/2026: them options.enabled - trang Phan tich tat query khi module Kho tat (ECAP_MODULES).
+export function useProductsQuery(params: FetchProductsParams = {}, options?: { enabled?: boolean }) {
+  return useQuery({ queryKey: ['products', params], queryFn: () => fetchProducts(params), enabled: options?.enabled });
 }
 
 export function useProductQuery(id: string | undefined) {

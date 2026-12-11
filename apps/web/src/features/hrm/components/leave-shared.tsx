@@ -1,5 +1,5 @@
 import type { LeaveRequest, LeaveRequestStatus } from '@/types';
-import { calculateWorkingDays } from '@/lib/utils';
+import { calculateWorkingDays, formatDate } from '@/lib/utils';
 
 export function LeaveTypeBadge({ rawType, label }: { rawType: string | null; label: string | null }) {
   if (!label) return null;
@@ -37,6 +37,9 @@ export function LeaveStatusBadge({ status, label }: { status: LeaveRequestStatus
     styleClass = 'bg-[#E6F1E9] text-[#2F6F44]';
   } else if (status === 'REJECTED') {
     styleClass = 'bg-[#F8E5E3] text-[#B3261E]';
+  } else if (status === 'CANCELLED') {
+    // 10/12/2026: don tu huy - mau trung tinh, khong lan voi "Tu choi".
+    styleClass = 'bg-bg-subtle text-text-secondary';
   }
 
   return (
@@ -103,4 +106,18 @@ export function getLeaveDisplay(
 /** 04/11/2026: so ngay lam viec theo lich cong ty do may chu tinh; thieu (don cu/API cu) thi lui ve dem thu 2-6. */
 export function getLeaveWorkingDays(request: Pick<LeaveRequest, 'workingDays' | 'startDate' | 'endDate'>): number {
   return request.workingDays ?? calculateWorkingDays(request.startDate, request.endDate);
+}
+
+/** 10/12/2026: khoang nghi kem nua ngay, vd "Chiều 14/12/2026 – Sáng 16/12/2026", "Sáng 15/12/2026". */
+export function formatLeaveRange(request: Pick<LeaveRequest, 'startDate' | 'endDate' | 'startAfternoon' | 'endMorning'>, t: (key: string, options?: Record<string, unknown>) => string): string {
+  const start = formatDate(request.startDate);
+  const end = formatDate(request.endDate);
+  if (request.startDate === request.endDate) {
+    if (request.endMorning) return t('hrm:leaveRange.morningOf', { date: start });
+    if (request.startAfternoon) return t('hrm:leaveRange.afternoonOf', { date: start });
+    return start;
+  }
+  const from = request.startAfternoon ? t('hrm:leaveRange.afternoonOf', { date: start }) : start;
+  const to = request.endMorning ? t('hrm:leaveRange.morningOf', { date: end }) : end;
+  return `${from} – ${to}`;
 }

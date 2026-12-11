@@ -66,7 +66,7 @@ jobs:
 
   # 26/10/2026: pytest cho apps/ml-service (Technical_Spec.md muc 27.12 GD 5) - truoc day CI khong
   # chay test Python nao. Model ONNX tai theo commit/SHA256 da ghim giong apps/ml-service/Dockerfile,
-  # co cache; test tich hop dung Postgres that (service container cung cong 5440 nhu postgres-ml cua
+  # co cache; test tich hop dung Postgres that (service container cung cong 5433 nhu server postgres chung cua
   # docker compose). MinIO duoc thay bang ban gia trong tests/conftest.py.
   # Anh mau: anh to bay STS-130 cua NASA (pham vi cong cong, Wikimedia Commons) - KHONG dung
   # largest_selfie.jpg cua opencv_zoo vi do la anh dau ra cua YuNet (mat da bi ve khung/diem moc).
@@ -81,7 +81,7 @@ jobs:
           POSTGRES_USER: ml_user
           POSTGRES_PASSWORD: ml_password
         ports:
-          - 5440:5432
+          - 5433:5432
         options: >-
           --health-cmd "pg_isready -U ml_user -d ml_db"
           --health-interval 5s
@@ -125,7 +125,7 @@ jobs:
       - name: pytest
         env:
           DB_HOST: localhost
-          DB_PORT: "5440"
+          DB_PORT: "5433"
         run: python -m pytest -q
 
   # Step 4: build-verification only for the Docker images. Runs after the
@@ -133,6 +133,7 @@ jobs:
   # lint/typecheck/tests. No `docker push` anywhere — see Technical_Spec.md §11.
   # 29/11/2026: bo sung 3 image con thieu (messaging-service, inventory-service, ml-service) - nay
   # build du 12 image cua docker compose (9 service nghiep vu + gateway + ml-service + web).
+  # 10/12/2026: them accounting-service (ke toan) - 13 image.
   docker-build:
     name: Docker build (${{ matrix.service }})
     needs: lint-typecheck-test
@@ -151,6 +152,7 @@ jobs:
           - hrm-service
           - messaging-service
           - inventory-service
+          - accounting-service
           - ml-service
           - web
     steps:

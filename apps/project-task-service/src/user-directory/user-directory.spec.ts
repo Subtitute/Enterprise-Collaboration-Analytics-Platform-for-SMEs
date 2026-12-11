@@ -1,4 +1,5 @@
-import { EVENT_TYPES, PERMISSIONS } from '@app/common-dto';
+import { In } from 'typeorm';
+import { EVENT_TYPES } from '@app/common-dto';
 import { applyDirectoryEvent, handleDirectoryMessage, resolveScopeUserIds } from './user-directory';
 
 /** 26/10/2026: read-model dim_user (user -> phong ban) va pham vi xem 3 cap - xem user-directory.ts. */
@@ -48,11 +49,16 @@ describe('user-directory', () => {
     expect(await handleDirectoryMessage(dataSource, ok)).toBe(true);
   });
 
-  it('resolveScopeUserIds: Org Admin -> null, Employee -> [chinh minh], Manager -> chinh minh + thanh vien phong ban', async () => {
+  // 08/12/2026: pham vi lay tu vai tro (dataScope) + cac phong ban trong pham vi (departmentIds, gom phong con).
+  it('resolveScopeUserIds: toan doanh nghiep -> null, ca nhan -> [chinh minh], phong ban -> chinh minh + thanh vien cac phong', async () => {
     const { repo, dataSource } = makeDataSource([{ userId: 'member-1' }, { userId: user }]);
-    expect(await resolveScopeUserIds(dataSource, org, user, [PERMISSIONS.USER_MANAGE], PERMISSIONS.PROJECT_CREATE, null)).toBeNull();
-    expect(await resolveScopeUserIds(dataSource, org, user, [PERMISSIONS.PROJECT_VIEW], PERMISSIONS.PROJECT_CREATE, dept)).toEqual([user]);
-    expect(await resolveScopeUserIds(dataSource, org, user, [PERMISSIONS.PROJECT_CREATE], PERMISSIONS.PROJECT_CREATE, dept)).toEqual([user, 'member-1']);
-    expect(repo.find).toHaveBeenCalledWith({ where: { organizationId: org, departmentId: dept }, select: ['userId'] });
+    const base = { userId: user, permissions: [], departmentId: dept };
+    expect(await resolveScopeUserIds(dataSource, org, { ...base, dataScope: 'organization' })).toBeNull();
+    expect(await resolveScopeUserIds(dataSource, org, { ...base, dataScope: 'self' })).toEqual([user]);
+    expect(await resolveScopeUserIds(dataSource, org, { ...base, dataScope: 'department', departmentIds: [dept, 'dept-con'] })).toEqual([user, 'member-1']);
+    expect(repo.find).toHaveBeenCalledWith({ where: { organizationId: org, departmentId: In([dept, 'dept-con']) }, select: ['userId'] });
+    // Token cu (chua co departmentIds) -> dung departmentId cua nguoi goi.
+    await resolveScopeUserIds(dataSource, org, { ...base, dataScope: 'department' });
+    expect(repo.find).toHaveBeenLastCalledWith({ where: { organizationId: org, departmentId: In([dept]) }, select: ['userId'] });
   });
 });

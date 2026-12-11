@@ -26,6 +26,9 @@ export function LeavePolicyModal({ open, onClose }: LeavePolicyModalProps) {
 
   const [baseDaysPerYear, setBaseDaysPerYear] = useState('12');
   const [seniorityYearsPerBonusDay, setSeniorityYearsPerBonusDay] = useState('5');
+  // 10/12/2026: tran gio lam them (truoc la hang so 40 gio/thang trong ma).
+  const [otMonthlyCap, setOtMonthlyCap] = useState('40');
+  const [otYearlyCap, setOtYearlyCap] = useState('200');
 
   // 04/11/2026: dieu chinh so du phep cho tung nhan vien (chi them, khong sua/xoa). Modal nay chi mo duoc voi ORG_MANAGE.
   const { map: userNameMap, users: orgUsers } = useUserNameMap();
@@ -64,6 +67,8 @@ export function LeavePolicyModal({ open, onClose }: LeavePolicyModalProps) {
     if (policyQuery.data) {
       setBaseDaysPerYear(String(policyQuery.data.baseDaysPerYear));
       setSeniorityYearsPerBonusDay(String(policyQuery.data.seniorityYearsPerBonusDay));
+      setOtMonthlyCap(String(policyQuery.data.overtimeMonthlyCapHours));
+      setOtYearlyCap(String(policyQuery.data.overtimeYearlyCapHours));
     }
   }, [policyQuery.data]);
 
@@ -73,6 +78,8 @@ export function LeavePolicyModal({ open, onClose }: LeavePolicyModalProps) {
       {
         baseDaysPerYear: Number(baseDaysPerYear),
         seniorityYearsPerBonusDay: Number(seniorityYearsPerBonusDay),
+        overtimeMonthlyCapHours: Number(otMonthlyCap),
+        overtimeYearlyCapHours: Number(otYearlyCap),
       },
       { onSuccess: onClose },
     );
@@ -106,6 +113,16 @@ export function LeavePolicyModal({ open, onClose }: LeavePolicyModalProps) {
             required
           />
         </FormField>
+
+        <div className="grid grid-cols-2 gap-3">
+          <FormField label={t('hrm:leaveRequestsPage.balance.otMonthlyCapLabel')} htmlFor="leave-policy-ot-month" required>
+            <Input id="leave-policy-ot-month" type="number" min={1} max={40} value={otMonthlyCap} onChange={(e) => setOtMonthlyCap(e.target.value)} className="text-xs" required />
+          </FormField>
+          <FormField label={t('hrm:leaveRequestsPage.balance.otYearlyCapLabel')} htmlFor="leave-policy-ot-year" required>
+            <Input id="leave-policy-ot-year" type="number" min={1} max={300} value={otYearlyCap} onChange={(e) => setOtYearlyCap(e.target.value)} className="text-xs" required />
+          </FormField>
+        </div>
+        <p className="text-[12px] text-text-secondary">{t('hrm:leaveRequestsPage.balance.otCapHint')}</p>
 
         <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
           <Button type="button" variant="outline" size="sm" onClick={onClose}>

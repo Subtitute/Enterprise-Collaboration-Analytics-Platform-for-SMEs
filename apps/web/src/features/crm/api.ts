@@ -1,5 +1,5 @@
 import { apiClient } from '@/lib/api-client';
-import type { Customer, Deal, DealStage, PaginatedResponse } from '@/types';
+import type { Customer, Deal, DealStage, PaginatedResponse, DealForecast, SalesPipeline } from '@/types';
 
 export interface FetchCustomersParams {
   page?: number;
@@ -50,6 +50,8 @@ export interface FetchDealsParams {
   customerId?: string;
   stage?: DealStage;
   limit?: number;
+  // 10/12/2026: loc theo quy trinh.
+  pipelineId?: string;
 }
 
 export async function fetchDeals(params: FetchDealsParams = {}): Promise<Deal[]> {
@@ -62,6 +64,8 @@ export interface CreateDealPayload {
   title: string;
   value?: number;
   expectedCloseDate?: string;
+  // 10/12/2026: quy trinh tuy chon (thieu = quy trinh mac dinh).
+  pipelineId?: string;
 }
 
 export async function createDeal(payload: CreateDealPayload): Promise<Deal> {
@@ -78,7 +82,26 @@ export async function deleteDeal(id: string): Promise<void> {
   await apiClient.delete(`/deals/${id}`);
 }
 
-export async function updateDealStage(id: string, stage: DealStage): Promise<Deal> {
-  const { data } = await apiClient.patch<Deal>(`/deals/${id}/stage`, { stage });
+// 10/12/2026: chuyen giai doan theo id giai doan cua quy trinh (thay gia tri DealStage co dinh).
+export async function updateDealStage(id: string, stageId: string): Promise<Deal> {
+  const { data } = await apiClient.patch<Deal>(`/deals/${id}/stage`, { stageId });
   return data;
 }
+
+export async function changeDealPipeline(id: string, pipelineId: string): Promise<Deal> {
+  const { data } = await apiClient.patch<Deal>(`/deals/${id}/pipeline`, { pipelineId });
+  return data;
+}
+
+// 10/12/2026: quy trinh ban hang tu cau hinh + du bao doanh thu theo xac suat chot.
+export const pipelinesApi = {
+  list: async (): Promise<SalesPipeline[]> => (await apiClient.get<SalesPipeline[]>('/pipelines')).data,
+  create: async (body: { name: string; description?: string; stages: Array<{ name: string; probability: number }> }) => (await apiClient.post<SalesPipeline>('/pipelines', body)).data,
+  update: async (id: string, body: Partial<Pick<SalesPipeline, 'name' | 'description' | 'isActive' | 'isDefault'>>) => (await apiClient.patch<SalesPipeline>(`/pipelines/${id}`, body)).data,
+  remove: async (id: string) => { await apiClient.delete(`/pipelines/${id}`); },
+  addStage: async (id: string, body: { name: string; probability: number }) => (await apiClient.post<SalesPipeline>(`/pipelines/${id}/stages`, body)).data,
+  updateStage: async (stageId: string, body: { name?: string; probability?: number }) => (await apiClient.patch<SalesPipeline>(`/pipelines/stages/${stageId}`, body)).data,
+  removeStage: async (stageId: string, moveTo?: string) => (await apiClient.delete<SalesPipeline>(`/pipelines/stages/${stageId}`, { params: moveTo ? { moveTo } : {} })).data,
+  reorder: async (id: string, stageIds: string[]) => (await apiClient.put<SalesPipeline>(`/pipelines/${id}/stages/order`, { stageIds })).data,
+  forecast: async (pipelineId?: string): Promise<DealForecast> => (await apiClient.get<DealForecast>('/deals/forecast', { params: pipelineId ? { pipelineId } : {} })).data,
+};

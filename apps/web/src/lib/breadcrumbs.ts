@@ -10,10 +10,24 @@ const ROUTE_LABEL_KEYS: Record<string, string> = {
   projects: 'common:nav.homeNav.projects',
   documents: 'common:nav.homeNav.documents',
   customers: 'common:nav.homeNav.customers',
+  // 10/12/2026: quy trinh ban hang.
+  'sales-pipelines': 'crm:pipelines.title',
+  trash: 'common:nav.trash',
   products: 'common:nav.homeNav.products',
   warehouse: 'common:nav.homeNav.warehouse',
   attendance: 'common:nav.attendance',
   'leave-requests': 'common:nav.leaveRequests',
+  // 10/12/2026: tinh luong, hop dong, nghi viec.
+  payroll: 'common:nav.payroll',
+  contracts: 'common:nav.contracts',
+  offboarding: 'common:nav.offboarding',
+  // 10/12/2026: ke toan.
+  accounting: 'common:nav.accounting',
+  invoices: 'accounting:nav.invoices',
+  bank: 'accounting:nav.bank',
+  books: 'accounting:nav.books',
+  periods: 'accounting:nav.periods',
+  catalog: 'accounting:nav.catalog',
   messages: 'common:nav.messages',
   analytics: 'common:nav.analytics',
   admin: 'common:nav.admin',
@@ -31,10 +45,21 @@ const DEFAULT_ROUTE_FALLBACKS: Record<string, string> = {
   projects: 'Projects',
   documents: 'Documents',
   customers: 'Customers',
+  'sales-pipelines': 'Sales pipelines',
+  trash: 'Trash',
   products: 'Products',
   warehouse: 'Warehouse',
   attendance: 'Attendance',
   'leave-requests': 'Leave requests',
+  payroll: 'Payroll',
+  contracts: 'Contracts',
+  offboarding: 'Offboarding',
+  accounting: 'Accounting',
+  invoices: 'Invoices',
+  bank: 'Bank',
+  books: 'Books & reports',
+  periods: 'Periods',
+  catalog: 'Catalog',
   messages: 'Messages',
   analytics: 'Analytics & Reports',
   admin: 'Admin',
@@ -47,7 +72,7 @@ const DEFAULT_ROUTE_FALLBACKS: Record<string, string> = {
   settings: 'Settings',
 };
 
-const HOME_GROUP_SEGMENTS = new Set(['dashboard', 'projects', 'documents', 'customers', 'products', 'warehouse']);
+const HOME_GROUP_SEGMENTS = new Set(['dashboard', 'projects', 'documents', 'customers', 'sales-pipelines', 'products', 'warehouse']);
 
 function getLabel(seg: string): string {
   const i18nKey = ROUTE_LABEL_KEYS[seg];

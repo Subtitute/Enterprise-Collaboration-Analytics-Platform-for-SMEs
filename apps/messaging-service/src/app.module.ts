@@ -3,13 +3,12 @@ import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { TerminusModule } from '@nestjs/terminus';
-import { AllExceptionsFilter, InternalAuthGuard, PermissionsGuard } from '@app/common-guard';
+import { AllExceptionsFilter, InternalAuthGuard, PermissionsGuard, RevokedUsersModule } from '@app/common-guard';
 import { HttpMetricsInterceptor, MetricsController, MetricsService } from '@app/common-metrics';
 import configuration from './config/configuration';
 import { Conversation } from './entities/conversation.entity';
 import { ConversationParticipant } from './entities/conversation-participant.entity';
 import { Message } from './entities/message.entity';
-import { RedisModule } from './redis/redis.module';
 import { ParticipantsModule } from './participants/participants.module';
 import { RealtimeModule } from './realtime/realtime.module';
 import { ConversationsModule } from './conversations/conversations.module';
@@ -47,7 +46,8 @@ import { HealthController } from './health/health.controller';
       }),
     }),
     TerminusModule,
-    RedisModule,
+    // 10/12/2026: thay RedisModule - danh sach tai khoan bi thu hoi lay tu iam-service.
+    RevokedUsersModule,
     ParticipantsModule,
     RealtimeModule,
     ConversationsModule,

@@ -1,3 +1,5 @@
+// 10/12/2026: thung rac dung chung.
+import { TrashService } from '@app/common-guard';
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { FindOptionsWhere, ILike, Repository } from 'typeorm';
@@ -18,6 +20,8 @@ export class ProductCategoriesService {
   constructor(
     @InjectRepository(ProductCategory) private readonly categoryRepo: Repository<ProductCategory>,
     @InjectRepository(Product) private readonly productRepo: Repository<Product>,
+    // 10/12/2026: thung rac - xem trash/inventory-trash.ts.
+    private readonly trashService: TrashService,
   ) {}
 
   async findAll(organizationId: string, query: ProductCategoryQueryDto): Promise<PaginatedResponse<ProductCategoryListItem>> {
@@ -69,8 +73,8 @@ export class ProductCategoriesService {
    * de tra ve 409 ro rang (thong bao tieng Viet, danh sach bao nhieu san pham) thay vi de Postgres
    * nem FK violation tho (Product.categoryId co onDelete: 'RESTRICT' lam lop phong thu THU HAI).
    */
-  async remove(organizationId: string, id: string): Promise<void> {
-    await this.findById(organizationId, id);
+  async remove(organizationId: string, id: string, actorId: string | null = null): Promise<void> {
+    const category = await this.findById(organizationId, id);
     const productCount = await this.productRepo.count({ where: { categoryId: id, organizationId } });
     if (productCount > 0) {
       throw new ConflictException({
@@ -78,7 +82,11 @@ export class ProductCategoriesService {
         errorCode: ERROR_CODES.PRODUCT_CATEGORY_HAS_PRODUCTS,
       });
     }
-    await this.categoryRepo.delete({ id, organizationId });
+    // 10/12/2026: chup vao thung rac roi moi xoa (cung giao dich).
+    await this.categoryRepo.manager.transaction(async (manager) => {
+      await this.trashService.record(manager, { organizationId, entityType: 'product_category', entityId: id, title: category.name, snapshot: { category }, deletedBy: actorId });
+      await manager.delete(ProductCategory, { id, organizationId });
+    });
   }
 
   private async computeProductCounts(categoryIds: string[]): Promise<Map<string, number>> {

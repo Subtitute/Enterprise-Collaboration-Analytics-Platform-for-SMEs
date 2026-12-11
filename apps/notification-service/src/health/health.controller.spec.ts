@@ -1,61 +1,27 @@
-import { ServiceUnavailableException } from '@nestjs/common';
-import { HealthCheckService, MongooseHealthIndicator } from '@nestjs/terminus';
+import { HealthCheckService, TypeOrmHealthIndicator } from '@nestjs/terminus';
+import { IS_PUBLIC_KEY } from '@app/common-guard';
 import { HealthController } from './health.controller';
 
 /**
- * 22/08/2026: unit test cho fix audit "/health liveness-only" - xac nhan HealthController
- * goi that HealthCheckService.check([...]) voi MongooseHealthIndicator.pingCheck('mongodb')
- * (khong con tra hardcoded { status: 'ok' }), va truong hop MongoDB down thi loi
- * ServiceUnavailableException tu Terminus (-> HTTP 503, xem TerminusModule.check trong
- * @nestjs/terminus) duoc truyen nguyen ven ra ngoai thay vi bi nuot.
+ * 22/08/2026: unit test /health dung @nestjs/terminus.
+ * 10/12/2026: MongoDB -> PostgreSQL - indicator doi sang TypeOrmHealthIndicator.pingCheck('database').
  */
 describe('HealthController', () => {
-  let controller: HealthController;
-  let healthCheckServiceMock: { check: jest.Mock };
-  let mongooseHealthIndicatorMock: { pingCheck: jest.Mock };
+  it('@Public() va ping that CSDL qua TypeORM', async () => {
+    const health = { check: jest.fn(async (indicators: Array<() => unknown>) => Promise.all(indicators.map((i) => i()))) };
+    const db = { pingCheck: jest.fn().mockResolvedValue({ database: { status: 'up' } }) };
+    const controller = new HealthController(health as unknown as HealthCheckService, db as unknown as TypeOrmHealthIndicator);
 
-  beforeEach(() => {
-    healthCheckServiceMock = { check: jest.fn() };
-    mongooseHealthIndicatorMock = { pingCheck: jest.fn() };
-
-    controller = new HealthController(
-      healthCheckServiceMock as unknown as HealthCheckService,
-      mongooseHealthIndicatorMock as unknown as MongooseHealthIndicator,
-    );
+    expect(Reflect.getMetadata(IS_PUBLIC_KEY, HealthController.prototype.check)).toBe(true);
+    await expect(controller.check()).resolves.toEqual([{ database: { status: 'up' } }]);
+    expect(db.pingCheck).toHaveBeenCalledWith('database');
   });
 
-  it('goi HealthCheckService.check voi indicator MongooseHealthIndicator.pingCheck("mongodb")', async () => {
-    const okResult = {
-      status: 'ok',
-      info: { mongodb: { status: 'up' } },
-      error: {},
-      details: { mongodb: { status: 'up' } },
-    };
-    mongooseHealthIndicatorMock.pingCheck.mockResolvedValue({ mongodb: { status: 'up' } });
-    healthCheckServiceMock.check.mockImplementation(async (indicators: Array<() => unknown>) => {
-      // Thuc thi indicator nhu HealthCheckExecutor that su lam, de dam bao pingCheck('mongodb')
-      // duoc goi dung thay vi chi kiem tra tham chieu ham.
-      await Promise.all(indicators.map((fn) => fn()));
-      return okResult;
-    });
+  it('CSDL loi -> loi lan truyen len de Terminus tra 503', async () => {
+    const health = { check: jest.fn(async (indicators: Array<() => unknown>) => Promise.all(indicators.map((i) => i()))) };
+    const db = { pingCheck: jest.fn().mockRejectedValue(new Error('ECONNREFUSED')) };
+    const controller = new HealthController(health as unknown as HealthCheckService, db as unknown as TypeOrmHealthIndicator);
 
-    const result = await controller.check();
-
-    expect(mongooseHealthIndicatorMock.pingCheck).toHaveBeenCalledWith('mongodb');
-    expect(healthCheckServiceMock.check).toHaveBeenCalledTimes(1);
-    expect(result).toEqual(okResult);
-  });
-
-  it('nem ServiceUnavailableException (503) khi MongoDB down thay vi tra { status: ok } gia', async () => {
-    const downResult = {
-      status: 'error',
-      info: {},
-      error: { mongodb: { status: 'down', message: 'connect ECONNREFUSED' } },
-      details: { mongodb: { status: 'down', message: 'connect ECONNREFUSED' } },
-    };
-    healthCheckServiceMock.check.mockRejectedValue(new ServiceUnavailableException(downResult));
-
-    await expect(controller.check()).rejects.toBeInstanceOf(ServiceUnavailableException);
-    await expect(controller.check()).rejects.toMatchObject({ response: downResult });
+    await expect(controller.check()).rejects.toThrow('ECONNREFUSED');
   });
 });

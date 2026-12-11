@@ -23,6 +23,9 @@ function writeGuard(canAccess: boolean | jest.Mock = true) {
   });
 }
 
+// 10/12/2026: thung rac (TrashService) duoc mock.
+const trashMock = () => ({ record: jest.fn().mockResolvedValue(undefined), register: jest.fn() });
+
 describe('FoldersService.findAll', () => {
   // 24/10/2026: findAll() dung 1 checker cho ca danh sach (FolderAccessService.createChecker).
   function buildService(findMock: jest.Mock, checkerMock: jest.Mock = jest.fn().mockReturnValue(true)) {
@@ -34,8 +37,7 @@ describe('FoldersService.findAll', () => {
     const minioService = {} as never;
     const outboxService = {} as never;
     const folderAccessService = { createScope: jest.fn().mockResolvedValue({ canAccess: checkerMock, writeAccess: () => 'allowed' }) } as never;
-    return new FoldersService(
-      dataSource,
+    return new FoldersService(dataSource,
       folderRepo as never,
       fileMetaRepo,
       fileVersionRepo,
@@ -43,8 +45,7 @@ describe('FoldersService.findAll', () => {
       minioService,
       outboxService,
       folderAccessService,
-      {} as never,
-    );
+      {} as never, trashMock() as any);
   }
 
   it('loc theo organizationId va coi parentFolderId khong truyen (undefined) la thu muc goc', async () => {
@@ -122,8 +123,7 @@ describe('FoldersService.update - kiem soat truy cap thu muc (opt-in, 28/07/2026
     const folderRepo = { findOne: jest.fn().mockResolvedValue(folder), save: saveMock };
     const canAccessFolderMock = jest.fn().mockResolvedValue(overrides.canAccessFolder ?? true);
     const folderAccessService = { canAccessFolder: canAccessFolderMock, assertCanWrite: writeGuard(canAccessFolderMock) } as never;
-    const service = new FoldersService(
-      {} as never,
+    const service = new FoldersService({} as never,
       folderRepo as never,
       {} as never,
       {} as never,
@@ -131,8 +131,7 @@ describe('FoldersService.update - kiem soat truy cap thu muc (opt-in, 28/07/2026
       {} as never,
       {} as never,
       folderAccessService,
-      {} as never,
-    );
+      {} as never, trashMock() as any);
     return { service, folderRepo, saveMock, canAccessFolderMock };
   }
 
@@ -197,8 +196,7 @@ describe('FoldersService - endpoint chia se thu muc (POST/GET/DELETE /folders/:i
       find: jest.fn().mockResolvedValue([{ id: 'share-1' }]),
       remove: jest.fn().mockResolvedValue(undefined),
     };
-    const service = new FoldersService(
-      {} as never,
+    const service = new FoldersService({} as never,
       folderRepo as never,
       {} as never,
       {} as never,
@@ -206,8 +204,7 @@ describe('FoldersService - endpoint chia se thu muc (POST/GET/DELETE /folders/:i
       {} as never,
       {} as never,
       { assertCanWrite: writeGuard() } as never,
-      {} as never,
-    );
+      {} as never, trashMock() as any);
     return { service, folderRepo, folderShareRepo };
   }
 
@@ -316,8 +313,7 @@ describe('FoldersService.create/remove - quyen truy cap thu muc cha va cay con (
       createChecker: jest.fn().mockResolvedValue((folderId: string) => !denied.has(folderId)),
     };
     const dataSource = { transaction: jest.fn() };
-    const service = new FoldersService(
-      dataSource as never,
+    const service = new FoldersService(dataSource as never,
       folderRepo as never,
       {} as never,
       {} as never,
@@ -325,8 +321,7 @@ describe('FoldersService.create/remove - quyen truy cap thu muc cha va cay con (
       {} as never,
       {} as never,
       folderAccessService as never,
-      {} as never,
-    );
+      {} as never, trashMock() as any);
     return { service, folderRepo, dataSource, folderAccessService };
   }
 
@@ -366,8 +361,7 @@ describe('FoldersService - gan du an cho thu muc cap goc (26/10/2026)', () => {
       assertCanWrite: writeGuard(),
       listAccessibleProjectIds: jest.fn().mockResolvedValue(options.accessible ?? ['project-1']),
     };
-    const service = new FoldersService(
-      {} as never,
+    const service = new FoldersService({} as never,
       folderRepo as never,
       {} as never,
       {} as never,
@@ -375,8 +369,7 @@ describe('FoldersService - gan du an cho thu muc cap goc (26/10/2026)', () => {
       {} as never,
       {} as never,
       folderAccessService as never,
-      projectRefRepo as never,
-    );
+      projectRefRepo as never, trashMock() as any);
     return { service, folderRepo, projectRefRepo, folderAccessService };
   }
 

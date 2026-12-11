@@ -7,11 +7,6 @@ export default () => ({
     user: process.env.DB_USER,
     password: process.env.DB_PASSWORD,
   },
-  redis: {
-    host: process.env.REDIS_HOST ?? 'localhost',
-    port: parseInt(process.env.REDIS_PORT ?? '6379', 10),
-    password: process.env.REDIS_PASSWORD,
-  },
   jwt: {
     accessSecret: process.env.JWT_ACCESS_SECRET,
   },

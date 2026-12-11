@@ -47,3 +47,21 @@ def test_as_uuid_or_none_khong_hop_le():
     assert _as_uuid_or_none("khong-phai-uuid") is None
     assert _as_uuid_or_none(None) is None
     assert _as_uuid_or_none("") is None
+
+
+def test_deal_updated_chi_sua_ten_gia_tri_ngay_chot():
+    # 11/12/2026: deal.updated khong dung toi outcome/giai doan (deal da thang van la WON).
+    from unittest.mock import MagicMock
+
+    from app.kafka_consumer import _handle_deal_updated
+
+    session = MagicMock()
+    deal_id = "1ba33d53-ae95-44fd-acb8-e0c1e5e2e95f"
+    _handle_deal_updated(session, "org", {"dealId": deal_id, "title": "Moi", "value": 5_000_000, "expectedCloseDate": None})
+    sql, params = session.execute.call_args.args
+    assert "outcome" not in str(sql)
+    assert params["value"] == 5_000_000 and params["expected_close_date"] is None and params["title"] == "Moi"
+
+    session.reset_mock()
+    _handle_deal_updated(session, "org", {"dealId": "khong-phai-uuid"})
+    session.execute.assert_not_called()

@@ -87,6 +87,16 @@ export class ProjectScopeService {
           [projectId],
         );
         return true;
+      // 10/12/2026: du an duoc khoi phuc tu thung rac - dung lai dong du an va thanh vien da bi xoa o PROJECT_DELETED.
+      case EVENT_TYPES.PROJECT_RESTORED: {
+        if (!projectId) return false;
+        await this.upsertLead(projectId, organizationId, stringField(payload, 'leadUserId'));
+        const memberIds = Array.isArray((payload as { memberIds?: unknown }).memberIds) ? ((payload as { memberIds: unknown[] }).memberIds.filter((id) => typeof id === 'string') as string[]) : [];
+        for (const memberId of memberIds) {
+          await this.dataSource.query('INSERT INTO project_member_refs (project_id, user_id, organization_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING', [projectId, memberId, organizationId]);
+        }
+        return true;
+      }
       case EVENT_TYPES.USER_REGISTERED:
       case EVENT_TYPES.USER_DEPARTMENT_CHANGED:
         if (!userId) return false;

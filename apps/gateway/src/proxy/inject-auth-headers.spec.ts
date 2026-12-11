@@ -125,6 +125,8 @@ describe('inject-auth-headers - forward x-is-super-admin tu req.user', () => {
       roles: [],
       permissions: [],
       departmentId: null,
+      dataScope: 'self',
+      departmentIds: [],
       isSuperAdmin,
     };
   }
@@ -166,6 +168,9 @@ describe('inject-auth-headers - xoa header noi bo gia mao tu client', () => {
     [INTERNAL_AUTH_HEADERS.ROLES]: 'Org Admin',
     [INTERNAL_AUTH_HEADERS.PERMISSIONS]: 'user:manage',
     [INTERNAL_AUTH_HEADERS.IS_SUPER_ADMIN]: 'true',
+    // 08/12/2026: client tu khai pham vi toan doanh nghiep / phong ban khac.
+    [INTERNAL_AUTH_HEADERS.DATA_SCOPE]: 'organization',
+    [INTERNAL_AUTH_HEADERS.DEPARTMENT_IDS]: 'dept-cua-nguoi-khac',
     [INTERNAL_SHARED_SECRET_HEADER]: 'secret-gia',
     'X-Internal-Anything': 'gia',
     'x-organization-id': 'org-gia',
@@ -180,6 +185,8 @@ describe('inject-auth-headers - xoa header noi bo gia mao tu client', () => {
       roles: ['Manager'],
       permissions: ['user:invite'],
       departmentId,
+      dataScope: departmentId ? 'department' : 'self',
+      departmentIds: departmentId ? [departmentId, 'dept-con'] : [],
       isSuperAdmin: false,
     };
   }
@@ -192,6 +199,8 @@ describe('inject-auth-headers - xoa header noi bo gia mao tu client', () => {
     mod.injectAuthHeaders(proxyReq, { user: buildUser(null) } as unknown as IncomingMessage);
 
     expect(headers.has(INTERNAL_AUTH_HEADERS.DEPARTMENT_ID)).toBe(false);
+    expect(headers.has(INTERNAL_AUTH_HEADERS.DEPARTMENT_IDS)).toBe(false);
+    expect(headers.get(INTERNAL_AUTH_HEADERS.DATA_SCOPE)).toBe('self');
     expect(headers.get(INTERNAL_AUTH_HEADERS.USER_ID)).toBe('user-that');
     expect(headers.get(INTERNAL_AUTH_HEADERS.ORG_ID)).toBe('org-that');
     expect(headers.get(INTERNAL_AUTH_HEADERS.PERMISSIONS)).toBe('user:invite');
@@ -206,6 +215,29 @@ describe('inject-auth-headers - xoa header noi bo gia mao tu client', () => {
     expect(headers.get('authorization')).toBe('Bearer t');
   });
 
+  it('08/12/2026: ma hoa ten vai tro co dau (header HTTP chi nhan ASCII - truoc day sap Gateway)', () => {
+    process.env.INTERNAL_SHARED_SECRET = 'real-secret';
+    const { mod } = requireFreshModule();
+    const { proxyReq, headers } = createProxyReq({});
+
+    mod.injectAuthHeaders(proxyReq, { user: { ...buildUser(null), roles: ['Kế toán', 'Org Admin'] } } as unknown as IncomingMessage);
+
+    expect(headers.get(INTERNAL_AUTH_HEADERS.ROLES)).toBe('K%E1%BA%BF%20to%C3%A1n,Org%20Admin');
+  });
+
+  it('09/12/2026: email ngoai ASCII va co dau % duoc ma hoa, email thuong giu nguyen', () => {
+    process.env.INTERNAL_SHARED_SECRET = 'real-secret';
+    const { mod } = requireFreshModule();
+    const send = (email: string) => {
+      const { proxyReq, headers } = createProxyReq({});
+      mod.injectAuthHeaders(proxyReq, { user: { ...buildUser(null), email } } as unknown as IncomingMessage);
+      return headers.get(INTERNAL_AUTH_HEADERS.EMAIL);
+    };
+    expect(send('an.nguyen+227860@demo-sme.vn')).toBe('an.nguyen+227860@demo-sme.vn');
+    expect(send('thảo@vd.vn')).toBe('th%E1%BA%A3o@vd.vn');
+    expect(send('a%41@vd.vn')).toBe('a%2541@vd.vn');
+  });
+
   it('JWT co phong ban: gia tri tu JWT thay the gia tri gia mao', () => {
     process.env.INTERNAL_SHARED_SECRET = 'real-secret';
     const { mod } = requireFreshModule();
@@ -214,6 +246,8 @@ describe('inject-auth-headers - xoa header noi bo gia mao tu client', () => {
     mod.injectAuthHeaders(proxyReq, { user: buildUser('dept-that') } as unknown as IncomingMessage);
 
     expect(headers.get(INTERNAL_AUTH_HEADERS.DEPARTMENT_ID)).toBe('dept-that');
+    expect(headers.get(INTERNAL_AUTH_HEADERS.DATA_SCOPE)).toBe('department');
+    expect(headers.get(INTERNAL_AUTH_HEADERS.DEPARTMENT_IDS)).toBe('dept-that,dept-con');
   });
 
   it('route cong khai (chua xac thuc): KHONG con header danh tinh nao cua client, chi bi mat that', () => {

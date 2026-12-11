@@ -27,6 +27,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl \
     && echo "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4  /workspace/models/face_detection_yunet.onnx" | sha256sum -c - \
     && echo "f3a6bc281e72f88862f5748b53be3d76b3b48f8f1ab1f4a537941bdc4e1b01da  /workspace/models/arcface_resnet100.onnx" | sha256sum -c -
 
+# 11/12/2026: model embedding cuc bo cho RAG tai lieu (app/embedding.py) - multilingual-e5-small (MIT)
+# ban ONNX int8 ~118MB + sentencepiece.bpe.model 5MB tu Hugging Face (Xenova/multilingual-e5-small), ghim
+# commit + kiem tra SHA256 giong 2 model khuon mat o tren.
+ARG E5_REVISION=761b726dd34fb83930e26aab4e9ac3899aa1fa78
+RUN curl -fL -o /workspace/models/multilingual_e5_small_int8.onnx "https://huggingface.co/Xenova/multilingual-e5-small/resolve/${E5_REVISION}/onnx/model_quantized.onnx" \
+    && curl -fL -o /workspace/models/multilingual_e5_small_sentencepiece.bpe.model "https://huggingface.co/Xenova/multilingual-e5-small/resolve/${E5_REVISION}/sentencepiece.bpe.model" \
+    && echo "f80102d3f2a1229f387d3c81909990d8945513e347b0eab049f7de3c6f98c193  /workspace/models/multilingual_e5_small_int8.onnx" | sha256sum -c - \
+    && echo "cfc8146abe2a0488e9e2a0c56de7952f7c11ab059eca145a0a727afce0db2865  /workspace/models/multilingual_e5_small_sentencepiece.bpe.model" | sha256sum -c -
+
 FROM python:3.12-slim AS runner
 WORKDIR /workspace
 ENV PYTHONUNBUFFERED=1 \

@@ -5,6 +5,7 @@ import { cn, formatTime, formatRelativeTime } from '@/lib/utils';
 import { detectLeaveIntent } from '../utils/leaveDetection';
 import { LeaveRequestSuggestion } from './LeaveRequestSuggestion';
 import type { ChatMessage } from '@/types';
+import { useModuleEnabled } from '@/hooks/useModules';
 
 export interface MessageItemProps {
   message: ChatMessage;
@@ -23,7 +24,9 @@ export const MessageItem = React.memo(function MessageItem({
 }: MessageItemProps) {
   const { t } = useTranslation();
   // 03/10/2026: chi do tim "y dinh xin nghi phep" cho tin nhan CUA CHINH MINH (isMine)
-  const leaveDetection = isMine ? detectLeaveIntent(message.body) : null;
+  // 11/12/2026: khong goi y tao don nghi khi module Nhan su tat (ECAP_MODULES).
+  const hrmEnabled = useModuleEnabled('hrm');
+  const leaveDetection = isMine && hrmEnabled ? detectLeaveIntent(message.body) : null;
 
   return (
     <div className={cn('group flex', isMine ? 'justify-end' : 'justify-start')}>

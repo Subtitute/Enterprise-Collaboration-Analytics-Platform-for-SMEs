@@ -19,26 +19,60 @@
 //      khong the/khong nen lam dieu nay qua API cong khai.
 
 const crypto = require('crypto');
-// 28/10/2026: bo du lieu nganh khac (vd SEED_DATASET=noi-that, xem scripts/seed-datasets/) ghi de cac hang so
-// du lieu ben duoi; khong dat bien thi giu nguyen du lieu cong ty may tinh mac dinh.
-const DATASET = require('./seed-datasets').loadDataset();
+// 11/12/2026: bo qua du lieu cua module dang tat (ECAP_MODULES).
+const { moduleEnabled } = require('./seed-modules');
+// 08/12/2026: bo co che SEED_DATASET (bo du lieu Noi that An Gia da xoa) - chi con 1 bo demo Demo SME.
 
 const API_BASE_URL = process.env.SEED_API_BASE_URL || 'http://localhost:3000/api/v1';
 
-const DEPARTMENTS = DATASET.DEPARTMENTS || ['Kinh doanh', 'Kỹ thuật', 'Nhân sự', 'Marketing'];
+// 08/12/2026: cay phong ban demo (Khoi -> Phong) - minh hoa pham vi "phong ban" gom ca phong con: truong
+// khoi thay du lieu moi phong trong khoi. Nhan vien xep vao phong; khoi chi co truong khoi.
+const DEPARTMENT_GROUPS = [
+  { name: 'Khối Kinh doanh', children: ['Kinh doanh', 'Marketing'] },
+  { name: 'Khối Vận hành', children: ['Kỹ thuật', 'Nhân sự', 'Kế toán'] },
+];
+const DEPARTMENTS = DEPARTMENT_GROUPS.flatMap((g) => [g.name, ...g.children]);
 
-const EMPLOYEES = DATASET.EMPLOYEES || [
-  { fullName: 'Nguyễn Văn An', email: 'an.nguyen@demo-sme.vn' },
-  { fullName: 'Trần Thị Bình', email: 'binh.tran@demo-sme.vn' },
-  { fullName: 'Lê Văn Chi', email: 'chi.le@demo-sme.vn' },
-  { fullName: 'Phạm Thị Dung', email: 'dung.pham@demo-sme.vn' },
-  { fullName: 'Hoàng Văn Đức', email: 'duc.hoang@demo-sme.vn' },
-  { fullName: 'Vũ Thị Em', email: 'em.vu@demo-sme.vn' },
-  { fullName: 'Đỗ Văn Phong', email: 'phong.do@demo-sme.vn' },
-  { fullName: 'Ngô Thị Giang', email: 'giang.ngo@demo-sme.vn' },
+// 08/12/2026: vai tro tu tao minh hoa "doanh nghiep tu dinh nghia vai tro" - ke toan xem du lieu toan cong ty
+// nhung chi o cac module duoc cap (bang cong, don tu, khach hang, kho), khong quan tri nguoi dung/du an.
+const ACCOUNTANT_ROLE = {
+  name: 'Kế toán',
+  description: 'Theo dõi bảng công, đơn từ, khách hàng và kho của toàn công ty',
+  dataScope: 'organization',
+  permissionKeys: [
+    'project:view', 'task:view', 'document:view', 'document:upload', 'analytics:view',
+    'customer:view', 'deal:view', 'customer_purchase:view', 'product:view', 'warehouse:view',
+    'attendance:checkin', 'attendance:view', 'leave_request:create', 'leave_request:view',
+    'attendance_adjustment:create', 'attendance_adjustment:view', 'overtime_request:create', 'overtime_request:view',
+    'message:view', 'message:send', 'chatbot:use',
+    // 10/12/2026: ke toan tinh luong va quan ly hop dong lao dong (module luong trong hrm-service).
+    'payroll:view', 'payroll:manage', 'contract:view', 'contract:manage',
+    // 10/12/2026: ke toan kep TT133 (accounting-service) - lap/ghi so chung tu va khoa so cuoi ky.
+    'accounting:view', 'accounting:manage', 'accounting:close',
+  ],
+};
+
+// 08/12/2026: moi nhan vien co phong, vai tro va chuc danh co dinh (truoc day rai vong tron, ai cung la
+// Employee). Vai tro theo ten he thong (Director/Manager/Employee) hoac ten vai tro tu tao o tren; Manager
+// duoc dat lam truong cua dung phong/khoi minh. An (truong phong Kinh doanh) va Duc (nhan vien Kinh doanh)
+// la 2 tai khoan demo tren trang dang nhap.
+const EMPLOYEES = [
+  { fullName: 'Nguyễn Văn An', email: 'an.nguyen@demo-sme.vn', department: 'Kinh doanh', role: 'Manager', jobTitle: 'Trưởng phòng Kinh doanh' },
+  { fullName: 'Trần Thị Bình', email: 'binh.tran@demo-sme.vn', department: 'Kỹ thuật', role: 'Manager', jobTitle: 'Trưởng phòng Kỹ thuật' },
+  { fullName: 'Lê Văn Chi', email: 'chi.le@demo-sme.vn', department: 'Nhân sự', role: 'Manager', jobTitle: 'Trưởng phòng Nhân sự' },
+  { fullName: 'Phạm Thị Dung', email: 'dung.pham@demo-sme.vn', department: 'Marketing', role: 'Manager', jobTitle: 'Trưởng phòng Marketing' },
+  { fullName: 'Hoàng Văn Đức', email: 'duc.hoang@demo-sme.vn', department: 'Kinh doanh', role: 'Employee', jobTitle: 'Nhân viên kinh doanh' },
+  { fullName: 'Vũ Thị Em', email: 'em.vu@demo-sme.vn', department: 'Kỹ thuật', role: 'Employee', jobTitle: 'Kỹ sư phần mềm' },
+  { fullName: 'Đỗ Văn Phong', email: 'phong.do@demo-sme.vn', department: 'Nhân sự', role: 'Employee', jobTitle: 'Chuyên viên tuyển dụng' },
+  { fullName: 'Ngô Thị Giang', email: 'giang.ngo@demo-sme.vn', department: 'Marketing', role: 'Employee', jobTitle: 'Chuyên viên marketing' },
+  { fullName: 'Đặng Minh Khoa', email: 'khoa.dang@demo-sme.vn', department: 'Kinh doanh', role: 'Employee', jobTitle: 'Nhân viên kinh doanh' },
+  { fullName: 'Lý Thị Hạnh', email: 'hanh.ly@demo-sme.vn', department: 'Kế toán', role: 'Kế toán', jobTitle: 'Kế toán trưởng' },
+  { fullName: 'Mai Văn Long', email: 'long.mai@demo-sme.vn', department: 'Kế toán', role: 'Kế toán', jobTitle: 'Kế toán viên' },
+  { fullName: 'Trịnh Quốc Bảo', email: 'bao.trinh@demo-sme.vn', department: 'Khối Kinh doanh', role: 'Manager', jobTitle: 'Giám đốc khối Kinh doanh' },
+  { fullName: 'Bùi Thanh Hương', email: 'huong.bui@demo-sme.vn', department: null, role: 'Director', jobTitle: 'Giám đốc điều hành' },
 ];
 
-const PROJECTS = DATASET.PROJECTS || [
+const PROJECTS = [
   { name: 'Website bán hàng SME', description: 'Xây dựng website thương mại điện tử cho SME' },
   { name: 'Triển khai CRM nội bộ', description: 'Triển khai hệ thống CRM quản lý khách hàng' },
   { name: 'Nâng cấp hạ tầng Docker', description: 'Container hóa toàn bộ hệ thống nội bộ' },
@@ -52,9 +86,9 @@ const PROJECTS = DATASET.PROJECTS || [
 // Math.random() nhu truoc day (co lan chay ra du lieu qua "phang", AI khong tim thay gi dang noi).
 // 2 phong ban con lai (Nhan su/Marketing) + 4 du an con lai van giu nguyen ty le ngau nhien trung lap
 // (xem biasedProbability() ben duoi) de du lieu khong "qua hoan hao"/de bi nhan ra la gia mao.
-const STRUGGLE_DEPT_NAME = DATASET.STRUGGLE_DEPT_NAME || 'Kinh doanh';
-const THRIVE_DEPT_NAME = DATASET.THRIVE_DEPT_NAME || 'Kỹ thuật';
-const AT_RISK_PROJECT_INDEX = DATASET.AT_RISK_PROJECT_INDEX ?? 2; // 'Nâng cấp hạ tầng Docker'
+const STRUGGLE_DEPT_NAME = 'Kinh doanh';
+const THRIVE_DEPT_NAME = 'Kỹ thuật';
+const AT_RISK_PROJECT_INDEX = 2; // 'Nâng cấp hạ tầng Docker'
 
 /**
  * Nhan 1 ty le xac suat "trung lap" (baseline) theo dung boi canh (du an nay co phai AT_RISK
@@ -88,7 +122,7 @@ function weightedByDept(pool, getDeptId, { struggleDeptId, thriveDeptId, weight 
   return weighted;
 }
 
-const TASK_TITLES = DATASET.TASK_TITLES || [
+const TASK_TITLES = [
   'Thiết kế giao diện trang chủ',
   'Tích hợp cổng thanh toán',
   'Viết tài liệu API',
@@ -106,7 +140,7 @@ const TASK_TITLES = DATASET.TASK_TITLES || [
 // moi. Danh sach nay dung chung ten cong ty/nganh nghe VIET NAM thuc te (khong phai placeholder
 // kieu "Khach hang A") de anh xa/bao cao cua tinh nang AI Insight (Gemini/Groq - xem
 // analytics-service/src/ai-insights) va man hinh CRM trong nom that hon khi demo.
-const CUSTOMERS = DATASET.CUSTOMERS || [
+const CUSTOMERS = [
   { name: 'Nguyễn Thanh Tùng', company: 'Công ty TNHH Thương mại Đại Phát', email: 'tung.nguyen@daiphat.vn', phone: '0903123456', notes: 'Khách hàng quen thuộc, chuyên phân phối hàng gia dụng' },
   { name: 'Trần Thị Mai Anh', company: 'Công ty CP Thực phẩm Hương Việt', email: 'maianh.tran@huongviet.com.vn', phone: '0912345678', notes: 'Đang mở rộng chuỗi cửa hàng tại TP.HCM' },
   { name: 'Lê Hoàng Nam', company: 'Xưởng May Thành Công', email: 'nam.le@thanhcongtailor.vn', phone: '0987654321', notes: 'Khách hàng tiềm năng, quan tâm gói CRM và quản lý kho' },
@@ -127,7 +161,7 @@ const CUSTOMERS = DATASET.CUSTOMERS || [
  * hanh, khong phai toan bo deal moi tinh. `closeOffsetDays` am = da qua (danh cho WON/LOST, mo
  * phong ngay du kien chot trong qua khu), duong = trong tuong lai (deal dang hoat dong).
  */
-const DEAL_TEMPLATES = DATASET.DEAL_TEMPLATES || [
+const DEAL_TEMPLATES = [
   { customer: 0, title: 'Gói triển khai CRM cơ bản', value: 45000000, stage: 'WON', closeOffsetDays: -40 },
   { customer: 0, title: 'Hợp đồng bảo trì hệ thống năm 2027', value: 18000000, stage: 'NEGOTIATION', closeOffsetDays: 20 },
   { customer: 1, title: 'Gói quản lý chuỗi cung ứng thực phẩm', value: 120000000, stage: 'PROPOSAL', closeOffsetDays: 30 },
@@ -165,9 +199,12 @@ const DEAL_TEMPLATES = DATASET.DEAL_TEMPLATES || [
 // RIENG BIET danh cho Playwright (xem package.json), khong bao gio dung chung to chuc demo mac
 // dinh nay (noi nguoi dung THAT xem/trinh bay dan chung do an) - fix loi du lieu rac ("Khach hang
 // E2E ...", "Thanh vien E2E ...") tich luy vinh vien vao to chuc demo qua nhieu lan chay E2E.
-const DEMO_ORG_NAME = process.env.SEED_ORG_NAME || DATASET.ORG_NAME || 'Demo SME (Seed Script)';
-const DEMO_ADMIN_EMAIL = process.env.SEED_ADMIN_EMAIL || DATASET.ADMIN_EMAIL || 'admin@demo-sme.vn';
+const DEMO_ORG_NAME = process.env.SEED_ORG_NAME || 'Demo SME (Seed Script)';
+const DEMO_ADMIN_EMAIL = process.env.SEED_ADMIN_EMAIL || 'admin@demo-sme.vn';
 const DEMO_ADMIN_PASSWORD = process.env.SEED_ADMIN_PASSWORD || 'Password123!';
+// 08/12/2026: hau to email nhan vien co dinh (truoc day sinh theo Date.now() moi lan chay) - khop tai khoan demo
+// tren trang dang nhap (an.nguyen+227860, duc.hoang+227860) va scripts/mock-data/lib.js.
+const EMAIL_SUFFIX = process.env.SEED_EMAIL_SUFFIX || '227860';
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -184,7 +221,18 @@ function sleep(ms) {
 async function fetchWithRetry(url, options) {
   const maxRetries = 8;
   for (let attempt = 0; ; attempt += 1) {
-    const res = await fetch(url, options);
+    let res;
+    try {
+      res = await fetch(url, options);
+    } catch (err) {
+      // 10/12/2026: cong Docker Desktop tren Windows doi khi reset ket noi keep-alive vua nghi vai giay
+      // (ECONNRESET) - thu lai rieng GET (an toan khi lap lai), lenh ghi van nem loi de khong tao trung.
+      // Cung cach scripts/mock-data/lib.js da lam.
+      const isGet = !options?.method || options.method === 'GET';
+      if (!isGet || attempt >= 3) throw err;
+      await sleep(1000);
+      continue;
+    }
     if (res.status !== 429 || attempt >= maxRetries) return res;
     const delayMs = Math.min(2000 * (attempt + 1), 15000);
     console.warn(
@@ -223,6 +271,90 @@ async function assignTask(taskId, userId, headers) {
       await sleep(1000);
     }
   }
+}
+
+// 10/12/2026: hop dong lao dong mau de demo tinh luong ngay sau khi khoa ky cong (khong co hop dong thi
+// ky luong bao "chua co hop dong"). Muc luong theo vai tro; Khoa co hop dong xac dinh thoi han het han
+// 31/12/2026 de minh hoa nhac han truoc 30 ngay. Idempotent: nguoi da co hop dong thi bo qua.
+const CONTRACT_SALARY_BY_ROLE = { Director: 45000000, Manager: 25000000, 'Kế toán': 15000000, Employee: 12000000 };
+
+async function seedContracts(headers, employees) {
+  const existing = await apiCall('/contracts', { headers });
+  const hasContract = new Set(existing.map((c) => c.userId));
+  let created = 0;
+  for (const [index, emp] of EMPLOYEES.entries()) {
+    const user = employees[index];
+    if (hasContract.has(user.id)) continue;
+    const baseSalary = CONTRACT_SALARY_BY_ROLE[emp.role] ?? CONTRACT_SALARY_BY_ROLE.Employee;
+    const expiringDemo = emp.email.startsWith('khoa.');
+    const allowances = [{ code: 'PC_AN_TRUA', name: 'Phụ cấp ăn trưa', amount: 730000 }];
+    if (emp.role === 'Manager' || emp.role === 'Director') allowances.push({ code: 'PC_TRACH_NHIEM', name: 'Phụ cấp trách nhiệm', amount: 2000000 });
+    const body = {
+      userId: user.id,
+      contractNumber: `HDLD-${String(index + 1).padStart(3, '0')}`,
+      type: emp.role === 'Employee' ? 'FIXED_TERM' : 'INDEFINITE',
+      startDate: expiringDemo ? '2025-12-20' : '2026-01-01',
+      ...(emp.role === 'Employee' ? { endDate: expiringDemo ? '2026-12-31' : '2027-12-31' } : {}),
+      baseSalary,
+      insuranceSalary: baseSalary,
+      allowances,
+    };
+    // hrm-service nhan nhan vien moi qua Kafka (dim_user) sau vai giay - 404 thi doi roi thu lai.
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        await apiCall('/contracts', { method: 'POST', headers, body: JSON.stringify(body) });
+        break;
+      } catch (err) {
+        if (err.status !== 404 || attempt >= 15) throw err;
+        await sleep(1000);
+      }
+    }
+    created += 1;
+  }
+  console.log(`Hop dong lao dong: ${created} moi, ${employees.length - created} da co.`);
+}
+
+// 10/12/2026: du lieu ke toan mau - thong tin doanh nghiep in tren hoa don, 1 tai khoan ngan hang (TK 1121)
+// va so du dau ky can Nợ/Có tai 31/12/2025. Idempotent: chi ghi khi chua co.
+async function seedAccounting(headers) {
+  await apiCall('/accounting/settings', {
+    method: 'PUT',
+    headers,
+    body: JSON.stringify({
+      companyName: DEMO_ORG_NAME,
+      taxCode: '0312345678',
+      address: '12 Nguyễn Huệ, Quận 1, TP. Hồ Chí Minh',
+      phone: '028 3822 0000',
+      bankInfo: 'Vietcombank - 0071000123456',
+    }),
+  });
+  const banks = await apiCall('/accounting/bank/accounts', { headers });
+  if (banks.length === 0) {
+    await apiCall('/accounting/bank/accounts', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ name: 'VCB - Tài khoản thanh toán', accountNumber: '0071000123456', bankName: 'Vietcombank', ledgerAccount: '1121' }),
+    });
+  }
+  const opening = await apiCall('/accounting/opening-balances', { headers });
+  if (opening.lines.length === 0) {
+    await apiCall('/accounting/opening-balances', {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({
+        date: '2025-12-31',
+        lines: [
+          { accountCode: '1111', debit: 150000000 },
+          { accountCode: '1121', debit: 1200000000 },
+          { accountCode: '2111', debit: 350000000 },
+          { accountCode: '2141', credit: 50000000 },
+          { accountCode: '4111', credit: 1500000000 },
+          { accountCode: '4211', credit: 150000000 },
+        ],
+      }),
+    });
+  }
+  console.log('Ke toan: thong tin doanh nghiep, tai khoan ngan hang va so du dau ky da san sang.');
 }
 
 // 27/10/2026: bo uploadFile() cung buildSampleDocuments() - seed.js khong con tu tai tep nao len (xem chu
@@ -279,11 +411,6 @@ async function seedCustomersAndDeals(authHeaders) {
 async function main() {
   console.log(`Seeding vao ${API_BASE_URL} ...`);
 
-  // 25/07/2026: suffix chi con dung cho EMAIL NHAN VIEN ben duoi (De script van chay lai duoc
-  // nhieu lan tren CUNG 1 to chuc ma khong trung email nhan vien voi lan chay truoc) - KHONG con
-  // dung cho ten to chuc/email admin (xem khoi try/catch ben duoi va hang so DEMO_ORG_NAME/
-  // DEMO_ADMIN_EMAIL dau file).
-  const suffix = Date.now().toString().slice(-6);
   const adminEmail = DEMO_ADMIN_EMAIL;
   const adminPassword = DEMO_ADMIN_PASSWORD;
 
@@ -338,62 +465,89 @@ async function main() {
   const existingDepartments = await apiCall('/departments', { headers: authHeaders });
   const departments = [];
   let newDeptCount = 0;
+  // 08/12/2026: tao khoi truoc roi tao phong con kem parentId; phong da co nhung sai khoi thi gan lai.
+  const parentOf = Object.fromEntries(DEPARTMENT_GROUPS.flatMap((g) => g.children.map((c) => [c, g.name])));
   for (const name of DEPARTMENTS) {
+    const parentId = parentOf[name] ? departments.find((d) => d.name === parentOf[name])?.id ?? null : null;
     const existing = existingDepartments.find((d) => d.name === name);
     if (existing) {
+      if ((existing.parentId ?? null) !== parentId) {
+        await apiCall(`/departments/${existing.id}`, { method: 'PATCH', headers: authHeaders, body: JSON.stringify({ parentId }) });
+      }
       departments.push(existing);
       continue;
     }
     const dept = await apiCall('/departments', {
       method: 'POST',
       headers: authHeaders,
-      body: JSON.stringify({ name }),
+      body: JSON.stringify({ name, ...(parentId ? { parentId } : {}) }),
     });
     departments.push(dept);
     newDeptCount += 1;
   }
   console.log(`Phong ban: ${newDeptCount} moi tao, ${departments.length - newDeptCount} da co san (tai su dung).`);
 
-  const roles = await apiCall('/roles', { headers: authHeaders });
-  const employeeRole = roles.find((r) => r.name === 'Employee');
+  // 08/12/2026: vai tro Ke toan tu tao (idempotent theo ten), sau do tra cuu vai tro theo ten cho tung nhan vien.
+  let roles = await apiCall('/roles', { headers: authHeaders });
+  const accountant = roles.find((r) => r.name === ACCOUNTANT_ROLE.name);
+  if (!accountant) {
+    await apiCall('/roles', { method: 'POST', headers: authHeaders, body: JSON.stringify(ACCOUNTANT_ROLE) });
+    roles = await apiCall('/roles', { headers: authHeaders });
+  } else {
+    // 10/12/2026: DB da seed truoc do -> dong bo lai bo quyen de vai tro Ke toan co them quyen luong/hop dong.
+    await apiCall(`/roles/${accountant.id}/permissions`, {
+      method: 'PATCH',
+      headers: authHeaders,
+      body: JSON.stringify({ permissionKeys: ACCOUNTANT_ROLE.permissionKeys }),
+    });
+  }
+  const roleIdByName = Object.fromEntries(roles.map((r) => [r.name, r.id]));
 
   // Luu lai user duoc tra ve (co id) - CAN THIET de sau nay giao (assign) task cho nhan vien
   // that su qua API, thay vi chi "moi cho co" roi bo qua ket qua nhu ban truoc.
-  // 22/09/2026: doi tu randomFrom(departments) sang RAI DEU theo vong tron (round-robin) - dam bao
-  // moi phong ban (ke ca STRUGGLE_DEPT_NAME/THRIVE_DEPT_NAME) co it nhat 2 nhan vien co dinh, thay vi
-  // co the ngau nhien nhan 0-1 nguoi khien tin hieu bat thuong da danh dau qua yeu de nhan ra khi demo.
+  // 08/12/2026: phong/vai tro/chuc danh lay tu EMPLOYEES (bo rai vong tron); nhan vien da co (cung email) thi
+  // tai su dung - script chay lai tren cung DB khong con loi 409.
+  const existingUsers = await apiCall('/users?limit=500', { headers: authHeaders });
+  const userByEmail = new Map((Array.isArray(existingUsers) ? existingUsers : existingUsers?.data ?? []).map((u) => [u.email, u]));
   const employees = [];
   const employeeDepartmentById = {};
-  for (let i = 0; i < EMPLOYEES.length; i += 1) {
-    const emp = EMPLOYEES[i];
-    const dept = departments[i % departments.length];
+  let newEmployeeCount = 0;
+  for (const emp of EMPLOYEES) {
+    const dept = departments.find((d) => d.name === emp.department) ?? null;
     // Email phai duy nhat TOAN CUC (UsersService.invite() kiem tra trung email khong loc theo
-    // organizationId - shared-schema multi-tenant), khong chi trong pham vi 1 to chuc. Them
-    // suffix ${suffix} cua lan chay nay (giong adminEmail o tren) de script THAT SU re-runnable
-    // nhieu lan tren cung 1 DB, thay vi chi org/admin duy nhat con nhan vien thi bi trung email
-    // voi lan chay truoc va lam hong ca script (409 Conflict).
-    // 28/10/2026: chen hau to truoc '@' cho moi ten mien (bo du lieu nganh khac dung ten mien rieng).
-    const email = emp.email.replace('@', `+${suffix}@`);
-    const created = await apiCall('/users/invite', {
-      method: 'POST',
-      headers: authHeaders,
-      body: JSON.stringify({
-        email,
-        fullName: emp.fullName,
-        initialPassword: adminPassword,
-        departmentId: dept.id,
-        roleIds: employeeRole ? [employeeRole.id] : [],
-      }),
-    });
-    employees.push(created);
-    employeeDepartmentById[created.id] = dept.id;
+    // organizationId - shared-schema multi-tenant). 08/12/2026: hau to co dinh (SEED_EMAIL_SUFFIX) de tai khoan
+    // demo tren trang dang nhap luon dung; to chuc E2E dat hau to rieng (scripts/seed-e2e.js).
+    const email = emp.email.replace('@', `+${EMAIL_SUFFIX}@`);
+    let user = userByEmail.get(email);
+    if (!user) {
+      user = await apiCall('/users/invite', {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          email,
+          fullName: emp.fullName,
+          initialPassword: adminPassword,
+          jobTitle: emp.jobTitle,
+          ...(dept ? { departmentId: dept.id } : {}),
+          roleIds: roleIdByName[emp.role] ? [roleIdByName[emp.role]] : [],
+        }),
+      });
+      newEmployeeCount += 1;
+    }
+    if (emp.role === 'Manager' && dept && dept.managerId !== user.id) {
+      await apiCall(`/departments/${dept.id}`, { method: 'PATCH', headers: authHeaders, body: JSON.stringify({ managerId: user.id }) });
+      dept.managerId = user.id;
+    }
+    employees.push(user);
+    employeeDepartmentById[user.id] = dept?.id ?? null;
   }
-  console.log(`Da moi ${employees.length} nhan vien (mat khau: ${adminPassword})`);
+  console.log(`Nhan vien: ${newEmployeeCount} moi, ${employees.length - newEmployeeCount} da co (mat khau: ${adminPassword})`);
 
   const struggleDept = departments.find((d) => d.name === STRUGGLE_DEPT_NAME);
   const thriveDept = departments.find((d) => d.name === THRIVE_DEPT_NAME);
 
-  await seedCustomersAndDeals(authHeaders);
+  if (moduleEnabled('crm')) await seedCustomersAndDeals(authHeaders);
+  else console.log('Module crm dang tat - bo qua khach hang va deal.');
 
   // Nguon nguoi dung co the giao viec / lam actor: nhan vien + chinh Org Admin (thuc te Org
   // Admin cung thuong tu nhan task nho trong doanh nghiep SME).
@@ -513,7 +667,10 @@ async function main() {
   // 26/10/2026: 20 tai lieu mau (Word/PDF/Excel/PowerPoint) vao thu muc cua 5 du an (idempotent).
   await require('./seed-project-docs').seedProjectDocs({ token: accessToken });
   // 26/10/2026: giao 8 khach hang cho phong Kinh doanh - CRM cua Manager/nhan vien demo khong con trong.
-  await require('./migrate-demo-ownership').migrateDemoOwnership({ token: accessToken });
+  // 11/12/2026: chi seed phan cua module dang bat.
+  if (moduleEnabled('crm')) await require('./migrate-demo-ownership').migrateDemoOwnership({ token: accessToken });
+  if (moduleEnabled('payroll')) await seedContracts(authHeaders, employees);
+  if (moduleEnabled('accounting')) await seedAccounting(authHeaders);
 
   console.log('\n=== Seed hoan tat (qua API cong khai) ===');
   console.log(`Dang nhap Org Admin: ${adminEmail} / ${adminPassword}`);
@@ -596,7 +753,8 @@ async function seedHistoricalAnalyticsData({
 
   const client = new Client({
     host: process.env.SEED_TIMESCALE_HOST || 'localhost',
-    port: parseInt(process.env.SEED_TIMESCALE_PORT || '5436', 10),
+    // 10/12/2026: DB analytics nam tren server postgres chung (cong host 5433).
+    port: parseInt(process.env.SEED_TIMESCALE_PORT || '5433', 10),
     database: process.env.SEED_TIMESCALE_DB || 'analytics_db',
     user: process.env.SEED_TIMESCALE_USER || 'analytics_user',
     password: process.env.SEED_TIMESCALE_PASSWORD || 'analytics_password',
@@ -607,8 +765,8 @@ async function seedHistoricalAnalyticsData({
   } catch (err) {
     console.warn(`Bo qua buoc backfill lich su: khong ket noi duoc TimescaleDB (${err.message}).`);
     console.warn(
-      'Kiem tra `docker compose ps` tu thu muc infra/ (container "timescaledb" phai dang chay va ' +
-        'expose cong host - mac dinh 5436), hoac chinh bien SEED_TIMESCALE_* cho dung moi truong.',
+      'Kiem tra `docker compose ps` tu thu muc infra/ (container "postgres" phai dang chay va ' +
+        'expose cong host - mac dinh 5433), hoac chinh bien SEED_TIMESCALE_* cho dung moi truong.',
     );
     return;
   }

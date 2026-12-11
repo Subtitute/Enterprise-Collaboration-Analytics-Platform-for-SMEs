@@ -3,7 +3,15 @@ import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 import { User } from '../entities/user.entity';
 import { OutboxService } from '../outbox/outbox.service';
-import { DefaultRoleName, EVENT_TYPES, UserDepartmentChangedPayload, UserRolesChangedPayload, resolveRoleLevel } from '@app/common-dto';
+import {
+  DefaultRoleName,
+  EVENT_TYPES,
+  DepartmentManagerChangedPayload,
+  UserDepartmentChangedPayload,
+  UserRolesChangedPayload,
+  roleLevelFromScope,
+  widestDataScope,
+} from '@app/common-dto';
 import { toJoinedAt } from './joined-at.util';
 
 /**
@@ -68,7 +76,8 @@ export class UserDepartmentSyncService implements OnApplicationBootstrap {
     const users = await this.userRepo
       .createQueryBuilder('u')
       .leftJoin('u.roles', 'r')
-      .select(['u.id', 'u.organizationId', 'u.departmentId', 'u.isActive', 'u.createdAt', 'r.id', 'r.name'])
+      // 08/12/2026: muc vai tro suy tu pham vi cua vai tro (r.dataScope) thay vi ten.
+      .select(['u.id', 'u.organizationId', 'u.departmentId', 'u.isActive', 'u.createdAt', 'r.id', 'r.name', 'r.dataScope'])
       .getMany();
 
     if (users.length === 0) {
@@ -80,7 +89,21 @@ export class UserDepartmentSyncService implements OnApplicationBootstrap {
     // nghiep hien tai (vai chuc-vai tram user) khong dat ra van de hieu nang nao dang ke; xem chu
     // thich "GIOI HAN QUY MO" o dau file ve ly do cach lam nay KHONG phu hop o quy mo production
     // that.
+    // 11/12/2026: phat lai ca cay phong ban (truong phong + phong cha) - HRM can de ke thua lich lam viec theo phong
+    // cha, Notification de tim quan ly gan nhat; ben nhan deu upsert nen phat lai vo hai.
+    const departments: { id: string; organization_id: string; manager_id: string | null; parent_id: string | null }[] =
+      (await this.dataSource.query('SELECT id, organization_id, manager_id, parent_id FROM departments')) ?? [];
+
     await this.dataSource.transaction(async (manager) => {
+      for (const department of departments) {
+        const payload: DepartmentManagerChangedPayload = { departmentId: department.id, managerId: department.manager_id, actorId: null, parentId: department.parent_id };
+        await this.outboxService.record(manager, {
+          eventType: EVENT_TYPES.DEPARTMENT_MANAGER_CHANGED,
+          organizationId: department.organization_id,
+          producer: UserDepartmentSyncService.PRODUCER,
+          payload: payload as unknown as Record<string, unknown>,
+        });
+      }
       for (const user of users) {
         // 23/09/2026: actorId luon null o day - day la 1 buoc TU DONG phat lai (resync) luc khoi
         // dong, khong phai do 1 nguoi vua thao tac (xem UserDepartmentChangedPayload.actorId,
@@ -100,7 +123,7 @@ export class UserDepartmentSyncService implements OnApplicationBootstrap {
         });
         const rolesPayload: UserRolesChangedPayload = {
           userId: user.id,
-          roleLevel: resolveRoleLevel((user.roles ?? []).map((r) => r.name)),
+          roleLevel: roleLevelFromScope(widestDataScope((user.roles ?? []).map((r) => r.dataScope))),
           actorId: null,
           // 26/10/2026: trang thai hoat dong cho ml-service (chan tai anh ho cho tai khoan bi vo hieu hoa).
           isActive: user.isActive !== false,
@@ -130,7 +153,7 @@ export class UserDepartmentSyncService implements OnApplicationBootstrap {
       const rows: { user_id: string }[] = await this.dataSource.query(
         `INSERT INTO user_roles (user_id, role_id)
          SELECT u.id, r.id FROM users u
-         JOIN roles r ON r.organization_id = u.organization_id AND r.name = $1
+         JOIN roles r ON r.organization_id = u.organization_id AND r.system_key = $1
          WHERE u.is_active = true AND u.is_super_admin = false
            AND NOT EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id = u.id)
          RETURNING user_id`,

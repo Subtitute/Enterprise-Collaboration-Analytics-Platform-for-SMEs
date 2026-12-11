@@ -6,23 +6,23 @@ import { DocumentChunk } from '../entities/document-chunk.entity';
 import { FileMeta } from '../entities/file-meta.entity';
 import { FilesService } from '../files/files.service';
 import { AccessContext } from '../folders/folder-access.service';
-import { GeminiEmbeddingService } from './gemini-embedding.service';
+import { EmbeddingService } from './embedding.service';
 import { SearchChunksDto } from './dto/search-chunks.dto';
 import { rankBySimilarity } from './utils/vector.util';
 
 const DEFAULT_TOP_K = 5;
 // Diem cosine toi thieu de 1 doan duoc coi la "lien quan" - duoi nguong nay bo han, de chat bot
-// tra loi ro "khong tim thay" thay vi dua doan van khong lien quan cho LLM dien giai. Can chinh theo
-// do dac song 24/10/2026 (gemini-embedding-001, 768 chieu): doan DUNG chu de dat ~0.69-0.73, cau hoi
-// hoan toan khong lien quan ("cong thuc nau pho bo") van dat ~0.53-0.57 voi tai lieu demo - nguong 0.5
-// ban dau khong loc duoc nhieu nay.
-export const MIN_RELEVANCE_SCORE = 0.6;
+// tra loi ro "khong tim thay" thay vi dua doan van khong lien quan cho LLM dien giai.
+// 11/12/2026: chinh lai cho model cuc bo multilingual-e5-small (diem E5 don sat nhau, cao hon Gemini) theo
+// do dac song tren 22 tai lieu demo: 8 cau hoi DUNG chu de co ket qua dau >= 0.879 (top-3 >= 0.864), 4 cau
+// hoan toan khong lien quan (pho bo, bong da, thoi tiet, cay canh) cao nhat 0.830 - nguong 0.85 nam giua.
+export const MIN_RELEVANCE_SCORE = 0.85;
 
 // 24/10/2026: gioi han tan suat THEO NGUOI DUNG cho moi lan goi nhung cau hoi (phat hien qua ra soat
-// cuoi): endpoint nay goi duoc truc tiep qua Gateway, khong qua han ngach 30 cau/ngay cua chat bot,
-// trong khi GEMINI_API_KEY dung CHUNG cho toan nen tang - 1 nguoi co the dot het han ngach free tier,
-// lam chat bot ngung hoat dong voi MOI to chuc. 40 lan/10 phut du rong cho dung that (moi cau hoi
-// chat bot thuong chi tim 1-2 lan). Dem trong bo nho - gia dinh 1 instance, giong khoa "hoi thoai dang
+// cuoi): endpoint nay goi duoc truc tiep qua Gateway, khong qua han ngach 30 cau/ngay cua chat bot.
+// 11/12/2026: model embedding nay chay cuc bo trong ml-service (dung CHUNG cho toan nen tang) - gioi han
+// giu 1 nguoi khong chiem het CPU cua ml-service, lam chat bot cham voi MOI to chuc.
+// 40 lan/10 phut du rong cho dung that (moi cau hoi chat bot thuong chi tim 1-2 lan). Dem trong bo nho - gia dinh 1 instance, giong khoa "hoi thoai dang
 // ban" cua chat bot; khoi dong lai service thi bo dem ve 0 (chap nhan duoc).
 export const SEARCH_RATE_LIMIT = { maxRequests: 40, windowMs: 10 * 60_000 };
 // Don cac nguoi dung khong con lan goi nao trong cua so khi so khoa vuot nguong nay - giu Map khong
@@ -37,7 +37,7 @@ export interface ChunkSearchResult {
 }
 
 export interface SearchChunksResponse {
-  /** false khi RAG chua cau hinh (thieu GEMINI_API_KEY) - `results` luon rong, KHONG phai loi. */
+  /** false khi RAG chua cau hinh (11/12/2026: thieu ML_SERVICE_URL) - `results` luon rong, KHONG phai loi. */
   ragEnabled: boolean;
   results: ChunkSearchResult[];
 }
@@ -64,27 +64,30 @@ export class DocumentSearchService {
     @InjectRepository(DocumentChunk) private readonly chunkRepo: Repository<DocumentChunk>,
     @InjectRepository(FileMeta) private readonly fileMetaRepo: Repository<FileMeta>,
     private readonly filesService: FilesService,
-    private readonly embeddingService: GeminiEmbeddingService,
+    private readonly embeddingService: EmbeddingService,
   ) {}
 
   async search(organizationId: string, dto: SearchChunksDto, ctx: AccessContext): Promise<SearchChunksResponse> {
     if (!this.embeddingService.isEnabled()) return { ragEnabled: false, results: [] };
 
-    const accessibleFiles = await this.findAccessibleIndexedFiles(organizationId, ctx);
+    // 11/12/2026: chi file da index bang CUNG model voi cau hoi - vector 2 model khac nhau khong so duoc.
+    let model: string;
+    try {
+      model = await this.embeddingService.currentModel();
+    } catch (err) {
+      throw this.unavailable(err);
+    }
+    const accessibleFiles = await this.findAccessibleIndexedFiles(organizationId, ctx, model);
     if (accessibleFiles.size === 0) return { ragEnabled: true, results: [] };
 
-    // Chi dem khi THAT SU sap goi Gemini (sau 2 nhanh tra som o tren - khong ton han ngach).
+    // Chi dem khi THAT SU sap nhung cau hoi (sau 2 nhanh tra som o tren).
     this.consumeSearchQuota(ctx.userId);
 
     let queryVector: number[];
     try {
       queryVector = await this.embeddingService.embedQuery(dto.query);
     } catch (err) {
-      this.logger.warn(`Nhung cau hoi tim kiem that bai: ${(err as Error).message}`);
-      throw new ServiceUnavailableException({
-        message: 'Tim kiem tai lieu tam thoi khong kha dung, vui long thu lai sau',
-        errorCode: ERROR_CODES.DOCUMENT_SEARCH_UNAVAILABLE,
-      });
+      throw this.unavailable(err);
     }
 
     const chunks = await this.chunkRepo.find({
@@ -109,7 +112,7 @@ export class DocumentSearchService {
    * 24/10/2026: dung FilesService.createFileAccessFilter() (cung quy tac, nay ke thua quyen tu thu muc
    * cha) - 3 truy van cho ca lan tim thay vi 2-3 truy van cho MOI file.
    */
-  private async findAccessibleIndexedFiles(organizationId: string, ctx: AccessContext): Promise<Map<string, FileMeta>> {
+  private async findAccessibleIndexedFiles(organizationId: string, ctx: AccessContext, model: string): Promise<Map<string, FileMeta>> {
     const indexed = await this.chunkRepo
       .createQueryBuilder('chunk')
       .select('DISTINCT chunk.fileId', 'fileId')
@@ -119,7 +122,7 @@ export class DocumentSearchService {
     if (indexed.length === 0) return accessible;
 
     const files = await this.fileMetaRepo.find({
-      where: { organizationId, id: In(indexed.map((row) => row.fileId)) },
+      where: { organizationId, id: In(indexed.map((row) => row.fileId)), ragEmbeddingModel: model },
     });
     const canAccessFile = await this.filesService.createFileAccessFilter(organizationId, ctx);
     for (const file of files) {
@@ -128,7 +131,15 @@ export class DocumentSearchService {
     return accessible;
   }
 
-  /** Cua so truot theo nguoi dung - xem SEARCH_RATE_LIMIT. Vuot tran -> 429, KHONG goi Gemini. */
+  private unavailable(err: unknown): ServiceUnavailableException {
+    this.logger.warn(`Nhung cau hoi tim kiem that bai: ${(err as Error).message}`);
+    return new ServiceUnavailableException({
+      message: 'Tim kiem tai lieu tam thoi khong kha dung, vui long thu lai sau',
+      errorCode: ERROR_CODES.DOCUMENT_SEARCH_UNAVAILABLE,
+    });
+  }
+
+  /** Cua so truot theo nguoi dung - xem SEARCH_RATE_LIMIT. Vuot tran -> 429, KHONG nhung cau hoi. */
   private consumeSearchQuota(userId: string): void {
     const now = Date.now();
     const windowStart = now - SEARCH_RATE_LIMIT.windowMs;

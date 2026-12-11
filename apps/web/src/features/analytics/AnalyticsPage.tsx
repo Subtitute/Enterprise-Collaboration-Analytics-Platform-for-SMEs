@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useCallback } from 'react';
+import { useMemo, useState, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
 import { QueryState } from '@/components/ui/QueryState';
@@ -16,17 +16,16 @@ import { useDepartmentsQuery } from '@/features/admin/hooks';
 // features/inventory/hooks.ts) de resolve ten san pham cho khoi "San pham ban chay nhat" ben
 // duoi, khong tu viet lai ham fetch san pham rieng trong module Analytics.
 import { useProductsQuery } from '@/features/inventory/hooks';
+import { useModuleEnabled } from '@/hooks/useModules';
 import { CustomFilterSelect } from '@/components/ui/CustomFilterSelect';
 import { unwrapList } from '@/lib/utils';
 // 26/10/2026: pham vi phong ban cua Manager (an bo loc phong ban) - xem isOrgScope ben duoi.
-import { usePermissions } from '@/stores/auth.store';
-import { PERMISSIONS } from '@/constants/permissions';
+import { useDepartmentFilter } from '@/hooks/useDepartmentFilter';
 import type { Product } from '@/types';
 import {
-  useAiInsightsMutation,
-  useAnomaliesMutation,
   useDocumentActivityQuery,
   useDrillDownMutation,
+  useLiveAnalysisQuery,
   useProductSalesTrendQuery,
   useProjectProgressQuery,
   useTopProductsQuery,
@@ -37,9 +36,10 @@ import { DocumentActivityChart } from './components/DocumentActivityChart';
 import { ProductSalesTrendChart } from './components/ProductSalesTrendChart';
 import { TopProductsChart } from './components/TopProductsChart';
 import { DrillDownPanel } from './components/DrillDownPanel';
-import { AnomalySection } from './components/AnomalySection';
 import { AnalyticsKpiCards } from './components/AnalyticsKpiCards';
-import { AiAssistantSection } from './components/AiAssistantSection';
+// 11/12/2026: phan tich chay nen thay AiAssistantSection + AnomalySection (bo nut bam).
+import { LiveAnalysisSection } from './components/LiveAnalysisSection';
+import { PredictionsSection } from './components/PredictionsSection';
 
 export function AnalyticsPage() {
   const { t } = useTranslation();
@@ -48,16 +48,21 @@ export function AnalyticsPage() {
   // nhu truoc day). Chi truyen vao useProjectProgressQuery; useDocumentActivityQuery giu nguyen
   // vi hoat dong tai lieu khong phai du lieu theo cong viec/nguoi thuc hien nen khong loc theo
   // phong ban duoc.
-  const [departmentId, setDepartmentId] = useState('');
+  const [selectedDepartmentId, setDepartmentId] = useState('');
   const departmentsQuery = useDepartmentsQuery();
   // 26/10/2026: chi Org Admin (USER_MANAGE) chon duoc phong ban/toan to chuc - Manager luon bi
   // backend gioi han trong phong ban cua minh (AnalyticsService.resolveDepartmentScope()), nen an bo
   // loc va hien dong chu thich pham vi thay vi 1 dropdown "Tat ca phong ban" gay hieu nham.
-  const isOrgScope = usePermissions().includes(PERMISSIONS.USER_MANAGE);
+  // 08/12/2026: theo pham vi du lieu cua vai tro - truong phong chon duoc cac phong trong pham vi (gom phong con).
+  const departmentFilter = useDepartmentFilter(t('analytics:filters.allDepartments'));
+  const departmentId = departmentFilter.resolve(selectedDepartmentId);
 
   const progressQuery = useProjectProgressQuery(range, departmentId || undefined);
   const activityQuery = useDocumentActivityQuery(range);
-  const dealsQuery = useAllDealsQuery();
+  // 11/12/2026: khoi deal can CRM; xu huong ban hang lay tu giao dich khach hang nen can ca Kho va CRM (ECAP_MODULES).
+  const crmEnabled = useModuleEnabled('crm');
+  const salesEnabled = useModuleEnabled(['inventory', 'crm']);
+  const dealsQuery = useAllDealsQuery({ enabled: crmEnabled });
   const { map: projectNames } = useProjectNameMap();
   const { map: userNames } = useUserNameMap();
 
@@ -67,7 +72,7 @@ export function AnalyticsPage() {
   const topProductsQuery = useTopProductsQuery(range, 5);
   // Analytics Service chi tra ve productId/categoryId tho (database-per-service) - resolve ten
   // san pham phia client qua GET /products, mirror dung useProjectNameMap() o tren.
-  const productsQuery = useProductsQuery({ limit: 200 });
+  const productsQuery = useProductsQuery({ limit: 200 }, { enabled: salesEnabled });
 
   const productNames = useMemo(() => {
     const map: Record<string, string> = {};
@@ -86,14 +91,10 @@ export function AnalyticsPage() {
     }));
   }, [topProductsQuery.data, productNames, t]);
 
-  // 22/09/2026: tinh nang "Nhan xet AI" - thiet ke lai thanh insight co cau truc (xem
-  // AiInsightCard.tsx/AiInsightsChart.tsx), AI tu quet TOAN BO to chuc (khong con phu thuoc bo loc
-  // "Phong ban" cua trang nay - xem useAiInsightsMutation()).
-  const aiInsightsMutation = useAiInsightsMutation();
-
-  // 24/09/2026: Layer 3 Anomaly Detection - state nay dua LEN day (thay vi de AnomalySection tu
-  // quan ly rieng) de Layer 5 (ngay duoi) doc duoc ket qua da quet gan nhat khi tao Nhan xet AI.
-  const anomaliesMutation = useAnomaliesMutation();
+  // 11/12/2026: phan tich tu dong chay nen - nhan xet (AI hoac quy tac) + du bao cua ml-service, tu cap nhat
+  // qua WebSocket 'analytics:analysis-updated' (xem useLiveAnalysisQuery()); khong con nut "Tao tom tat"/"Chay
+  // phat hien bat thuong" va bo chon chu ky rieng (backend co dinh 30 ngay gan nhat).
+  const liveAnalysisQuery = useLiveAnalysisQuery();
 
   /** Backend chi tra ve scopeId (UUID tho, khong co ten - database-per-service). Dung LAI CHINH
    *  2 nguon du lieu cross-service da co san tren trang nay (departmentsQuery/projectNames) thay
@@ -109,26 +110,8 @@ export function AnalyticsPage() {
     [departmentsQuery.data, projectNames, t],
   );
 
-  // State cho bộ lọc chu kỳ nhận xét AI độc lập (Tuần, Tháng, Quý, Năm)
-  const [aiPeriod, setAiPeriod] = useState<'week' | 'month' | 'quarter' | 'year'>('month');
-
-  // Ánh xạ chu kỳ AI sang param range gửi cho Backend (7d, 30d, quarter)
-  const aiRange: DateRangeOption = useMemo(() => {
-    switch (aiPeriod) {
-      case 'week':
-        return '7d';
-      case 'month':
-        return '30d';
-      case 'quarter':
-      case 'year':
-        return 'quarter';
-      default:
-        return '30d';
-    }
-  }, [aiPeriod]);
-
   // 24/09/2026: Layer 2 Diagnostic - bam vao 1 thanh trong AiInsightsChart.tsx mo panel drill-down
-  // cho DUNG scope/scopeId cua thanh do (mirror useAiInsightsMutation() ve cach dung useMutation
+  // cho DUNG scope/scopeId cua thanh do (useMutation
   // cho 1 hanh dong theo yeu cau, xem hooks.ts).
   const drillDownMutation = useDrillDownMutation();
   const [drillDownTarget, setDrillDownTarget] = useState<{ scope: DrillDownScope; scopeId: string } | null>(null);
@@ -141,32 +124,15 @@ export function AnalyticsPage() {
   const handleDrillDown = useCallback(
     (scope: DrillDownScope, scopeId: string) => {
       setDrillDownTarget({ scope, scopeId });
-      // Dung dung range CUA KET QUA dang hien thi (khong phai aiRange hien tai) - tranh lech neu
-      // aiPeriod da doi nhung nguoi dung chua bam "Tao tom tat bao cao" lai (du o truong hop do
-      // AiInsightsChart cung da bi useEffect ben duoi reset mat, chi la phong thu 2 lop).
+      // 11/12/2026: dung range cua ban phan tich dang hien thi (backend co dinh '30d').
       drillDownMutation.mutate({
         scope,
         scopeId,
-        range: (aiInsightsMutation.data?.range as DateRangeOption | undefined) ?? aiRange,
+        range: (liveAnalysisQuery.data?.range as DateRangeOption | undefined) ?? '30d',
       });
     },
-    [drillDownMutation, aiInsightsMutation.data?.range, aiRange],
+    [drillDownMutation, liveAnalysisQuery.data?.range],
   );
-
-  // 26/08/2026: Fix 5 - reset aiInsightsMutation khi đổi chu kỳ nhận xét (22/09/2026: không còn
-  // phụ thuộc departmentId nữa - tính năng AI đã quét toàn bộ tổ chức, không còn bị lọc theo
-  // dropdown "Phòng ban" của trang này).
-  useEffect(() => {
-    aiInsightsMutation.reset();
-    // 24/09/2026: dong luon panel drill-down (neu dang mo) khi doi chu ky - chart ben duoi se bi
-    // reset mat nen 1 panel dang tham chieu scope/scopeId cua lan quet TRUOC khong con y nghia.
-    closeDrillDown();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [aiPeriod]);
-
-  const handleGenerateAiInsights = useCallback(() => {
-    aiInsightsMutation.mutate({ range: aiRange, anomalies: anomaliesMutation.data?.anomalies });
-  }, [aiInsightsMutation, aiRange, anomaliesMutation.data?.anomalies]);
 
   // 29/10/2026 - Bỏ tự chèn mockProjects và sampleDeadlines, chỉ dùng dữ liệu thực tế từ API
   const progressRows = useMemo(() => {
@@ -235,18 +201,12 @@ export function AnalyticsPage() {
             }))}
             className="w-[180px] shrink-0"
           />
-          {isOrgScope ? (
+          {departmentFilter.showFilter ? (
             <CustomFilterSelect
               value={departmentId}
               onChange={(val) => setDepartmentId(val)}
               ariaLabel={t('analytics:filters.departmentAriaLabel')}
-              options={[
-                { value: '', label: t('analytics:filters.allDepartments') },
-                ...(departmentsQuery.data ?? []).map((d) => ({
-                  value: d.id,
-                  label: d.name,
-                })),
-              ]}
+              options={departmentFilter.options}
               className="w-[200px] shrink-0"
             />
           ) : (
@@ -256,20 +216,21 @@ export function AnalyticsPage() {
       </div>
 
       {/* HÀNG 4 THẺ CHỈ SỐ KPI NHANH (STAT CARDS - DATA FIRST, ZERO-SHADOW, ZERO-ICON) */}
-      <AnalyticsKpiCards stats={kpiStats} />
+      <AnalyticsKpiCards stats={kpiStats} showDeals={crmEnabled} />
 
       {/* KHỐI TRỢ LÝ PHÂN TÍCH NỘI BỘ (SPEC V1.1 - DATA-FIRST, ZERO-SHADOW, ZERO-ACCENT-MISMATCH) */}
-      <AiAssistantSection
-        aiPeriod={aiPeriod}
-        onPeriodChange={setAiPeriod}
-        onGenerate={handleGenerateAiInsights}
-        isPending={aiInsightsMutation.isPending}
-        data={aiInsightsMutation.data}
+      <LiveAnalysisSection
+        data={liveAnalysisQuery.data}
+        isLoading={liveAnalysisQuery.isLoading}
+        isError={liveAnalysisQuery.isError}
+        onRetry={() => liveAnalysisQuery.refetch()}
         resolveLabel={resolveInsightScopeLabel}
         onDrillDown={handleDrillDown}
       />
 
-      <AnomalySection range={range} mutation={anomaliesMutation} />
+      {liveAnalysisQuery.data && (
+        <PredictionsSection predictions={liveAnalysisQuery.data.predictions} />
+      )}
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <Card className="shadow-none border border-border-subtle hover:border-border-strong rounded-radius-md transition-colors">
@@ -303,7 +264,9 @@ export function AnalyticsPage() {
 
       {/* 16/10/2026: khoi "Xu huong thi truong" moi (Danh muc san pham + Kho, Technical_Spec.md
           muc 22) - mirror dung bo cuc 2 cot cua khoi ProjectProgressChart/DocumentActivityChart o
-          tren, dat NGAY SAU de giu nguyen vi tri cac khoi con lai cua trang (toi thieu xao tron). */}
+          tren, dat NGAY SAU de giu nguyen vi tri cac khoi con lai cua trang (toi thieu xao tron).
+          11/12/2026: chi hien khi bat ca Kho va CRM (ECAP_MODULES) - du lieu lay tu giao dich khach hang. */}
+      {salesEnabled && (
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <Card className="shadow-none border border-border-subtle hover:border-border-strong rounded-radius-md transition-colors">
           <CardHeader className="px-5 py-4 border-b border-border-subtle">
@@ -333,6 +296,7 @@ export function AnalyticsPage() {
           </CardContent>
         </Card>
       </div>
+      )}
 
       <Card className="shadow-none border border-border-subtle hover:border-border-strong rounded-radius-md transition-colors">
         <CardHeader className="px-5 py-4 border-b border-border-subtle">

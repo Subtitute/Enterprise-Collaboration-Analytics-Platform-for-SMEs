@@ -38,8 +38,9 @@ describe('KafkaConsumerService (Notification Service)', () => {
     remove: jest.Mock;
     setDepartment: jest.Mock;
     listActiveUserIds: jest.Mock;
+    findMember: jest.Mock;
   };
-  let departmentManagersServiceMock: { setManager: jest.Mock };
+  let departmentManagersServiceMock: { setManager: jest.Mock; managerChain: jest.Mock };
 
   beforeEach(() => {
     notificationsServiceMock = { createFromEvent: jest.fn().mockResolvedValue({ id: 'notif-1' }) };
@@ -50,8 +51,9 @@ describe('KafkaConsumerService (Notification Service)', () => {
       remove: jest.fn().mockResolvedValue(undefined),
       setDepartment: jest.fn().mockResolvedValue(undefined),
       listActiveUserIds: jest.fn().mockResolvedValue([]),
+      findMember: jest.fn().mockResolvedValue(null),
     };
-    departmentManagersServiceMock = { setManager: jest.fn().mockResolvedValue(undefined) };
+    departmentManagersServiceMock = { setManager: jest.fn().mockResolvedValue(undefined), managerChain: jest.fn().mockResolvedValue([]) };
     const configServiceMock = { get: jest.fn() } as unknown as ConfigService;
     service = new KafkaConsumerService(
       configServiceMock,
@@ -160,9 +162,67 @@ describe('KafkaConsumerService (Notification Service)', () => {
 
       await service['handleMessage'](makePayload(JSON.stringify(event), 'iam.events'));
 
-      expect(departmentManagersServiceMock.setManager).toHaveBeenCalledWith('org-1', 'dept-2', 'user-9');
+      expect(departmentManagersServiceMock.setManager).toHaveBeenCalledWith('org-1', 'dept-2', 'user-9', undefined);
       expect(notificationsServiceMock.createFromEvent).not.toHaveBeenCalled();
     });
+
+    // 10/12/2026: su kien moi mang ca phong cha.
+    it('DEPARTMENT_MANAGER_CHANGED kem parentId: luu ca phong cha', async () => {
+      const event = {
+        eventId: 'evt-mgr-2',
+        eventType: EVENT_TYPES.DEPARTMENT_MANAGER_CHANGED,
+        occurredAt: '2026-12-10T09:00:00.000Z',
+        organizationId: 'org-1',
+        producer: 'iam-service',
+        payload: { departmentId: 'dept-2', managerId: null, parentId: 'dept-1' },
+      };
+      await service['handleMessage'](makePayload(JSON.stringify(event), 'iam.events'));
+      expect(departmentManagersServiceMock.setManager).toHaveBeenCalledWith('org-1', 'dept-2', null, 'dept-1');
+    });
+  });
+
+  // 10/12/2026: don moi -> thong bao Quan ly truc tiep (truong phong gan nhat, khac nguoi gui, con hoat dong).
+  describe('bao nguoi duyet khi co don moi', () => {
+    const leaveCreated = (eventId = 'evt-leave-1') => ({
+      eventId,
+      eventType: EVENT_TYPES.LEAVE_REQUEST_CREATED,
+      occurredAt: '2026-12-10T09:00:00.000Z',
+      organizationId: 'org-1',
+      producer: 'hrm-service',
+      payload: { leaveRequestId: 'lr-1', userId: 'emp-1', startDate: '2026-12-15', endDate: '2026-12-16' },
+    });
+    const member = (userId: string, departmentId: string | null, isActive = true) => ({ organizationId: 'org-1', userId, departmentId, isActive });
+
+    it('gui cho truong phong cua nguoi xin nghi', async () => {
+      orgMembersServiceMock.findMember.mockImplementation((_org: string, userId: string) => Promise.resolve(member(userId, userId === 'emp-1' ? 'dept-2' : 'dept-1')));
+      departmentManagersServiceMock.managerChain.mockResolvedValue(['mgr-2', 'director']);
+      await service['handleMessage'](makePayload(JSON.stringify(leaveCreated()), 'hrm.events'));
+      expect(departmentManagersServiceMock.managerChain).toHaveBeenCalledWith('org-1', 'dept-2');
+      expect(notificationsServiceMock.createFromEvent).toHaveBeenCalledTimes(1);
+      expect(notificationsServiceMock.createFromEvent).toHaveBeenCalledWith(
+        'org-1',
+        'evt-leave-1',
+        expect.objectContaining({ userId: 'mgr-2', type: EVENT_TYPES.LEAVE_REQUEST_CREATED, message: expect.stringContaining('15/12/2026') }),
+      );
+    });
+
+    it('nguoi xin nghi chinh la truong phong: gui len cap tren; bo qua cap tren da nghi viec', async () => {
+      orgMembersServiceMock.findMember.mockImplementation((_org: string, userId: string) =>
+        Promise.resolve(userId === 'old-head' ? member(userId, 'dept-0', false) : member(userId, 'dept-2')),
+      );
+      departmentManagersServiceMock.managerChain.mockResolvedValue(['emp-1', 'old-head', 'director']);
+      await service['handleMessage'](makePayload(JSON.stringify(leaveCreated('evt-leave-2')), 'hrm.events'));
+      expect(notificationsServiceMock.createFromEvent).toHaveBeenCalledWith('org-1', 'evt-leave-2', expect.objectContaining({ userId: 'director' }));
+    });
+
+    it('nguoi gui chua co phong ban: khong sinh thong bao', async () => {
+      orgMembersServiceMock.findMember.mockResolvedValue(member('emp-1', null));
+      await service['handleMessage'](makePayload(JSON.stringify(leaveCreated('evt-leave-3')), 'hrm.events'));
+      expect(notificationsServiceMock.createFromEvent).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('(tiep) syncOrgMembership', () => {
 
     it('USER_DEACTIVATED: danh dau thanh vien khong con active', async () => {
       const event = {

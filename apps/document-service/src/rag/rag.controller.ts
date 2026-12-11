@@ -29,7 +29,7 @@ export class RagController {
     return this.documentSearchService.search(
       user.organizationId,
       dto,
-      toAccessContext(user.userId, user.departmentId, user.permissions),
+      toAccessContext(user),
     );
   }
 }

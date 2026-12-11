@@ -8,8 +8,8 @@ import {
   WebSocketServer,
 } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
+import { RevokedUsersService } from '@app/common-guard';
 import { JwtAccessPayload } from '@app/common-dto';
-import { RedisService } from '../redis/redis.service';
 
 /**
  * 25/07/2026 (audit - MINOR): doc danh sach origin duoc phep mo WebSocket handshake tu bien moi
@@ -47,7 +47,8 @@ export class NotificationsGateway implements OnGatewayConnection, OnGatewayDisco
   constructor(
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
-    private readonly redisService: RedisService,
+    // 10/12/2026: thay RedisService - danh sach tai khoan bi thu hoi lay tu iam-service.
+    private readonly revokedUsers: RevokedUsersService,
   ) {}
 
   async handleConnection(socket: Socket): Promise<void> {
@@ -67,14 +68,8 @@ export class NotificationsGateway implements OnGatewayConnection, OnGatewayDisco
       // apps/analytics-service/src/realtime/analytics.gateway.ts (cung 1 fix, cung ly do: WS
       // khong di qua Gateway/InternalAuthGuard nen truoc ban sua nay hoan toan bo sot kiem tra
       // blacklist ma REST da co tu 21/07/2026). Fail-open neu Redis loi.
-      let blacklisted = false;
-      try {
-        blacklisted = await this.redisService.isUserBlacklisted(payload.sub);
-      } catch (err) {
-        this.logger.warn(
-          `Kiem tra blacklist that bai, cho qua ket noi: ${err instanceof Error ? err.message : String(err)}`,
-        );
-      }
+      // 10/12/2026: tra ban sao trong bo nho (RevokedUsersService), khong con goi Redis.
+      const blacklisted = this.revokedUsers.isRevoked(payload.sub);
       if (blacklisted) {
         this.logger.debug(`Socket ${socket.id} bi tu choi (tai khoan da bi vo hieu hoa)`);
         socket.disconnect(true);

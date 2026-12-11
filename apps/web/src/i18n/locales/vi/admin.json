@@ -111,7 +111,9 @@
       "analytics": "Báo cáo & Phân tích",
       "iam": "Tổ chức & Phân quyền",
       "system": "Hạ tầng & Hệ thống",
-      "inventory": "Sản phẩm & Kho"
+      "inventory": "Sản phẩm & Kho",
+      "payroll": "Lương, Hợp đồng & Nghỉ việc",
+      "accounting": "Kế toán"
     },
     "permissions": {
       "attendance_checkin": "Chấm công (Check-in / Check-out)",
@@ -126,6 +128,14 @@
       "overtime_request_view": "Xem danh sách đăng ký OT",
       "overtime_request_approve": "Duyệt / Từ chối đăng ký OT",
       "calendar_manage": "Quản lý lịch làm việc & ngày lễ công ty",
+      "payroll_view": "Xem kỳ lương và phiếu lương của nhân viên",
+      "payroll_manage": "Tính lương, khóa kỳ lương và cấu hình công thức, tham số",
+      "contract_view": "Xem hợp đồng lao động của nhân viên",
+      "contract_manage": "Tạo, sửa, thêm phụ lục và chấm dứt hợp đồng lao động",
+      "offboarding_approve": "Duyệt đơn nghỉ việc và theo dõi bàn giao",
+      "accounting_view": "Xem chứng từ, hóa đơn, sổ sách và báo cáo tài chính",
+      "accounting_manage": "Lập, ghi sổ chứng từ; phát hành hóa đơn; đối chiếu ngân hàng; sửa danh mục",
+      "accounting_close": "Khóa sổ, kết chuyển cuối kỳ và nhập số dư đầu kỳ",
       "customer_view": "Xem danh sách khách hàng",
       "customer_create": "Tạo mới hồ sơ khách hàng",
       "customer_update": "Cập nhật thông tin khách hàng",
@@ -165,7 +175,9 @@
       "customer_purchase_create": "Ghi nhận giao dịch mua hàng",
       "customer_purchase_update": "Cập nhật giao dịch mua hàng",
       "customer_purchase_delete": "Xóa giao dịch mua hàng",
-      "chatbot_use": "Sử dụng chatbot trợ lý nội bộ"
+      "chatbot_use": "Sử dụng chatbot trợ lý nội bộ",
+      "pipeline_manage": "Cấu hình quy trình bán hàng (giai đoạn, xác suất chốt)",
+      "trash_manage": "Quản lý thùng rác: xem, khôi phục và xóa hẳn dữ liệu đã xóa của mọi người"
     },
     "deselectAll": "Bỏ chọn hết",
     "mobile": {
@@ -212,7 +224,10 @@
     "managerHintNoMembers": "Chỉ có thể chọn sau khi phòng ban đã có ít nhất 1 thành viên.",
     "cancel": "Hủy",
     "saveChanges": "Lưu thay đổi",
-    "create": "Tạo phòng ban"
+    "create": "Tạo phòng ban",
+    "parentLabel": "Thuộc phòng ban / khối",
+    "noParentOption": "Cấp cao nhất (không thuộc khối nào)",
+    "parentHint": "Trưởng phòng của phòng ban cha xem được dữ liệu của cả phòng ban này."
   },
   "editMemberModal": {
     "title": "Chỉnh sửa — {{fullName}}",
@@ -243,7 +258,9 @@
     },
     "passwordOptionalHint": "Để trống: hệ thống gửi email kích hoạt (không chứa mật khẩu), liên kết hết hạn sau 72 giờ.",
     "phoneLabel": "Số điện thoại",
-    "employeeCodeLabel": "Mã nhân viên"
+    "employeeCodeLabel": "Mã nhân viên",
+    "jobTitleLabel": "Chức danh",
+    "jobTitlePlaceholder": "VD: Kế toán trưởng, Trưởng nhóm bán hàng"
   },
   "importEmployeesModal": {
     "title": "Nhập nhân viên từ Excel",
@@ -294,13 +311,19 @@
     "departmentUpdateFailed": "Không thể cập nhật phòng ban",
     "departmentDeleted": "Đã xoá phòng ban",
     "departmentDeleteFailed": "Không thể xoá phòng ban",
-    "permissionsUpdateFailed": "Không thể cập nhật quyền"
+    "permissionsUpdateFailed": "Không thể cập nhật quyền",
+    "roleCreated": "Đã tạo vai trò",
+    "roleUpdated": "Đã cập nhật vai trò",
+    "roleDeleted": "Đã xoá vai trò",
+    "roleSaveFailed": "Không thể lưu vai trò",
+    "roleDeleteFailed": "Không thể xoá vai trò"
   },
   "roles": {
     "orgAdmin": "Quản trị viên tổ chức",
-    "manager": "Quản lý",
+    "manager": "Trưởng phòng",
     "employee": "Nhân viên",
-    "title": "Vai trò & Quyền"
+    "title": "Vai trò & Quyền",
+    "director": "Giám đốc"
   },
   "members": {
     "title": "Thành viên"
@@ -322,7 +345,8 @@
     "fullName": "Họ và tên",
     "phone": "Số điện thoại",
     "departmentRole": "Phòng ban: {{department}} · Vai trò: {{role}}",
-    "fullNameRequired": "Vui lòng nhập họ và tên"
+    "fullNameRequired": "Vui lòng nhập họ và tên",
+    "jobTitle": "Chức danh"
   },
   "facePanel": {
     "title": "Ảnh nhận diện chấm công",
@@ -461,5 +485,39 @@
         "error": "Lỗi"
       }
     }
+  },
+  "dataScope": {
+    "organization": "Toàn doanh nghiệp",
+    "department": "Phòng ban",
+    "self": "Cá nhân",
+    "organizationHint": "Xem dữ liệu của mọi phòng ban (Ban giám đốc, kế toán tổng hợp…).",
+    "departmentHint": "Xem dữ liệu của phòng mình, phòng mình quản lý và các phòng con.",
+    "selfHint": "Chỉ xem dữ liệu của chính mình."
+  },
+  "roleList": {
+    "title": "Danh sách vai trò",
+    "subtitle": "Phạm vi dữ liệu quyết định người giữ vai trò xem được dữ liệu của ai; quyền theo từng chức năng chỉnh ở bảng bên dưới.",
+    "create": "Tạo vai trò",
+    "systemBadge": "Hệ thống",
+    "userCount": "{{count}} người",
+    "edit": "Sửa vai trò",
+    "delete": "Xoá vai trò",
+    "deleteBlocked": "Vai trò đang được giao cho nhân viên nên chưa xoá được",
+    "deleteTitle": "Xoá vai trò?",
+    "deleteDescription": "Vai trò “{{name}}” sẽ bị xoá vĩnh viễn."
+  },
+  "roleModal": {
+    "createTitle": "Tạo vai trò mới",
+    "editTitle": "Sửa vai trò",
+    "nameLabel": "Tên vai trò",
+    "namePlaceholder": "VD: Kế toán, Thủ kho",
+    "nameRequired": "Vui lòng nhập tên vai trò",
+    "descriptionLabel": "Mô tả",
+    "scopeLabel": "Phạm vi dữ liệu",
+    "copyFromLabel": "Sao chép quyền từ",
+    "copyFromNone": "Không sao chép (bắt đầu trống)",
+    "copyFromHint": "Có thể chỉnh lại từng quyền ở bảng phân quyền sau khi tạo.",
+    "create": "Tạo vai trò",
+    "save": "Lưu thay đổi"
   }
 }

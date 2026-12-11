@@ -8,9 +8,11 @@ import { AttendanceAdjustment, AttendanceAdjustmentStatus } from '../entities/at
 import { Attendance } from '../entities/attendance.entity';
 import { DimUser } from '../entities/dim-user.entity';
 import { LeaveRequest } from '../entities/leave-request.entity';
+import { OffboardingRequest, OffboardingStatus } from '../entities/offboarding-request.entity';
 import { OvertimeRequest, OvertimeRequestStatus } from '../entities/overtime-request.entity';
 import { TimesheetEntry } from '../entities/timesheet-entry.entity';
 import { TimesheetPeriod, TimesheetPeriodStatus } from '../entities/timesheet-period.entity';
+import { PayrollRun } from '../entities/payroll-run.entity';
 import { ScopeCaller, assertCanDecide, resolveScopeUserIds } from '../user-directory/user-directory';
 import { PeriodLockService, periodLockKey } from '../work-calendar/period-lock.service';
 import { WorkCalendarService } from '../work-calendar/work-calendar.service';
@@ -125,12 +127,14 @@ export class TimesheetsService {
     const note = typeof dto.note === 'string' ? dto.note.trim() : '';
     if (!note) throw invalidEntry('Sửa tay bắt buộc có ghi chú');
     if (!Object.values(TimesheetSymbol).includes(dto.symbol as TimesheetSymbol)) throw invalidEntry('Ký hiệu chấm công không hợp lệ');
-    await assertCanDecide(this.dataSource, organizationId, caller, PERMISSIONS.ATTENDANCE_ADJUSTMENT_APPROVE, userId);
+    await assertCanDecide(this.dataSource, organizationId, caller, userId);
 
     const member = await this.dataSource.manager.findOne(DimUser, { where: { userId, organizationId } });
     if (!member) throw invalidEntry('Nhân viên không thuộc tổ chức của bạn');
     if (workDate > toGmt7DateString(new Date())) throw invalidEntry('Không thể sửa tay ngày trong tương lai');
     if (member.joinedAt && workDate < member.joinedAt) throw invalidEntry('Không thể sửa tay ngày trước ngày vào làm');
+    const leftAt = (await this.lastWorkingDates(this.dataSource.manager, organizationId, [userId])).get(userId);
+    if (leftAt && workDate > leftAt) throw invalidEntry('Không thể sửa tay ngày sau ngày làm việc cuối');
 
     await this.dataSource.transaction(async (manager) => {
       await this.periodLockService.assertOpen(organizationId, [workDate], manager);
@@ -150,7 +154,7 @@ export class TimesheetsService {
 
   async deleteEntry(organizationId: string, userId: string, workDate: string, caller: ScopeCaller): Promise<void> {
     this.assertEntryKey(userId, workDate);
-    await assertCanDecide(this.dataSource, organizationId, caller, PERMISSIONS.ATTENDANCE_ADJUSTMENT_APPROVE, userId);
+    await assertCanDecide(this.dataSource, organizationId, caller, userId);
     await this.dataSource.transaction(async (manager) => {
       await this.periodLockService.assertOpen(organizationId, [workDate], manager);
       await manager.delete(TimesheetEntry, { organizationId, userId, workDate });
@@ -212,6 +216,10 @@ export class TimesheetsService {
       if (period?.status !== 'LOCKED') {
         throw new ConflictException({ message: 'Kỳ công tháng này chưa được khoá', errorCode: ERROR_CODES.TIMESHEET_PERIOD_NOT_LOCKED });
       }
+      // 10/12/2026: ky luong da tinh tu bang cong nay - xoa ky luong nhap truoc; ky luong da khoa thi khong mo lai.
+      if (await manager.exists(PayrollRun, { where: { organizationId, year: period.year, month: period.month } })) {
+        throw new ConflictException({ message: 'Đã có kỳ lương tính từ bảng công tháng này', errorCode: ERROR_CODES.TIMESHEET_PERIOD_HAS_PAYROLL });
+      }
       period.status = 'OPEN';
       period.snapshot = null;
       period.unlockedAt = new Date();
@@ -228,7 +236,7 @@ export class TimesheetsService {
   }
 
   private resolveViewScope(organizationId: string, caller: ScopeCaller): Promise<string[] | null> {
-    return resolveScopeUserIds(this.dataSource, organizationId, caller.userId, caller.permissions, PERMISSIONS.ATTENDANCE_VIEW, caller.departmentId);
+    return resolveScopeUserIds(this.dataSource, organizationId, caller);
   }
 
   /** `scope`: null = ca to chuc. Thang da khoa doc snapshot, khong tinh lai. */
@@ -269,12 +277,16 @@ export class TimesheetsService {
     const { start, end } = monthRange(month);
     const userId = In(users.map((user) => user.userId));
     const now = new Date();
+    const leftAt = await this.lastWorkingDates(manager, organizationId, users.map((user) => user.userId));
+    // 11/12/2026: lich rieng tung nguoi (lich duoc gan theo phong ban/nguoi + bang xep ca).
+    const books = await this.workCalendarService.loadUserBooks(organizationId, users.map((user) => user.userId), start, end);
     return computeMonth({
       month,
       today: toGmt7DateString(now),
       now,
       book,
-      users: users.map((user) => ({ userId: user.userId, departmentId: user.departmentId, joinedAt: user.joinedAt })),
+      bookFor: (userId) => books.get(userId) ?? book,
+      users: users.map((user) => ({ userId: user.userId, departmentId: user.departmentId, joinedAt: user.joinedAt, leftAt: leftAt.get(user.userId) ?? null })),
       attendances: await manager.find(Attendance, {
         where: { organizationId, userId, workDate: Between(start, end) },
         select: { userId: true, workDate: true, checkInAt: true, checkOutAt: true },
@@ -288,6 +300,20 @@ export class TimesheetsService {
       }),
       entries: await manager.find(TimesheetEntry, { where: { organizationId, userId, workDate: Between(start, end) } }),
     });
+  }
+
+  /** 10/12/2026: ngay lam viec cuoi theo don nghi viec da duyet (dang ban giao, chot luong hoac da xong). */
+  private async lastWorkingDates(manager: EntityManager, organizationId: string, userIds: string[]): Promise<Map<string, string>> {
+    if (userIds.length === 0) return new Map();
+    const rows = await manager.find(OffboardingRequest, {
+      where: { organizationId, userId: In(userIds), status: In([OffboardingStatus.HANDOVER, OffboardingStatus.SETTLING, OffboardingStatus.COMPLETED]) },
+      select: { userId: true, lastWorkingDate: true },
+    });
+    const result = new Map<string, string>();
+    for (const row of rows) {
+      if (row.lastWorkingDate && (result.get(row.userId) ?? '') < row.lastWorkingDate) result.set(row.userId, row.lastWorkingDate);
+    }
+    return result;
   }
 
   private async countPending(manager: EntityManager, organizationId: string, month: string, scope: string[] | null): Promise<PendingCounts> {

@@ -8,14 +8,13 @@ import { PrinterIcon, DownloadIcon } from '@/components/ui/Icons';
 import { DATE_RANGE_OPTIONS } from '@/types';
 import type { DateRangeOption } from '@/types';
 import { useAuthStore, usePermissions } from '@/stores/auth.store';
-import { canAccessAdminArea, canManageProjects, getTodayGmt7DateString } from '@/lib/utils';
+import { canAccessAdminArea, canManageProjects, cn, getTodayGmt7DateString } from '@/lib/utils';
 import { PERMISSIONS } from '@/constants/permissions';
 import { exportElementToPdf } from '@/lib/pdf-export';
 import { toast } from '@/stores/toast.store';
 import { useProjectsQuery, useAllTasksQuery } from '@/features/projects/hooks';
 // 28/07/2026: tai su dung useDepartmentsQuery da co san (dung chung o MembersPage/InviteMemberModal)
 // cho bo loc "Phong ban" moi tren Dashboard, khong tao hook fetch phong ban rieng.
-import { useDepartmentsQuery } from '@/features/admin/hooks';
 import { useAnalyticsSummary, useTaskStatusBreakdown, useTaskTrend } from './hooks';
 import { KpiCard } from './components/KpiCard';
 import { TaskTrendChart } from './components/TaskTrendChart';
@@ -24,9 +23,12 @@ import { RecentActivityFeed } from './components/RecentActivityFeed';
 import { UpcomingLeavesWidget } from './components/UpcomingLeavesWidget';
 
 import { useOrgUsersQuery } from '@/hooks/useOrgUsers';
+import { useDepartmentFilter } from '@/hooks/useDepartmentFilter';
+import { useModuleEnabled } from '@/hooks/useModules';
 
 export function DashboardPage() {
   const { t } = useTranslation();
+  const hrmEnabled = useModuleEnabled('hrm');
   const permissions = usePermissions();
   // 17/09/2026: Employee KHONG co ANALYTICS_VIEW (AnalyticsController da @RequirePermissions tu
   // truoc) - dung DUNG permission nay lam tin hieu "xem duoc so lieu toan to chuc hay chi so lieu
@@ -38,14 +40,14 @@ export function DashboardPage() {
   // 26/10/2026: pham vi phong ban cua Manager - chi Org Admin (USER_MANAGE) chon duoc "Tat ca phong
   // ban"/phong ban bat ky; Manager luon xem phong ban cua minh (backend Analytics cung ep nhu vay,
   // xem AnalyticsService.resolveDepartmentScope()) nen an bo loc thay vi hien 1 lua chon vo nghia.
-  const isOrgScope = permissions.includes(PERMISSIONS.USER_MANAGE);
-  const ownDepartmentId = useAuthStore((s) => s.user?.departmentId) ?? '';
-  const departmentId = isOrgScope ? selectedDepartmentId : ownDepartmentId;
+  // 08/12/2026: theo pham vi du lieu cua vai tro (useDepartmentFilter) - truong phong chon duoc cac phong
+  // trong pham vi (gom phong con) thay vi bi co dinh 1 phong.
+  const departmentFilter = useDepartmentFilter(t('dashboard:filters.allDepartments'));
+  const departmentId = departmentFilter.resolve(selectedDepartmentId);
   // 23/09/2026: tham chieu vung noi dung can xuat PDF (khong bao gom header/aside cua layout) -
   // xem exportElementToPdf() trong lib/pdf-export.ts.
   const printableRef = useRef<HTMLDivElement>(null);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
-  const departmentsQuery = useDepartmentsQuery();
   const summaryQuery = useAnalyticsSummary(range, departmentId || undefined, { enabled: canViewAnalytics });
   const trendQuery = useTaskTrend(range, { enabled: canViewAnalytics });
   const breakdownQuery = useTaskStatusBreakdown(range, undefined, departmentId || undefined, { enabled: canViewAnalytics });
@@ -215,6 +217,12 @@ export function DashboardPage() {
           <p className="mt-1 text-[14px] leading-[22px] text-text-secondary">
             {t('dashboard:page.subtitle')}
           </p>
+          {/* 08/12/2026: nhan pham vi dang xem (Lanh dao / Truong phong / Nhan vien) theo vai tro. */}
+          <span className="mt-2 inline-flex items-center rounded-full border border-border-subtle bg-bg-subtle px-2.5 py-0.5 text-[12px] font-medium text-text-secondary">
+            {t(`dashboard:scope.${departmentFilter.dataScope}`, {
+              count: departmentFilter.options.length,
+            })}
+          </span>
         </div>
         <div className="flex items-center gap-2 no-print shrink-0">
           <Button
@@ -254,19 +262,13 @@ export function DashboardPage() {
             }))}
           />
         </div>
-        {canViewAnalytics && isOrgScope && (
+        {canViewAnalytics && departmentFilter.showFilter && (
           <div className="w-[180px]">
             <CustomFilterSelect
               value={departmentId}
               onChange={(val) => setDepartmentId(val)}
               ariaLabel={t('dashboard:filters.departmentAriaLabel')}
-              options={[
-                { value: '', label: t('dashboard:filters.allDepartments') },
-                ...(departmentsQuery.data ?? []).map((d) => ({
-                  value: d.id,
-                  label: d.name,
-                })),
-              ]}
+              options={departmentFilter.options}
             />
           </div>
         )}
@@ -492,9 +494,10 @@ export function DashboardPage() {
 
       {/* ROW 3: 2 WIDGETS PHÍA DƯỚI (GRID 5 CỘT: 3 COLS ACTIVITY + 2 COLS UPCOMING LEAVES) */}
       <div className="grid grid-cols-1 lg:grid-cols-5 gap-4">
+        {/* 11/12/2026: an the nghi phep sap toi khi module Nhan su tat (ECAP_MODULES) - hoat dong gan day chiem ca hang. */}
         {canViewAnalytics ? (
           <>
-            <div className="lg:col-span-3 rounded-lg border border-border-subtle bg-bg-surface p-5 flex flex-col justify-between">
+            <div className={cn(hrmEnabled ? 'lg:col-span-3' : 'lg:col-span-5', 'rounded-lg border border-border-subtle bg-bg-surface p-5 flex flex-col justify-between')}>
               <div>
                 <h2 className="text-[15px] leading-[22px] font-semibold text-text-primary pb-3 border-b border-border-subtle mb-1">
                   {t('dashboard:recentActivitySection.title')}
@@ -503,14 +506,18 @@ export function DashboardPage() {
               </div>
             </div>
 
-            <div className="lg:col-span-2">
-              <UpcomingLeavesWidget />
-            </div>
+            {hrmEnabled && (
+              <div className="lg:col-span-2">
+                <UpcomingLeavesWidget />
+              </div>
+            )}
           </>
         ) : (
-          <div className="lg:col-span-5">
-            <UpcomingLeavesWidget />
-          </div>
+          hrmEnabled && (
+            <div className="lg:col-span-5">
+              <UpcomingLeavesWidget />
+            </div>
+          )
         )}
       </div>
       </div>

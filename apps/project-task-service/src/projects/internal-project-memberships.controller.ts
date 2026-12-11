@@ -1,17 +1,11 @@
 import { Controller, Get, Headers, UnauthorizedException } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
-import { timingSafeEqual } from 'crypto';
-import { Public } from '@app/common-guard';
-import { DEV_FALLBACK_INTERNAL_SHARED_SECRET, INTERNAL_SHARED_SECRET_HEADER } from '@app/common-dto';
+import { INTERNAL_SHARED_SECRET_HEADER } from '@app/common-dto';
+import { Public, expectedInternalSecret, isValidInternalSecret } from '@app/common-guard';
 import { ProjectMembershipSnapshot, ProjectMembershipSnapshotService } from './project-membership-snapshot.service';
 
-/** So sanh bi mat theo thoi gian hang (khong lo do dai/khop dan tung ky tu qua do tre). */
-export function isValidInternalSecret(provided: string | undefined, expected: string): boolean {
-  if (!provided) return false;
-  const a = Buffer.from(provided);
-  const b = Buffer.from(expected);
-  return a.length === b.length && timingSafeEqual(a, b);
-}
+// 10/12/2026: isValidInternalSecret chuyen ve @app/common-guard (dung chung voi endpoint noi bo cua iam-service).
+export { isValidInternalSecret };
 
 /**
  * 26/10/2026: endpoint NOI BO service-to-service (Document Service backfill read-model thanh vien
@@ -19,8 +13,6 @@ export function isValidInternalSecret(provided: string | undefined, expected: st
  * dau @Public() (InternalAuthGuard doi header x-user-id/x-org-id cua Gateway) va TU kiem tra
  * `x-internal-secret`. Gateway KHONG dinh tuyen tien to /api/v1/internal (proxy-routes.config.ts)
  * va cong 3002 khong mo ra host, nen chi container trong internal-net goi duoc; bi mat la lop thu 2.
- * Gia tri mong doi giong InternalAuthGuard: production thieu INTERNAL_SHARED_SECRET thi guard da
- * chan service khoi dong, nen fallback dev o day khong bao gio ap dung o production.
  */
 @ApiExcludeController()
 @Public()
@@ -30,8 +22,7 @@ export class InternalProjectMembershipsController {
 
   @Get()
   snapshot(@Headers(INTERNAL_SHARED_SECRET_HEADER) secret?: string): Promise<ProjectMembershipSnapshot> {
-    const expected = process.env.INTERNAL_SHARED_SECRET || DEV_FALLBACK_INTERNAL_SHARED_SECRET;
-    if (!isValidInternalSecret(secret, expected)) {
+    if (!isValidInternalSecret(secret, expectedInternalSecret())) {
       throw new UnauthorizedException('Thieu hoac sai internal shared-secret');
     }
     return this.snapshotService.snapshot();

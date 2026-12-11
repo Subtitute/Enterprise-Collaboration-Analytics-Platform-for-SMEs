@@ -9,6 +9,12 @@ import { HttpMetricsInterceptor, MetricsController, MetricsService } from '@app/
 import configuration from './config/configuration';
 import { Customer } from './entities/customer.entity';
 import { Deal } from './entities/deal.entity';
+// 10/12/2026: quy trinh ban hang tu cau hinh.
+import { SalesPipeline } from './entities/sales-pipeline.entity';
+import { PipelineStage } from './entities/pipeline-stage.entity';
+import { PipelinesModule } from './pipelines/pipelines.module';
+// 10/12/2026: thung rac + nhat ky xoa (dung chung).
+import { TrashItem, TrashModule } from '@app/common-guard';
 import { OutboxEvent } from './entities/outbox-event.entity';
 // 26/10/2026: read-model user -> phong ban cho pham vi xem cua Manager (xem src/user-directory).
 import { DimUser } from './entities/dim-user.entity';
@@ -31,7 +37,7 @@ import { HealthController } from './health/health.controller';
         username: config.get<string>('db.user'),
         password: config.get<string>('db.password'),
         database: config.get<string>('db.name'),
-        entities: [Customer, Deal, OutboxEvent, DimUser],
+        entities: [Customer, Deal, OutboxEvent, DimUser, SalesPipeline, PipelineStage, TrashItem],
         // MVP: dung synchronize thay vi migration thu cong - Technical_Spec.md muc 14 (gioi han da biet).
         synchronize: true,
       }),
@@ -42,6 +48,8 @@ import { HealthController } from './health/health.controller';
     OutboxModule,
     CustomersModule,
     DealsModule,
+    PipelinesModule,
+    TrashModule.forRoot({ path: 'trash/crm' }),
     UserDirectoryModule,
   ],
   controllers: [HealthController, MetricsController],

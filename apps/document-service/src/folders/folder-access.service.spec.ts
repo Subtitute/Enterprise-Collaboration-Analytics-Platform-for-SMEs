@@ -169,19 +169,29 @@ describe('resolveFolderWrite (quyen ghi - 26/10/2026)', () => {
   });
 });
 
+// 08/12/2026: pham vi lay tu vai tro (dataScope/departmentIds trong JWT); Quan tri vien van = ORG_MANAGE.
 describe('toAccessContext', () => {
-  it('Org Admin = ORG_MANAGE; Manager theo phong ban = PROJECT_CREATE + co phong ban; Employee = khong', () => {
-    const admin = toAccessContext('u', null, [PERMISSIONS.ORG_MANAGE, PERMISSIONS.USER_MANAGE, PERMISSIONS.PROJECT_CREATE]);
-    expect(admin.isOrgAdmin).toBe(true);
-    expect(toAccessContext('u', 'dept-1', [PERMISSIONS.PROJECT_CREATE])).toEqual({
+  const user = (over: Record<string, unknown> = {}) => ({ userId: 'u', departmentId: 'dept-1', permissions: [] as string[], ...over });
+
+  it('Quan tri vien = ORG_MANAGE; pham vi phong ban mang theo cac phong trong pham vi; ca nhan = khong mo rong', () => {
+    expect(toAccessContext(user({ permissions: [PERMISSIONS.ORG_MANAGE], dataScope: 'organization' })).isOrgAdmin).toBe(true);
+    expect(toAccessContext(user({ dataScope: 'department', departmentIds: ['dept-1', 'dept-con'] }))).toEqual({
       userId: 'u',
       departmentId: 'dept-1',
       isOrgAdmin: false,
       isDepartmentManager: true,
+      departmentIds: ['dept-1', 'dept-con'],
+      isOrganizationScope: false,
     });
-    expect(toAccessContext('u', null, [PERMISSIONS.PROJECT_CREATE]).isDepartmentManager).toBe(false);
-    expect(toAccessContext('u', 'dept-1', [PERMISSIONS.DOCUMENT_VIEW]).isDepartmentManager).toBe(false);
-    expect(toAccessContext('u', 'dept-1', undefined).isOrgAdmin).toBe(false);
+    expect(toAccessContext(user({ dataScope: 'department', departmentId: null })).isDepartmentManager).toBe(false);
+    expect(toAccessContext(user({ dataScope: 'self', permissions: [PERMISSIONS.PROJECT_CREATE] })).isDepartmentManager).toBe(false);
+    expect(toAccessContext(user()).isOrgAdmin).toBe(false);
+  });
+
+  it('Giam doc (toan doanh nghiep, khong ORG_MANAGE): thay moi du an nhung khong phai Quan tri vien', () => {
+    const director = toAccessContext(user({ dataScope: 'organization', permissions: [PERMISSIONS.DOCUMENT_VIEW] }));
+    expect(director.isOrganizationScope).toBe(true);
+    expect(director.isOrgAdmin).toBe(false);
   });
 });
 
@@ -212,14 +222,19 @@ describe('FolderAccessService', () => {
     expect(folderRepo.find).toHaveBeenCalledTimes(1);
     expect(folderRepo.find).toHaveBeenCalledWith(expect.objectContaining({ where: { organizationId: 'org-1' } }));
     expect(folderRepo.query).toHaveBeenCalledTimes(1);
-    // Employee: KHONG mo rong theo phong ban ($4 = null) - phong ban chi dung cho FolderShare ($3).
-    expect(folderRepo.query).toHaveBeenCalledWith(GRANTS_SQL, ['org-1', 'emp-1', 'dept-1', null]);
+    // Employee: KHONG mo rong theo phong ban ($4 = []) - phong ban chi dung cho FolderShare ($3).
+    expect(folderRepo.query).toHaveBeenCalledWith(GRANTS_SQL, ['org-1', 'emp-1', 'dept-1', [], false]);
   });
 
   it('loadGrants: Manager theo phong ban -> truyen phong ban vao tham so mo rong du an ($4)', async () => {
     const { service, folderRepo } = buildService([], [{ kind: 'project', id: 'project-9' }]);
     const result = await service.loadGrants('org-1', { ...EMPLOYEE, isDepartmentManager: true });
-    expect(folderRepo.query).toHaveBeenCalledWith(GRANTS_SQL, ['org-1', 'emp-1', 'dept-1', 'dept-1']);
+    expect(folderRepo.query).toHaveBeenCalledWith(GRANTS_SQL, ['org-1', 'emp-1', 'dept-1', ['dept-1'], false]);
+    // 08/12/2026: ca cay phong ban trong pham vi; vai tro toan doanh nghiep bat co $5.
+    await service.loadGrants('org-1', { ...EMPLOYEE, isDepartmentManager: true, departmentIds: ['dept-1', 'dept-con'] });
+    expect(folderRepo.query).toHaveBeenLastCalledWith(GRANTS_SQL, ['org-1', 'emp-1', 'dept-1', ['dept-1', 'dept-con'], false]);
+    await service.loadGrants('org-1', { ...EMPLOYEE, isOrganizationScope: true });
+    expect(folderRepo.query).toHaveBeenLastCalledWith(GRANTS_SQL, ['org-1', 'emp-1', 'dept-1', [], true]);
     expect([...result.projectIds]).toEqual(['project-9']);
     expect(result.folderIds.size).toBe(0);
   });

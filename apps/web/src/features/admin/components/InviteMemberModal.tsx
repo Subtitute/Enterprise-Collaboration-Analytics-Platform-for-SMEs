@@ -23,6 +23,8 @@ export function InviteMemberModal({ open, onClose }: { open: boolean; onClose: (
   const [roleIds, setRoleIds] = useState<string[]>([]);
   const [phoneNumber, setPhoneNumber] = useState('');
   const [employeeCode, setEmployeeCode] = useState('');
+  // 08/12/2026: chuc danh (doc lap voi vai tro phan quyen).
+  const [jobTitle, setJobTitle] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const canManageUsers = usePermissions().includes(PERMISSIONS.USER_MANAGE);
   const myDepartmentId = useAuthStore((s) => s.user?.departmentId ?? null);
@@ -40,6 +42,7 @@ export function InviteMemberModal({ open, onClose }: { open: boolean; onClose: (
     setRoleIds([]);
     setPhoneNumber('');
     setEmployeeCode('');
+    setJobTitle('');
     setErrors({});
   }
 
@@ -73,6 +76,7 @@ export function InviteMemberModal({ open, onClose }: { open: boolean; onClose: (
         roleIds: roleIds.length > 0 ? roleIds : undefined,
         phoneNumber: canManageUsers && normalizedPhone ? normalizedPhone : undefined,
         employeeCode: canManageUsers && employeeCode.trim() ? employeeCode.trim() : undefined,
+        jobTitle: jobTitle.trim() || undefined,
       },
       { onSuccess: handleClose },
     );
@@ -126,6 +130,15 @@ export function InviteMemberModal({ open, onClose }: { open: boolean; onClose: (
             </FormField>
           </div>
         )}
+        <FormField label={t('admin:inviteMemberModal.jobTitleLabel')} htmlFor="invite-job-title">
+          <Input
+            id="invite-job-title"
+            value={jobTitle}
+            maxLength={100}
+            onChange={(e) => setJobTitle(e.target.value)}
+            placeholder={t('admin:inviteMemberModal.jobTitlePlaceholder')}
+          />
+        </FormField>
         <div className="space-y-1.5">
           <Label htmlFor="invite-department">{t('admin:inviteMemberModal.departmentLabel')}</Label>
           {departmentLocked ? (

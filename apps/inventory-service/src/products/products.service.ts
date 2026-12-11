@@ -1,3 +1,6 @@
+// 10/12/2026: thung rac dung chung.
+import { TrashService } from '@app/common-guard';
+import { snapshotStock } from '../trash/inventory-trash';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, FindOptionsWhere, ILike, Repository } from 'typeorm';
@@ -29,6 +32,8 @@ export class ProductsService {
     @InjectRepository(CustomerPurchase) private readonly purchaseRepo: Repository<CustomerPurchase>,
     private readonly minioService: MinioService,
     private readonly outboxService: OutboxService,
+    // 10/12/2026: thung rac - xem trash/inventory-trash.ts.
+    private readonly trashService: TrashService,
   ) {}
 
   async findAll(organizationId: string, query: ProductQueryDto): Promise<PaginatedResponse<ProductWithImageUrl>> {
@@ -132,9 +137,8 @@ export class ProductsService {
     }
 
     await this.dataSource.transaction(async (manager) => {
-      if (product.imageObjectKey) {
-        await this.minioService.removeObject(product.imageObjectKey);
-      }
+      // 10/12/2026: chup san pham kem ton kho, lich su nhap/xuat vao thung rac; anh MinIO giu toi khi xoa han.
+      await this.trashService.record(manager, { organizationId, entityType: 'product', entityId: id, title: product.name, snapshot: { product, ...(await snapshotStock(manager, { productId: id, organizationId })) }, deletedBy: actorId });
       await manager.delete(Product, { id, organizationId });
 
       const payload: ProductDeletedPayload = { productId: id, actorId };

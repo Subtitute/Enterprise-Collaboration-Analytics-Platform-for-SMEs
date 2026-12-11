@@ -62,5 +62,7 @@ $released = Wait-Until { (Invoke-PtSql "SELECT count(*) FROM pg_replication_slot
 if (-not $released) { throw "Slot $Slot van active - chay lai script nay sau it giay." }
 Invoke-PtSql "SELECT pg_drop_replication_slot(slot_name) FROM pg_replication_slots WHERE slot_name = '$Slot'" | Out-Null
 Invoke-PtSql "DROP PUBLICATION IF EXISTS $Publication" | Out-Null
+# 10/12/2026: thu lai quyen REPLICATION da cap luc bat CDC.
+Set-PtReplication $false
 
 Write-Host 'CDC da TAT: polling bat, debezium dung, replication slot da xoa.' -ForegroundColor Green

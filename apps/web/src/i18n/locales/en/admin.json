@@ -111,7 +111,9 @@
       "analytics": "Reports & Analytics",
       "iam": "Organization & Roles",
       "system": "System & Diagnostics",
-      "inventory": "Products & Inventory"
+      "inventory": "Products & Inventory",
+      "payroll": "Payroll, Contracts & Offboarding",
+      "accounting": "Accounting"
     },
     "permissions": {
       "attendance_checkin": "Time Tracking (Check-in / Check-out)",
@@ -126,6 +128,14 @@
       "overtime_request_view": "View overtime requests",
       "overtime_request_approve": "Approve / Reject overtime requests",
       "calendar_manage": "Manage work calendar & company holidays",
+      "payroll_view": "View payroll runs and employee payslips",
+      "payroll_manage": "Run and lock payroll; configure formulas and parameters",
+      "contract_view": "View employee employment contracts",
+      "contract_manage": "Create, edit, add appendices to and terminate contracts",
+      "offboarding_approve": "Approve resignations and track handover",
+      "accounting_view": "View vouchers, invoices, ledgers and financial statements",
+      "accounting_manage": "Create and post vouchers; issue invoices; reconcile bank; edit catalogs",
+      "accounting_close": "Close periods, run closing entries and enter opening balances",
       "customer_view": "View customer directory",
       "customer_create": "Create new customer profile",
       "customer_update": "Update customer information",
@@ -165,7 +175,9 @@
       "customer_purchase_create": "Record customer purchase",
       "customer_purchase_update": "Update customer purchase",
       "customer_purchase_delete": "Delete customer purchase",
-      "chatbot_use": "Use the internal assistant chatbot"
+      "chatbot_use": "Use the internal assistant chatbot",
+      "pipeline_manage": "Configure sales pipelines (stages, win probability)",
+      "trash_manage": "Manage trash: view, restore and permanently delete everyone's deleted data"
     },
     "deselectAll": "Deselect all",
     "mobile": {
@@ -212,7 +224,10 @@
     "managerHintNoMembers": "Can only be set once the department has at least 1 member.",
     "cancel": "Cancel",
     "saveChanges": "Save changes",
-    "create": "Create department"
+    "create": "Create department",
+    "parentLabel": "Parent department / division",
+    "noParentOption": "Top level (no parent)",
+    "parentHint": "The head of the parent department can also see this department's data."
   },
   "editMemberModal": {
     "title": "Edit — {{fullName}}",
@@ -243,7 +258,9 @@
     },
     "passwordOptionalHint": "Leave empty to send an activation email (no password included); the link expires after 72 hours.",
     "phoneLabel": "Phone number",
-    "employeeCodeLabel": "Employee code"
+    "employeeCodeLabel": "Employee code",
+    "jobTitleLabel": "Job title",
+    "jobTitlePlaceholder": "e.g. Chief accountant, Sales lead"
   },
   "importEmployeesModal": {
     "title": "Import employees from Excel",
@@ -294,13 +311,19 @@
     "departmentUpdateFailed": "Couldn't update department",
     "departmentDeleted": "Department deleted",
     "departmentDeleteFailed": "Couldn't delete department",
-    "permissionsUpdateFailed": "Couldn't update permissions"
+    "permissionsUpdateFailed": "Couldn't update permissions",
+    "roleCreated": "Role created",
+    "roleUpdated": "Role updated",
+    "roleDeleted": "Role deleted",
+    "roleSaveFailed": "Could not save role",
+    "roleDeleteFailed": "Could not delete role"
   },
   "roles": {
     "orgAdmin": "Organization Admin",
-    "manager": "Manager",
+    "manager": "Department head",
     "employee": "Employee",
-    "title": "Roles & Permissions"
+    "title": "Roles & Permissions",
+    "director": "Director"
   },
   "members": {
     "title": "Members"
@@ -322,7 +345,8 @@
     "fullName": "Full name",
     "phone": "Phone number",
     "departmentRole": "Department: {{department}} · Role: {{role}}",
-    "fullNameRequired": "Please enter the full name"
+    "fullNameRequired": "Please enter the full name",
+    "jobTitle": "Job title"
   },
   "facePanel": {
     "title": "Attendance face photo",
@@ -461,5 +485,39 @@
         "error": "Error"
       }
     }
+  },
+  "dataScope": {
+    "organization": "Whole organization",
+    "department": "Department",
+    "self": "Personal",
+    "organizationHint": "Sees data of every department (board, chief accountant…).",
+    "departmentHint": "Sees data of their department, departments they manage and sub-departments.",
+    "selfHint": "Sees only their own data."
+  },
+  "roleList": {
+    "title": "Roles",
+    "subtitle": "The data scope decides whose data a role holder can see; per-feature permissions are edited in the table below.",
+    "create": "New role",
+    "systemBadge": "System",
+    "userCount": "{{count}} members",
+    "edit": "Edit role",
+    "delete": "Delete role",
+    "deleteBlocked": "This role is still assigned to members",
+    "deleteTitle": "Delete role?",
+    "deleteDescription": "Role “{{name}}” will be permanently deleted."
+  },
+  "roleModal": {
+    "createTitle": "New role",
+    "editTitle": "Edit role",
+    "nameLabel": "Role name",
+    "namePlaceholder": "e.g. Accountant, Storekeeper",
+    "nameRequired": "Please enter a role name",
+    "descriptionLabel": "Description",
+    "scopeLabel": "Data scope",
+    "copyFromLabel": "Copy permissions from",
+    "copyFromNone": "Don't copy (start empty)",
+    "copyFromHint": "You can fine-tune each permission in the table after creating.",
+    "create": "Create role",
+    "save": "Save changes"
   }
 }

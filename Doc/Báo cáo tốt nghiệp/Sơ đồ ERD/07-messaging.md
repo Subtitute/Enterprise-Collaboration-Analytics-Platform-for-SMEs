@@ -1,6 +1,6 @@
 # Sơ đồ ERD: Messaging Service
 
-> Cơ sở dữ liệu: `postgres-messaging` (PostgreSQL 16) · 3 bảng · 0 khoá ngoại · đối chiếu với schema đang chạy ngày 07/11/2026.
+> Cơ sở dữ liệu: `messaging_db` trên server PostgreSQL 16 dùng chung (container `postgres`, image TimescaleDB) · 3 bảng · 0 khoá ngoại · đối chiếu với schema đang chạy ngày 11/12/2026.
 
 Cuộc trò chuyện (riêng hoặc nhóm), thành viên và tin nhắn. Service này không phát sự kiện Kafka nên không có bảng outbox.
 

@@ -3,8 +3,8 @@ cua ham nay la SQL thuan (CTE), gia tri kiem thu that su nam o chay DUNG Postgre
 mock chuoi SQL (chi xac nhan "go dung chu", khong xac nhan "SQL chay dung"). Mirror tinh than
 e2e/ (kiem tra tren stack that dang chay) ap dung cho tang service nay.
 
-DIEU KIEN TIEN QUYET: `docker compose up -d postgres-ml` (hoac ca stack) dang chay va expose cong
-5440 ra host (xem infra/docker-compose.yml) - test nay KHONG tu dong khoi dong Postgres. Dung 1
+DIEU KIEN TIEN QUYET: `docker compose up -d postgres` (hoac ca stack) dang chay va expose cong
+5433 ra host (xem infra/docker-compose.yml) - test nay KHONG tu dong khoi dong Postgres. Dung 1
 organization_id ngau nhien (uuid4) rieng cho MOI lan chay va don sach chinh no o teardown, khong
 dung chung/anh huong du lieu demo that."""
 

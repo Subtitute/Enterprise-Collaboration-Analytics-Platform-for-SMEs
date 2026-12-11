@@ -4,7 +4,7 @@ import { PlatformAdminService } from './platform-admin.service';
 
 /**
  * 16/09/2026: unit test cho PlatformAdminService ("Super Admin", tinh nang moi) - mirror pattern
- * mock thu cong Repository/RedisService/ConfigService da dung trong leave-requests.service.spec.ts/
+ * mock thu cong Repository/RevocationService da dung trong leave-requests.service.spec.ts/
  * calendar-events.service.spec.ts (khong boot NestJS module hay DB that).
  */
 describe('PlatformAdminService', () => {
@@ -25,11 +25,17 @@ describe('PlatformAdminService', () => {
   function createService(opts: {
     organizationRepoMock?: Partial<Record<string, jest.Mock>>;
     userRepoMock?: Partial<Record<string, jest.Mock>>;
-    redisServiceMock?: Partial<Record<string, jest.Mock>>;
+    managerMock?: Partial<Record<string, jest.Mock>>;
     rolesServiceMock?: Partial<Record<string, jest.Mock>>;
-    configValues?: Record<string, string>;
   } = {}) {
+    // 10/12/2026: khoa/mo khoa to chuc chay trong giao dich (thu hoi tai khoan cung giao dich).
+    const managerMock = {
+      save: jest.fn((entity: unknown) => Promise.resolve(entity)),
+      find: jest.fn().mockResolvedValue([{ id: 'u1' }, { id: 'u2' }]),
+      ...opts.managerMock,
+    };
     const organizationRepoMock = {
+      manager: { transaction: jest.fn((work: (m: typeof managerMock) => unknown) => work(managerMock)) },
       findAndCount: jest.fn().mockResolvedValue([[existingOrg()], 1]),
       findOne: jest.fn().mockResolvedValue(existingOrg()),
       save: jest.fn((entity: unknown) => Promise.resolve(entity)),
@@ -41,12 +47,9 @@ describe('PlatformAdminService', () => {
       find: jest.fn().mockResolvedValue([{ id: 'u1' }, { id: 'u2' }]),
       ...opts.userRepoMock,
     };
-    const redisServiceMock = {
-      blacklistUser: jest.fn().mockResolvedValue(undefined),
-      ...opts.redisServiceMock,
-    };
-    const configServiceMock = {
-      get: jest.fn((key: string) => (opts.configValues ?? {})[key] ?? '15m'),
+    const revocationServiceMock = {
+      revokeUsers: jest.fn().mockResolvedValue(undefined),
+      restoreUsers: jest.fn().mockResolvedValue(undefined),
     };
     // 25/09/2026: mock cho RolesService (tinh nang moi - Super Admin sua quyen han 1 vai tro trong
     // 1 to chuc bat ky, xem PlatformAdminService.updateOrgRolePermissions()).
@@ -58,11 +61,10 @@ describe('PlatformAdminService', () => {
     const service = new PlatformAdminService(
       organizationRepoMock as any,
       userRepoMock as any,
-      redisServiceMock as any,
-      configServiceMock as any,
+      revocationServiceMock as any,
       rolesServiceMock as any,
     );
-    return { service, organizationRepoMock, userRepoMock, redisServiceMock, rolesServiceMock };
+    return { service, organizationRepoMock, userRepoMock, managerMock, revocationServiceMock, rolesServiceMock };
   }
 
   describe('listOrganizations', () => {
@@ -120,38 +122,32 @@ describe('PlatformAdminService', () => {
   });
 
   describe('setOrganizationActive', () => {
-    it('khoa to chuc (isActive=false): luu DB VA blacklist Redis cho MOI user thuoc to chuc', async () => {
-      const { service, organizationRepoMock, userRepoMock, redisServiceMock } = createService();
+    it('khoa to chuc: luu DB va thu hoi MOI tai khoan cua to chuc trong cung giao dich', async () => {
+      const { service, managerMock, revocationServiceMock } = createService();
 
       const result = await service.setOrganizationActive(orgId, false);
 
-      expect(organizationRepoMock.save).toHaveBeenCalledWith(expect.objectContaining({ isActive: false }));
-      expect(userRepoMock.find).toHaveBeenCalledWith({ where: { organizationId: orgId }, select: ['id'] });
-      expect(redisServiceMock.blacklistUser).toHaveBeenCalledTimes(2);
-      expect(redisServiceMock.blacklistUser).toHaveBeenCalledWith('u1', expect.any(Number));
-      expect(redisServiceMock.blacklistUser).toHaveBeenCalledWith('u2', expect.any(Number));
+      expect(managerMock.save).toHaveBeenCalledWith(expect.objectContaining({ isActive: false }));
+      expect(managerMock.find).toHaveBeenCalledWith(expect.anything(), {
+        where: { organizationId: orgId },
+        select: { id: true },
+      });
+      expect(revocationServiceMock.revokeUsers).toHaveBeenCalledWith(managerMock, ['u1', 'u2']);
       expect(result.isActive).toBe(false);
     });
 
-    it('mo khoa to chuc (isActive=true): luu DB, KHONG goi Redis blacklist', async () => {
-      const { service, organizationRepoMock, redisServiceMock } = createService();
+    it('mo khoa to chuc: go thu hoi cua cac tai khoan dang hoat dong', async () => {
+      const { service, managerMock, revocationServiceMock } = createService();
 
       const result = await service.setOrganizationActive(orgId, true);
 
-      expect(organizationRepoMock.save).toHaveBeenCalledWith(expect.objectContaining({ isActive: true }));
-      expect(redisServiceMock.blacklistUser).not.toHaveBeenCalled();
-      expect(result.isActive).toBe(true);
-    });
-
-    it('Redis blacklist that bai: khong nem loi (fail-open), to chuc van da bi khoa trong DB', async () => {
-      const { service, organizationRepoMock } = createService({
-        userRepoMock: { find: jest.fn().mockResolvedValue([{ id: 'u1' }]) },
-        redisServiceMock: { blacklistUser: jest.fn().mockRejectedValue(new Error('Redis down')) },
+      expect(managerMock.find).toHaveBeenCalledWith(expect.anything(), {
+        where: { organizationId: orgId, isActive: true },
+        select: { id: true },
       });
-
-      const result = await service.setOrganizationActive(orgId, false);
-      expect(result.isActive).toBe(false);
-      expect(organizationRepoMock.save).toHaveBeenCalledWith(expect.objectContaining({ isActive: false }));
+      expect(revocationServiceMock.restoreUsers).toHaveBeenCalledWith(managerMock, ['u1', 'u2']);
+      expect(revocationServiceMock.revokeUsers).not.toHaveBeenCalled();
+      expect(result.isActive).toBe(true);
     });
   });
 
@@ -161,7 +157,7 @@ describe('PlatformAdminService', () => {
 
       await service.updateOrgRolePermissions(orgId, 'role-1', ['ml:view'], 'super-admin-id');
 
-      expect(rolesServiceMock.updateRolePermissions).toHaveBeenCalledWith(orgId, 'role-1', ['ml:view'], 'super-admin-id', []);
+      expect(rolesServiceMock.updateRolePermissions).toHaveBeenCalledWith(orgId, 'role-1', ['ml:view'], 'super-admin-id');
     });
 
     it('nem NotFoundException/ORGANIZATION_NOT_FOUND khi to chuc khong ton tai, KHONG goi RolesService', async () => {

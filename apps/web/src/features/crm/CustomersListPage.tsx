@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams, Link } from 'react-router-dom';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { QueryState } from '@/components/ui/QueryState';
 import { FullPageSpinner } from '@/components/ui/Spinner';
@@ -89,14 +89,23 @@ export function CustomersListPage() {
           <h1 className="text-[28px] leading-[36px] font-semibold tracking-tight text-text-primary">{t('crm:customersListPage.title')}</h1>
           <p className="mt-1 text-[14px] leading-[22px] text-text-secondary">{t('crm:customersListPage.subtitle')}</p>
         </div>
-        <button
-          type="button"
-          onClick={() => setIsNewOpen(true)}
-          className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-radius-sm bg-text-primary hover:bg-black text-white text-[13px] font-medium transition-colors cursor-pointer shrink-0"
-        >
-          <PlusIcon className="h-3.5 w-3.5" />
-          <span>{t('crm:customersListPage.newCustomer')}</span>
-        </button>
+        <div className="flex items-center gap-2">
+          {/* 10/12/2026: trang quy trinh ban hang (du bao doanh thu, cau hinh giai doan) */}
+          <Link
+            to="/sales-pipelines"
+            className="inline-flex items-center justify-center h-9 px-3.5 rounded-radius-sm border border-border-strong bg-white hover:bg-bg-subtle text-[13px] font-medium text-text-primary transition-colors shrink-0"
+          >
+            {t('crm:pipelines.title')}
+          </Link>
+          <button
+            type="button"
+            onClick={() => setIsNewOpen(true)}
+            className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-radius-sm bg-text-primary hover:bg-black text-white text-[13px] font-medium transition-colors cursor-pointer shrink-0"
+          >
+            <PlusIcon className="h-3.5 w-3.5" />
+            <span>{t('crm:customersListPage.newCustomer')}</span>
+          </button>
+        </div>
       </div>
 
       <CrmFilterToolbar

@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, FindOperator, Repository } from 'typeorm';
 import {
+  AttendanceAdjustmentCreatedPayload,
   AttendanceAdjustmentApprovedPayload,
   AttendanceAdjustmentRejectedPayload,
   ERROR_CODES,
@@ -79,20 +80,31 @@ export class AttendanceAdjustmentsService {
     // giu khoa toi luc luu - neu lot qua trong luc dang khoa thi buoc duyet van bi chan.
     await this.periodLockService.assertOpen(organizationId, [attendance.workDate]);
 
-    return this.adjustmentRepo.save(
-      this.adjustmentRepo.create({
+    // 10/12/2026: luu cung giao dich voi su kien "co giai trinh moi" de Notification Service bao Quan ly truc tiep.
+    return this.dataSource.transaction(async (manager) => {
+      const saved = await manager.save(
+        manager.create(AttendanceAdjustment, {
+          organizationId,
+          attendanceId: attendance.id,
+          userId,
+          workDate: attendance.workDate,
+          originalCheckInAt: attendance.checkInAt,
+          originalCheckOutAt: attendance.checkOutAt ?? null,
+          proposedCheckInAt: proposedIn,
+          proposedCheckOutAt: proposedOut,
+          reason: dto.reason,
+          status: AttendanceAdjustmentStatus.PENDING,
+        }),
+      );
+      const payload: AttendanceAdjustmentCreatedPayload = { attendanceAdjustmentId: saved.id, userId, workDate: saved.workDate };
+      await this.outboxService.record(manager, {
+        eventType: EVENT_TYPES.ATTENDANCE_ADJUSTMENT_CREATED,
         organizationId,
-        attendanceId: attendance.id,
-        userId,
-        workDate: attendance.workDate,
-        originalCheckInAt: attendance.checkInAt,
-        originalCheckOutAt: attendance.checkOutAt ?? null,
-        proposedCheckInAt: proposedIn,
-        proposedCheckOutAt: proposedOut,
-        reason: dto.reason,
-        status: AttendanceAdjustmentStatus.PENDING,
-      }),
-    );
+        producer: PRODUCER,
+        payload: payload as unknown as Record<string, unknown>,
+      });
+      return saved;
+    });
   }
 
   async findMine(
@@ -113,7 +125,7 @@ export class AttendanceAdjustmentsService {
   // 26/10/2026: `caller` (tuy chon) - Manager chi xem cua chinh minh + thanh vien phong ban (xem scopeUserFilter()).
   async findAll(organizationId: string, query: AttendanceAdjustmentQueryDto, caller?: ScopeCaller): Promise<PaginatedResponse<AttendanceAdjustment>> {
     const where: { organizationId: string; userId?: string | FindOperator<string>; status?: AttendanceAdjustmentStatus } = { organizationId };
-    const userFilter = await scopeUserFilter(this.dataSource, organizationId, caller, PERMISSIONS.ATTENDANCE_ADJUSTMENT_VIEW, query.userId);
+    const userFilter = await scopeUserFilter(this.dataSource, organizationId, caller, query.userId);
     if (userFilter === false) return paginate([], 0, query.page, query.limit);
     if (userFilter) where.userId = userFilter;
     if (query.status) where.status = query.status;
@@ -184,7 +196,7 @@ export class AttendanceAdjustmentsService {
       throw new NotFoundException({ message: 'Không tìm thấy yêu cầu giải trình chấm công', errorCode: ERROR_CODES.ATTENDANCE_ADJUSTMENT_NOT_FOUND });
     }
     // 26/10/2026: chan Manager duyet giai trinh ngoai phong ban/cua chinh minh.
-    await assertCanDecide(this.dataSource, organizationId, caller, PERMISSIONS.ATTENDANCE_ADJUSTMENT_APPROVE, existing.userId);
+    await assertCanDecide(this.dataSource, organizationId, caller, existing.userId);
     if (existing.status !== AttendanceAdjustmentStatus.PENDING) {
       throw new BadRequestException({
         message: 'Yêu cầu giải trình này đã được xử lý trước đó',

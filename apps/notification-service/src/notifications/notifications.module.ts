@@ -1,6 +1,6 @@
 import { Module } from '@nestjs/common';
-import { MongooseModule } from '@nestjs/mongoose';
-import { Notification, NotificationSchema } from './schemas/notification.schema';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { Notification } from './notification.entity';
 import { NotificationsService } from './notifications.service';
 import { NotificationsController } from './notifications.controller';
 import { RealtimeModule } from '../realtime/realtime.module';
@@ -11,7 +11,7 @@ import { DepartmentManagersModule } from '../department-managers/department-mana
 
 @Module({
   imports: [
-    MongooseModule.forFeature([{ name: Notification.name, schema: NotificationSchema }]),
+    TypeOrmModule.forFeature([Notification]),
     RealtimeModule,
     OrgMembersModule,
     DepartmentManagersModule,

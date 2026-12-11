@@ -174,6 +174,22 @@ CREATE TABLE IF NOT EXISTS chatbot_daily_usage (
   PRIMARY KEY (user_id, usage_date)
 );
 
+-- 11/12/2026: phan tich nen (live-analysis/) - dong bo voi bootstrapLiveAnalysisSchema() (schema-bootstrap.ts).
+CREATE TABLE IF NOT EXISTS analysis_snapshots (
+  organization_id  UUID             NOT NULL,
+  scope_key        TEXT             NOT NULL,
+  payload          JSONB            NOT NULL,
+  generated_at     TIMESTAMPTZ      NOT NULL,
+  last_viewed_at   TIMESTAMPTZ      NOT NULL DEFAULT now(),
+  PRIMARY KEY (organization_id, scope_key)
+);
+
+CREATE TABLE IF NOT EXISTS ml_predictions (
+  organization_id  UUID             PRIMARY KEY,
+  payload          JSONB            NOT NULL,
+  generated_at     TIMESTAMPTZ      NOT NULL
+);
+
 -- ============================================================
 -- Continuous aggregate: tong hop task theo ngay (daily_task_summary)
 -- Theo Technical_Spec.md muc 3.6 va muc 4.4

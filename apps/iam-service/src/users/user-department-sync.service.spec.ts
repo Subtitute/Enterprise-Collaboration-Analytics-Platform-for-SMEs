@@ -47,7 +47,8 @@ describe('UserDepartmentSyncService', () => {
     expect(userRepo.createQueryBuilder).toHaveBeenCalledWith('u');
     expect(qbMock.leftJoin).toHaveBeenCalledWith('u.roles', 'r');
     // 04/11/2026: them u.createdAt de phat joinedAt.
-    expect(qbMock.select).toHaveBeenCalledWith(['u.id', 'u.organizationId', 'u.departmentId', 'u.isActive', 'u.createdAt', 'r.id', 'r.name']);
+    // 08/12/2026: nap them r.dataScope - muc vai tro suy tu pham vi.
+    expect(qbMock.select).toHaveBeenCalledWith(['u.id', 'u.organizationId', 'u.departmentId', 'u.isActive', 'u.createdAt', 'r.id', 'r.name', 'r.dataScope']);
   });
 
   // 04/11/2026: dot resync la nguon lap day dim_user.joined_at (hrm-service) cho user da co tu truoc.
@@ -63,11 +64,28 @@ describe('UserDepartmentSyncService', () => {
     expect(JSON.parse(JSON.stringify(outboxService.record.mock.calls[2][1].payload))).not.toHaveProperty('joinedAt');
   });
 
+  // 11/12/2026: phat lai cay phong ban truoc cac event cua user.
+  it('phat lai DEPARTMENT_MANAGER_CHANGED kem parentId cho moi phong ban', async () => {
+    qbMock.getMany.mockResolvedValue([{ id: 'user-1', organizationId: 'org-1', departmentId: 'dept-2' }]);
+    dataSource.query.mockImplementation(async (sql: string) =>
+      sql.startsWith('SELECT id, organization_id') ? [{ id: 'dept-2', organization_id: 'org-1', manager_id: 'user-9', parent_id: 'dept-1' }] : [],
+    );
+
+    await service.onApplicationBootstrap();
+
+    expect(outboxService.record.mock.calls[0][1]).toMatchObject({
+      eventType: EVENT_TYPES.DEPARTMENT_MANAGER_CHANGED,
+      organizationId: 'org-1',
+      payload: { departmentId: 'dept-2', managerId: 'user-9', actorId: null, parentId: 'dept-1' },
+    });
+    expect(outboxService.record).toHaveBeenCalledTimes(3);
+  });
+
   it('phat 1 outbox event USER_DEPARTMENT_CHANGED cho MOI user, tren TAT CA to chuc, voi departmentId hien tai', async () => {
     qbMock.getMany.mockResolvedValue([
       { id: 'user-1', organizationId: 'org-1', departmentId: 'dept-1' },
       { id: 'user-2', organizationId: 'org-1', departmentId: null },
-      { id: 'user-3', organizationId: 'org-2', departmentId: 'dept-9', isActive: false, roles: [{ id: 'r', name: 'Manager' }] },
+      { id: 'user-3', organizationId: 'org-2', departmentId: 'dept-9', isActive: false, roles: [{ id: 'r', name: 'Manager', dataScope: 'department' }] },
     ]);
 
     await service.onApplicationBootstrap();

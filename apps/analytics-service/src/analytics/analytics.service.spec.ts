@@ -2,7 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { PERMISSIONS } from '@app/common-dto';
 import { AnalyticsService } from './analytics.service';
-import { RedisService } from '../redis/redis.service';
+import { CacheService } from '../cache/cache.service';
 
 /**
  * Unit test cho AnalyticsService - tap trung vao diem review 21/07/2026: `range` (7d/30d/quarter)
@@ -23,19 +23,19 @@ describe('AnalyticsService', () => {
   let service: AnalyticsService;
   let queryMock: jest.Mock;
   let dataSourceMock: Pick<DataSource, 'query'>;
-  let redisServiceMock: { getJson: jest.Mock; setJson: jest.Mock };
+  let cacheServiceMock: { getJson: jest.Mock; setJson: jest.Mock };
 
   beforeEach(() => {
     queryMock = jest.fn().mockResolvedValue([]);
     dataSourceMock = { query: queryMock };
-    redisServiceMock = {
+    cacheServiceMock = {
       getJson: jest.fn().mockResolvedValue(null),
       setJson: jest.fn().mockResolvedValue(undefined),
     };
 
     service = new AnalyticsService(
       dataSourceMock as DataSource,
-      redisServiceMock as unknown as RedisService,
+      cacheServiceMock as unknown as CacheService,
     );
   });
 
@@ -139,8 +139,8 @@ describe('AnalyticsService', () => {
       await service.getSummary('org-1', '7d');
       await service.getSummary('org-1', '30d');
 
-      expect(redisServiceMock.getJson).toHaveBeenNthCalledWith(1, 'analytics:summary:org-1:7d');
-      expect(redisServiceMock.getJson).toHaveBeenNthCalledWith(2, 'analytics:summary:org-1:30d');
+      expect(cacheServiceMock.getJson).toHaveBeenNthCalledWith(1, 'analytics:summary:org-1:7d');
+      expect(cacheServiceMock.getJson).toHaveBeenNthCalledWith(2, 'analytics:summary:org-1:30d');
     });
   });
 
@@ -161,13 +161,13 @@ describe('AnalyticsService', () => {
         newDocumentsThisWeek: 1,
         activeUsersLast7Days: 2,
       };
-      redisServiceMock.getJson.mockResolvedValueOnce(cached);
+      cacheServiceMock.getJson.mockResolvedValueOnce(cached);
 
       const result = await service.getSummary('org-1', '7d');
 
       expect(result).toEqual(cached);
       expect(queryMock).not.toHaveBeenCalled();
-      expect(redisServiceMock.setJson).not.toHaveBeenCalled();
+      expect(cacheServiceMock.setJson).not.toHaveBeenCalled();
     });
 
     it('tinh dung completionRate = round(completed/created*100) va ghi lai cache voi TTL 8 giay', async () => {
@@ -186,7 +186,7 @@ describe('AnalyticsService', () => {
         newDocumentsThisWeek: 3,
         activeUsersLast7Days: 5,
       });
-      expect(redisServiceMock.setJson).toHaveBeenCalledWith('analytics:summary:org-1:7d', result, 8);
+      expect(cacheServiceMock.setJson).toHaveBeenCalledWith('analytics:summary:org-1:7d', result, 8);
     });
 
     it('guard chia cho 0: completionRate = 0 khi khong co task nao', async () => {
@@ -304,9 +304,9 @@ describe('AnalyticsService', () => {
       await service.getSummary('org-1', '7d', 'dept-2');
       await service.getSummary('org-1', '7d');
 
-      expect(redisServiceMock.getJson).toHaveBeenNthCalledWith(1, 'analytics:summary:org-1:7d:dept:dept-1');
-      expect(redisServiceMock.getJson).toHaveBeenNthCalledWith(2, 'analytics:summary:org-1:7d:dept:dept-2');
-      expect(redisServiceMock.getJson).toHaveBeenNthCalledWith(3, 'analytics:summary:org-1:7d');
+      expect(cacheServiceMock.getJson).toHaveBeenNthCalledWith(1, 'analytics:summary:org-1:7d:dept:dept-1');
+      expect(cacheServiceMock.getJson).toHaveBeenNthCalledWith(2, 'analytics:summary:org-1:7d:dept:dept-2');
+      expect(cacheServiceMock.getJson).toHaveBeenNthCalledWith(3, 'analytics:summary:org-1:7d');
     });
 
     // 25/07/2026 (Fix 1 - Major, audit): cau truy van dem task PHAI dung 1 cohort DUY NHAT
@@ -372,7 +372,7 @@ describe('AnalyticsService', () => {
     }
 
     it('doc cache Redis loi (vd mat ket noi) -> coi nhu cache miss, van tra ve KPI tinh tu TimescaleDB', async () => {
-      redisServiceMock.getJson.mockRejectedValueOnce(new Error('Redis connection timeout'));
+      cacheServiceMock.getJson.mockRejectedValueOnce(new Error('Redis connection timeout'));
       mockThreeQueriesRaw();
 
       const result = await service.getSummary('org-1', '7d');
@@ -383,7 +383,7 @@ describe('AnalyticsService', () => {
 
     it('ghi cache Redis loi -> khong throw, van tra ve ket qua da tinh cho request nay', async () => {
       mockThreeQueriesRaw();
-      redisServiceMock.setJson.mockRejectedValueOnce(new Error('Redis connection timeout'));
+      cacheServiceMock.setJson.mockRejectedValueOnce(new Error('Redis connection timeout'));
 
       const result = await service.getSummary('org-1', '7d');
 
@@ -616,7 +616,7 @@ describe('AnalyticsService', () => {
         },
       ]);
 
-      const result = await service.getRecentActivity('org-1', 'admin-1', [PERMISSIONS.USER_MANAGE]);
+      const result = await service.getRecentActivity('org-1', { userId: 'admin-1', permissions: [PERMISSIONS.USER_MANAGE], departmentId: null, dataScope: 'organization' as const });
 
       expect(result.data).toEqual([
         {
@@ -634,7 +634,7 @@ describe('AnalyticsService', () => {
     it('getRecentActivity() gioi han truy van toi da 20 ban ghi va loc theo organizationId', async () => {
       queryMock.mockResolvedValue([]);
 
-      await service.getRecentActivity('org-1', 'admin-1', [PERMISSIONS.USER_MANAGE]);
+      await service.getRecentActivity('org-1', { userId: 'admin-1', permissions: [PERMISSIONS.USER_MANAGE], departmentId: null, dataScope: 'organization' as const });
 
       const [sql, params] = queryMock.mock.calls[0];
       expect(sql).toContain('LIMIT 20');
@@ -644,11 +644,12 @@ describe('AnalyticsService', () => {
 
   // 23/09/2026: 3 cap do pham vi hien thi "Hoat dong gan day" (yeu cau nguoi dung - can RO RANG,
   // mirror dung tinh than NotificationsService.resolveVisibleUserIds() ben Notification Service).
+  // 08/12/2026: pham vi lay tu vai tro (dataScope) thay vi USER_MANAGE / "co phong ban".
   describe('getRecentActivity - pham vi hien thi theo cap do', () => {
-    it('Org Admin (co PERMISSIONS.USER_MANAGE) - xem toan bo to chuc, KHONG goi listDepartmentIdsManagedBy, KHONG loc actor_id', async () => {
+    it('Vai tro toan doanh nghiep - xem toan bo to chuc, KHONG goi listDepartmentIdsManagedBy, KHONG loc actor_id', async () => {
       queryMock.mockResolvedValueOnce([]);
 
-      const result = await service.getRecentActivity('org-1', 'admin-1', [PERMISSIONS.USER_MANAGE]);
+      const result = await service.getRecentActivity('org-1', { userId: 'admin-1', permissions: [PERMISSIONS.USER_MANAGE], departmentId: null, dataScope: 'organization' as const });
 
       expect(queryMock).toHaveBeenCalledTimes(1);
       const [sql, params] = queryMock.mock.calls[0];
@@ -657,13 +658,13 @@ describe('AnalyticsService', () => {
       expect(result.scope).toBe('organization');
     });
 
-    it('Manager dang phu trach phong ban - chi loc hoat dong cua CHINH HO + actor thuoc (cac) phong ban do', async () => {
+    it('Vai tro pham vi phong ban - chi loc hoat dong cua CHINH HO + actor thuoc (cac) phong ban trong pham vi', async () => {
       queryMock.mockReset();
       queryMock
         .mockResolvedValueOnce([{ department_id: 'dept-1' }, { department_id: 'dept-2' }]) // listDepartmentIdsManagedBy
         .mockResolvedValueOnce([]); // truy van fact_user_activity chinh
 
-      const result = await service.getRecentActivity('org-1', 'mgr-1', []);
+      const result = await service.getRecentActivity('org-1', { userId: 'mgr-1', permissions: [], departmentId: 'dept-1', dataScope: 'department' });
 
       expect(queryMock).toHaveBeenCalledTimes(2);
       const [, mgrParams] = queryMock.mock.calls[0];
@@ -675,16 +676,14 @@ describe('AnalyticsService', () => {
       expect(result.scope).toBe('department');
     });
 
-    it('Employee (khong USER_MANAGE, khong phu trach phong ban nao) - chi loc hoat dong cua chinh minh', async () => {
+    it('Vai tro ca nhan (ke ca khi co phong ban) - chi loc hoat dong cua chinh minh, khong tra phong ban', async () => {
       queryMock.mockReset();
-      queryMock
-        .mockResolvedValueOnce([]) // listDepartmentIdsManagedBy - mang rong
-        .mockResolvedValueOnce([]); // truy van fact_user_activity chinh
+      queryMock.mockResolvedValueOnce([]); // truy van fact_user_activity chinh
 
-      const result = await service.getRecentActivity('org-1', 'emp-1', []);
+      const result = await service.getRecentActivity('org-1', { userId: 'emp-1', permissions: [], departmentId: 'dept-1', dataScope: 'self' });
 
-      expect(queryMock).toHaveBeenCalledTimes(2);
-      const [mainSql, mainParams] = queryMock.mock.calls[1];
+      expect(queryMock).toHaveBeenCalledTimes(1);
+      const [mainSql, mainParams] = queryMock.mock.calls[0];
       expect(mainSql).toContain('actor_id = $2');
       expect(mainSql).not.toContain('dim_user');
       expect(result.scope).toBe('self');
@@ -762,10 +761,10 @@ describe('AnalyticsService', () => {
 
   // 26/10/2026: pham vi phong ban cua Manager cho moi KPI (resolveDepartmentScope()).
   describe('resolveDepartmentScope - Manager chi xem so lieu phong ban cua minh', () => {
-    const manager = { userId: 'mgr-1', permissions: [PERMISSIONS.ANALYTICS_VIEW], departmentId: 'dept-own' };
+    const manager = { userId: 'mgr-1', permissions: [PERMISSIONS.ANALYTICS_VIEW], departmentId: 'dept-own', dataScope: 'department' as const };
 
-    it('Org Admin: khong truy van, tra dung bo loc tuy chon (undefined = toan to chuc)', async () => {
-      const admin = { ...manager, permissions: [PERMISSIONS.USER_MANAGE] };
+    it('Vai tro toan doanh nghiep: khong truy van, tra dung bo loc tuy chon (undefined = toan to chuc)', async () => {
+      const admin = { ...manager, dataScope: 'organization' as const };
       await expect(service.resolveDepartmentScope('org-1', admin)).resolves.toBeUndefined();
       await expect(service.resolveDepartmentScope('org-1', admin, 'dept-x')).resolves.toBe('dept-x');
       expect(queryMock).not.toHaveBeenCalled();
@@ -779,6 +778,8 @@ describe('AnalyticsService', () => {
     it('Manager truyen phong ban minh phu trach -> cho phep; phong ban khac -> 403 DEPARTMENT_SCOPE_FORBIDDEN', async () => {
       queryMock.mockResolvedValue([{ department_id: 'dept-managed' }]);
       await expect(service.resolveDepartmentScope('org-1', manager, 'dept-managed')).resolves.toBe('dept-managed');
+      // 08/12/2026: phong con trong pham vi JWT (departmentIds) cung duoc chon.
+      await expect(service.resolveDepartmentScope('org-1', { ...manager, departmentIds: ['dept-own', 'dept-con'] }, 'dept-con')).resolves.toBe('dept-con');
       await expect(service.resolveDepartmentScope('org-1', manager, 'dept-other')).rejects.toMatchObject({
         response: expect.objectContaining({ errorCode: 'DEPARTMENT_SCOPE_FORBIDDEN' }),
       });
@@ -829,7 +830,7 @@ describe('AnalyticsService', () => {
         .mockResolvedValueOnce([{ total_tasks: '2', not_done_tasks: '1', overdue_tasks: '0' }])
         .mockResolvedValueOnce([]);
 
-      const result = await service.getDrillDown('org-1', 'project', 'proj-1', '30d', 'mgr-1', [], 'dept-own');
+      const result = await service.getDrillDown('org-1', 'project', 'proj-1', '30d', { userId: 'mgr-1', permissions: [], departmentId: 'dept-own', dataScope: 'department' });
 
       const [sql, params] = queryMock.mock.calls[1];
       expect(sql).toContain('du.department_id = ANY($4::uuid[])');
@@ -839,7 +840,7 @@ describe('AnalyticsService', () => {
 
     it('getDrillDown scope=department ngoai pham vi -> 403 DRILL_DOWN_SCOPE_FORBIDDEN', async () => {
       queryMock.mockResolvedValueOnce([]);
-      await expect(service.getDrillDown('org-1', 'department', 'dept-other', '30d', 'mgr-1', [], 'dept-own')).rejects.toMatchObject({
+      await expect(service.getDrillDown('org-1', 'department', 'dept-other', '30d', { userId: 'mgr-1', permissions: [], departmentId: 'dept-own', dataScope: 'department' })).rejects.toMatchObject({
         response: expect.objectContaining({ errorCode: 'DRILL_DOWN_SCOPE_FORBIDDEN' }),
       });
     });

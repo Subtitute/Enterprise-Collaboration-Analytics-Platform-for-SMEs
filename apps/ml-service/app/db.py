@@ -136,6 +136,36 @@ _SCHEMA_STATEMENTS = [
     # 26/10/2026: tai khoan dang bi vo hieu hoa (iam.user.deactivated/reactivated + resync luc iam khoi
     # dong) - chan tai anh ho cho tai khoan da vo hieu hoa (Technical_Spec.md muc 27.8).
     "ALTER TABLE dim_user ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE",
+    # 11/12/2026: phan tich nen (app/predictions.py) - them ten cong viec, ban sao deal (crm.events) va
+    # doanh thu ban hang (inventory.events). Xoa vao thung rac chi danh dau `deleted`, khoi phuc thi bo dau.
+    "ALTER TABLE fact_task_events ADD COLUMN IF NOT EXISTS title TEXT NULL",
+    """
+    CREATE TABLE IF NOT EXISTS fact_deals (
+        deal_id UUID PRIMARY KEY,
+        organization_id UUID NOT NULL,
+        title TEXT,
+        stage_name TEXT,
+        value NUMERIC(16,2) NOT NULL DEFAULT 0,
+        probability INT NOT NULL DEFAULT 0,
+        last_open_probability INT NOT NULL DEFAULT 0,
+        outcome TEXT NOT NULL DEFAULT 'OPEN',
+        stage_changes INT NOT NULL DEFAULT 0,
+        expected_close_date DATE,
+        created_at TIMESTAMPTZ,
+        deleted BOOLEAN NOT NULL DEFAULT FALSE
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_fact_deals_org ON fact_deals (organization_id)",
+    """
+    CREATE TABLE IF NOT EXISTS fact_sales (
+        purchase_id UUID PRIMARY KEY,
+        organization_id UUID NOT NULL,
+        purchased_at TIMESTAMPTZ NOT NULL,
+        amount NUMERIC(16,2) NOT NULL,
+        deleted BOOLEAN NOT NULL DEFAULT FALSE
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_fact_sales_org ON fact_sales (organization_id, purchased_at)",
 ]
 
 

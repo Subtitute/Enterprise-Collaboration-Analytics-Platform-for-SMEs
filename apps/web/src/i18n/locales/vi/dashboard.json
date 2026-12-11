@@ -202,5 +202,10 @@
       "SICK": "Nghỉ ốm",
       "UNPAID": "Việc riêng"
     }
+  },
+  "scope": {
+    "organization": "Phạm vi: toàn doanh nghiệp",
+    "department": "Phạm vi: {{count}} phòng ban bạn phụ trách",
+    "self": "Phạm vi: dữ liệu của bạn"
   }
 }

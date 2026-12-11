@@ -12,6 +12,7 @@
     "test": "jest"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.20.0",
     "@app/common-dto": "*",
     "@app/common-guard": "*",
     "@app/common-metrics": "*",
@@ -28,7 +29,6 @@
     "class-transformer": "^0.5.1",
     "class-validator": "^0.14.1",
     "helmet": "^8.3.0",
-    "ioredis": "^5.4.1",
     "kafkajs": "^2.2.4",
     "pg": "^8.12.0",
     "reflect-metadata": "^0.2.2",
@@ -52,15 +52,30 @@
     "typescript": "^5.4.0"
   },
   "jest": {
-    "moduleFileExtensions": ["js", "json", "ts"],
+    "moduleFileExtensions": [
+      "js",
+      "json",
+      "ts"
+    ],
     "rootDir": "src",
     "testRegex": ".*\\.spec\\.ts$",
-    "transform": { "^.+\\.(t|j)s$": "ts-jest" },
-    "setupFiles": ["reflect-metadata"],
-    "collectCoverageFrom": ["**/*.(t|j)s"],
+    "transform": {
+      "^.+\\.(t|j)s$": "ts-jest"
+    },
+    "setupFiles": [
+      "reflect-metadata"
+    ],
+    "collectCoverageFrom": [
+      "**/*.(t|j)s"
+    ],
     "coverageDirectory": "../coverage",
     "coverageThreshold": {
-      "global": { "statements": 55, "branches": 60, "functions": 45, "lines": 55 }
+      "global": {
+        "statements": 55,
+        "branches": 60,
+        "functions": 45,
+        "lines": 55
+      }
     },
     "testEnvironment": "node"
   }

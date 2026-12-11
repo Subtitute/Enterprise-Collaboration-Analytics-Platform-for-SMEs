@@ -3,21 +3,19 @@ import { DragDropContext } from '@hello-pangea/dnd';
 import type { DropResult } from '@hello-pangea/dnd';
 import { useTranslation } from 'react-i18next';
 import { ChevronLeftIcon, ChevronRightIcon } from '@/components/ui/Icons';
-import { DEAL_STAGES } from '@/types';
-import type { Deal, DealStage } from '@/types';
-import { PipelineColumn, STAGE_DOT_COLOR } from './PipelineColumn';
+import type { Deal, SalesPipeline } from '@/types';
+import { PipelineColumn } from './PipelineColumn';
 import { useUpdateDealStage } from '../hooks';
-
-// Re-export dot mau cho cac module khac neu can
-export { STAGE_DOT_COLOR };
+import { orderedStages } from '../utils';
 
 /**
  * Kanban pipeline ban hang (Wireframe.md muc 12) - mirror KanbanBoard.tsx (features/projects).
- * Khac voi Task (3 cot, tuyen tinh), Deal co 6 cot va 4 cot dau di chuyen tu do qua lai lan nhau -
- * validate chuyen giai doan hop le hoan toan o backend (DealsService.updateStage), frontend chi
- * goi mutation va hien loi qua toast neu backend tu choi (xem useUpdateDealStage).
+ * Validate chuyen giai doan hop le hoan toan o backend (DealsService.updateStage), frontend chi goi mutation va hien
+ * loi qua toast neu backend tu choi (xem useUpdateDealStage).
+ * 10/12/2026: cot theo giai doan cua quy trinh dang chon (tu cau hinh) thay 6 giai doan co dinh.
  */
-export const DealKanbanBoard = React.memo(function DealKanbanBoard({ customerId, deals, onDealClick }: { customerId: string; deals: Deal[]; onDealClick: (deal: Deal) => void }) {
+export const DealKanbanBoard = React.memo(function DealKanbanBoard({ customerId, pipeline, deals, onDealClick }: { customerId: string; pipeline: SalesPipeline; deals: Deal[]; onDealClick: (deal: Deal) => void }) {
+  const stages = orderedStages(pipeline.stages);
   const { t } = useTranslation();
   const updateStage = useUpdateDealStage(customerId);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -74,8 +72,8 @@ export const DealKanbanBoard = React.memo(function DealKanbanBoard({ customerId,
 
   const orderStorageKey = `crm_deal_order_${customerId}`;
 
-  // Khởi tạo và đồng bộ danh sách deals theo từng cột dựa trên dealOrder lưu trữ
-  const [columns, setColumns] = useState<Record<DealStage, Deal[]>>(() => {
+  // Danh sach deal theo tung cot (giai doan), giu thu tu nguoi dung da keo (luu LocalStorage).
+  function buildColumns(): Record<string, Deal[]> {
     const savedOrder: string[] = (() => {
       try {
         return JSON.parse(localStorage.getItem(orderStorageKey) || '[]');
@@ -83,77 +81,46 @@ export const DealKanbanBoard = React.memo(function DealKanbanBoard({ customerId,
         return [];
       }
     })();
-
-    const result: Record<DealStage, Deal[]> = {
-      NEW: [],
-      CONTACTED: [],
-      PROPOSAL: [],
-      NEGOTIATION: [],
-      WON: [],
-      LOST: [],
-    };
-    DEAL_STAGES.forEach((stage) => {
-      const colDeals = deals.filter((d) => d.stage === stage);
-      result[stage] = [...colDeals].sort((a, b) => {
-        const idxA = savedOrder.indexOf(a.id);
-        const idxB = savedOrder.indexOf(b.id);
-        if (idxA !== -1 && idxB !== -1) return idxA - idxB;
-        if (idxA !== -1) return -1;
-        if (idxB !== -1) return 1;
-        return 0;
-      });
-    });
+    const result: Record<string, Deal[]> = {};
+    for (const stage of stages) {
+      result[stage.id] = deals
+        .filter((d) => d.stageId === stage.id)
+        .sort((a, b) => {
+          const idxA = savedOrder.indexOf(a.id);
+          const idxB = savedOrder.indexOf(b.id);
+          if (idxA !== -1 && idxB !== -1) return idxA - idxB;
+          if (idxA !== -1) return -1;
+          if (idxB !== -1) return 1;
+          return 0;
+        });
+    }
     return result;
-  });
+  }
 
-  // Đồng bộ lại khi danh sách deals từ server/parent thay đổi
+  const [columns, setColumns] = useState<Record<string, Deal[]>>(buildColumns);
+
+  // Đồng bộ lại khi danh sách deals hoặc quy trình thay đổi
   useEffect(() => {
-    const savedOrder: string[] = (() => {
-      try {
-        return JSON.parse(localStorage.getItem(orderStorageKey) || '[]');
-      } catch {
-        return [];
-      }
-    })();
-
-    const result: Record<DealStage, Deal[]> = {
-      NEW: [],
-      CONTACTED: [],
-      PROPOSAL: [],
-      NEGOTIATION: [],
-      WON: [],
-      LOST: [],
-    };
-    DEAL_STAGES.forEach((stage) => {
-      const colDeals = deals.filter((d) => d.stage === stage);
-      result[stage] = [...colDeals].sort((a, b) => {
-        const idxA = savedOrder.indexOf(a.id);
-        const idxB = savedOrder.indexOf(b.id);
-        if (idxA !== -1 && idxB !== -1) return idxA - idxB;
-        if (idxA !== -1) return -1;
-        if (idxB !== -1) return 1;
-        return 0;
-      });
-    });
-    setColumns(result);
+    setColumns(buildColumns());
     checkScroll();
-  }, [deals, orderStorageKey]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deals, pipeline, orderStorageKey]);
 
   function handleDragEnd(result: DropResult) {
     const { destination, source, draggableId } = result;
     if (!destination) return;
     if (destination.droppableId === source.droppableId && destination.index === source.index) return;
 
-    const sourceStage = source.droppableId as DealStage;
-    const destStage = destination.droppableId as DealStage;
+    const sourceStage = source.droppableId;
+    const destStage = destination.droppableId;
 
-    const sourceList = Array.from(columns[sourceStage]);
-    const destList = sourceStage === destStage ? sourceList : Array.from(columns[destStage]);
+    const sourceList = Array.from(columns[sourceStage] ?? []);
+    const destList = sourceStage === destStage ? sourceList : Array.from(columns[destStage] ?? []);
 
     const [movedDeal] = sourceList.splice(source.index, 1);
     if (!movedDeal) return;
 
-    const updatedDeal = { ...movedDeal, stage: destStage };
+    const updatedDeal = { ...movedDeal, stageId: destStage, pipelineStage: stages.find((stage) => stage.id === destStage) ?? null };
     destList.splice(destination.index, 0, updatedDeal);
 
     const newColumns = {
@@ -167,7 +134,7 @@ export const DealKanbanBoard = React.memo(function DealKanbanBoard({ customerId,
 
     // Lưu thứ tự hiển thị ưu tiên người dùng vào LocalStorage
     try {
-      const allOrderedIds = DEAL_STAGES.flatMap((stage) => newColumns[stage].map((d) => d.id));
+      const allOrderedIds = stages.flatMap((stage) => (newColumns[stage.id] ?? []).map((d) => d.id));
       localStorage.setItem(orderStorageKey, JSON.stringify(allOrderedIds));
     } catch {
       // Bỏ qua lỗi hạn ngạch storage nếu có
@@ -175,7 +142,7 @@ export const DealKanbanBoard = React.memo(function DealKanbanBoard({ customerId,
 
     // Nếu đổi sang cột khác: gọi backend cập nhật stage
     if (destStage !== sourceStage) {
-      updateStage.mutate({ dealId: draggableId, stage: destStage });
+      updateStage.mutate({ dealId: draggableId, stageId: destStage });
     }
   }
 
@@ -213,15 +180,10 @@ export const DealKanbanBoard = React.memo(function DealKanbanBoard({ customerId,
           onMouseMove={handleMouseMove}
           onMouseUp={handleMouseUpOrLeave}
           onMouseLeave={handleMouseUpOrLeave}
-          className="flex 2xl:grid 2xl:grid-cols-6 gap-3 overflow-x-auto pb-3 pt-1 select-none cursor-grab active:cursor-grabbing scroll-smooth"
+          className="flex gap-3 overflow-x-auto pb-3 pt-1 select-none cursor-grab active:cursor-grabbing scroll-smooth"
         >
-          {DEAL_STAGES.map((stage) => (
-            <PipelineColumn
-              key={stage}
-              stage={stage}
-              deals={columns[stage] ?? []}
-              onDealClick={onDealClick}
-            />
+          {stages.map((stage) => (
+            <PipelineColumn key={stage.id} stage={stage} deals={columns[stage.id] ?? []} onDealClick={onDealClick} />
           ))}
         </div>
       </div>

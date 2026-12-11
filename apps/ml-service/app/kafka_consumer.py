@@ -8,7 +8,10 @@ Don gian hoa co chu dich so voi ban Node (KafkaConsumerService): khong xay pipel
 cong suc cao nhat trong dot nang cap nay (xem ke hoach), nen chi dung 2 muc loi don gian: du lieu
 loi (log + bo qua, KHONG crash) va loi ha tang tam thoi (backoff + tu ket noi lai, mirror
 restartWithBackoff() ben Node). Neu sau nay can DLQ day du, xay them 1 producer rieng ghi
-DeadLetterEnvelope giong dinh dang packages/common-dto/src/events/dead-letter-envelope.ts."""
+DeadLetterEnvelope giong dinh dang packages/common-dto/src/events/dead-letter-envelope.ts.
+
+11/12/2026: them crm.events (deal) va inventory.events (mua hang) + xoa/khoi phuc tu thung rac cho phan
+tich nen (app/predictions.py); moi su kien lien quan danh dau to chuc "can tinh lai du bao"."""
 
 import asyncio
 import json
@@ -21,6 +24,7 @@ from sqlalchemy import text
 from app import face_store
 from app.config import KAFKA_BROKER, KAFKA_CONSUMER_GROUP, KAFKA_TOPICS
 from app.db import SessionLocal
+from app.predictions import mark_dirty
 from app.storage import storage
 
 logger = logging.getLogger("ml-service.kafka")
@@ -198,9 +202,9 @@ def _handle_task_event(session, event_id: str, org_id: str, event_type: str, occ
         text(
             """
             INSERT INTO fact_task_events
-                (event_id, organization_id, event_type, time, task_id, project_id, assignee_id, to_status, due_date)
+                (event_id, organization_id, event_type, time, task_id, project_id, assignee_id, to_status, due_date, title)
             VALUES
-                (:event_id, :org_id, :event_type, :time, :task_id, :project_id, :assignee_id, :to_status, :due_date)
+                (:event_id, :org_id, :event_type, :time, :task_id, :project_id, :assignee_id, :to_status, :due_date, :title)
             ON CONFLICT (event_id) DO NOTHING
             """
         ),
@@ -214,8 +218,142 @@ def _handle_task_event(session, event_id: str, org_id: str, event_type: str, occ
             "assignee_id": _as_uuid_or_none(payload.get("assigneeId")),
             "to_status": payload.get("toStatus"),
             "due_date": payload.get("dueDate"),
+            "title": payload.get("title"),
         },
     )
+
+
+def _handle_project_deleted(session, event_id: str, org_id: str, occurred_at: str, payload: dict) -> None:
+    """11/12/2026: xoa du an = an moi cong viec cua du an (mirror fact_task_events cua analytics-service)."""
+    session.execute(
+        text(
+            """
+            INSERT INTO fact_task_events (event_id, organization_id, event_type, time, project_id)
+            VALUES (:event_id, :org_id, 'project.deleted', :time, :project_id)
+            ON CONFLICT (event_id) DO NOTHING
+            """
+        ),
+        {"event_id": event_id, "org_id": org_id, "time": occurred_at, "project_id": _as_uuid_or_none(payload.get("projectId"))},
+    )
+
+
+def _handle_task_restored(session, org_id: str, event_type: str, payload: dict) -> None:
+    """11/12/2026: khoi phuc tu thung rac (id giu nguyen) - bo dong danh dau xoa."""
+    entity_id = _as_uuid_or_none(payload.get("entityId"))
+    if event_type == "project.restored":
+        session.execute(
+            text("DELETE FROM fact_task_events WHERE organization_id = :org_id AND event_type = 'project.deleted' AND project_id = :id"),
+            {"org_id": org_id, "id": entity_id},
+        )
+        task_ids = [tid for tid in (_as_uuid_or_none(c) for c in payload.get("childIds") or []) if tid]
+    else:
+        task_ids = [entity_id] if entity_id else []
+    if task_ids:
+        session.execute(
+            text(
+                "DELETE FROM fact_task_events WHERE organization_id = :org_id AND event_type = 'task.deleted' "
+                "AND task_id = ANY(CAST(:ids AS uuid[]))"
+            ),
+            {"org_id": org_id, "ids": task_ids},
+        )
+
+
+def _deal_outcome(payload: dict) -> str:
+    outcome = payload.get("outcome")
+    if outcome in ("OPEN", "WON", "LOST"):
+        return outcome
+    return payload.get("toStage") if payload.get("toStage") in ("WON", "LOST") else "OPEN"
+
+
+def _handle_deal_event(session, org_id: str, event_type: str, occurred_at: str, payload: dict) -> None:
+    """11/12/2026: ban sao trang thai hien tai cua deal. `last_open_probability` = xac suat cua giai doan mo
+    cuoi cung TRUOC khi chot (deal da thang co xac suat 100 - dung lam dac trung se lo dap an cho mo hinh)."""
+    deal_id = _as_uuid_or_none(payload.get("dealId"))
+    if not deal_id:
+        return
+    created = event_type == "deal.created"
+    outcome = "OPEN" if created else _deal_outcome(payload)
+    session.execute(
+        text(
+            """
+            INSERT INTO fact_deals (deal_id, organization_id, title, stage_name, value, probability,
+                last_open_probability, outcome, stage_changes, expected_close_date, created_at)
+            VALUES (:deal_id, :org_id, :title, :stage_name, COALESCE(:value, 0), COALESCE(:probability, 0),
+                CASE WHEN :outcome = 'OPEN' THEN COALESCE(:probability, 0) ELSE 0 END, :outcome,
+                :moved, :expected_close_date, :time)
+            ON CONFLICT (deal_id) DO UPDATE SET
+                title = COALESCE(EXCLUDED.title, fact_deals.title),
+                stage_name = COALESCE(EXCLUDED.stage_name, fact_deals.stage_name),
+                value = COALESCE(:value, fact_deals.value),
+                probability = COALESCE(:probability, fact_deals.probability),
+                last_open_probability = CASE WHEN :outcome = 'OPEN'
+                    THEN COALESCE(:probability, fact_deals.probability) ELSE fact_deals.last_open_probability END,
+                outcome = :outcome,
+                stage_changes = fact_deals.stage_changes + :moved,
+                expected_close_date = COALESCE(EXCLUDED.expected_close_date, fact_deals.expected_close_date),
+                created_at = CASE WHEN :created THEN EXCLUDED.created_at ELSE fact_deals.created_at END
+            """
+        ),
+        {
+            "deal_id": deal_id,
+            "org_id": org_id,
+            "title": payload.get("title"),
+            "stage_name": payload.get("toStageName"),
+            "value": payload.get("value"),
+            "probability": payload.get("probability"),
+            "outcome": outcome,
+            "moved": 0 if created or outcome != "OPEN" else 1,
+            "expected_close_date": payload.get("expectedCloseDate"),
+            "time": occurred_at,
+            "created": created,
+        },
+    )
+
+
+def _handle_deal_updated(session, org_id: str, payload: dict) -> None:
+    """11/12/2026: sua ten/gia tri/ngay chot du kien - giu nguyen giai doan va ket qua (deal da thang van la WON)."""
+    deal_id = _as_uuid_or_none(payload.get("dealId"))
+    if not deal_id:
+        return
+    session.execute(
+        text(
+            "UPDATE fact_deals SET title = COALESCE(:title, title), value = COALESCE(:value, value), "
+            "expected_close_date = :expected_close_date WHERE organization_id = :org_id AND deal_id = :deal_id"
+        ),
+        {
+            "deal_id": deal_id,
+            "org_id": org_id,
+            "title": payload.get("title"),
+            "value": payload.get("value"),
+            "expected_close_date": payload.get("expectedCloseDate"),
+        },
+    )
+
+
+def _handle_purchase_created(session, org_id: str, payload: dict) -> None:
+    purchase_id = _as_uuid_or_none(payload.get("purchaseId"))
+    if not purchase_id or not payload.get("purchasedAt"):
+        return
+    amount = float(payload.get("quantity") or 0) * float(payload.get("unitPrice") or 0)
+    session.execute(
+        text(
+            """
+            INSERT INTO fact_sales (purchase_id, organization_id, purchased_at, amount)
+            VALUES (:purchase_id, :org_id, :purchased_at, :amount)
+            ON CONFLICT (purchase_id) DO NOTHING
+            """
+        ),
+        {"purchase_id": purchase_id, "org_id": org_id, "purchased_at": payload["purchasedAt"], "amount": amount},
+    )
+
+
+def _set_deleted(session, table: str, key: str, org_id: str, ids: list, deleted: bool) -> None:
+    ids = [i for i in (_as_uuid_or_none(v) for v in ids) if i]
+    if ids:
+        session.execute(
+            text(f"UPDATE {table} SET deleted = :deleted WHERE organization_id = :org_id AND {key} = ANY(CAST(:ids AS uuid[]))"),
+            {"deleted": deleted, "org_id": org_id, "ids": ids},
+        )
 
 
 def _handle_attendance_checked_in(session, event_id: str, org_id: str, occurred_at: str, payload: dict) -> None:
@@ -237,7 +375,9 @@ def _handle_attendance_checked_in(session, event_id: str, org_id: str, occurred_
     )
 
 
-_TASK_EVENT_TYPES = {"task.created", "task.status_changed", "task.assigned"}
+_TASK_EVENT_TYPES = {"task.created", "task.status_changed", "task.assigned", "task.deleted"}
+# 11/12/2026: su kien lam thay doi du lieu dau vao cua phan tich nen -> danh dau to chuc can tinh lai.
+_ANALYSIS_EVENT_PREFIXES = ("task.", "project.", "deal.", "customer.", "customer_purchase.", "attendance.", "iam.user.")
 
 
 def _dispatch(envelope: dict) -> None:
@@ -266,6 +406,26 @@ def _dispatch(envelope: dict) -> None:
             _handle_task_event(session, event_id, org_id, event_type, occurred_at, payload)
         elif event_type == "attendance.checked_in":
             _handle_attendance_checked_in(session, event_id, org_id, occurred_at, payload)
+        elif event_type == "project.deleted":
+            _handle_project_deleted(session, event_id, org_id, occurred_at, payload)
+        elif event_type in ("task.restored", "project.restored"):
+            _handle_task_restored(session, org_id, event_type, payload)
+        elif event_type in ("deal.created", "deal.stage_changed"):
+            _handle_deal_event(session, org_id, event_type, occurred_at, payload)
+        elif event_type == "deal.updated":
+            _handle_deal_updated(session, org_id, payload)
+        elif event_type == "deal.deleted":
+            _set_deleted(session, "fact_deals", "deal_id", org_id, [payload.get("dealId")], True)
+        elif event_type == "deal.restored":
+            _set_deleted(session, "fact_deals", "deal_id", org_id, [payload.get("entityId")], False)
+        elif event_type == "customer.restored":
+            _set_deleted(session, "fact_deals", "deal_id", org_id, payload.get("childIds") or [], False)
+        elif event_type == "customer_purchase.created":
+            _handle_purchase_created(session, org_id, payload)
+        elif event_type == "customer_purchase.deleted":
+            _set_deleted(session, "fact_sales", "purchase_id", org_id, [payload.get("purchaseId")], True)
+        elif event_type == "customer_purchase.restored":
+            _set_deleted(session, "fact_sales", "purchase_id", org_id, [payload.get("entityId")], False)
         else:
             session.close()
             return
@@ -277,6 +437,8 @@ def _dispatch(envelope: dict) -> None:
         session.close()
     # 26/10/2026: object anh goc chi xoa SAU khi DB da commit (khong de ban ghi tro toi object da mat).
     storage.remove_quietly(orphan_keys)
+    if event_type.startswith(_ANALYSIS_EVENT_PREFIXES):
+        mark_dirty(org_id)
 
 
 async def _consume_forever() -> None:

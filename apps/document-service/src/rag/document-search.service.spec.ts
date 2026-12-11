@@ -22,7 +22,7 @@ const CHUNKS = [
   { fileId: 'f-open', content: 'Noi dung khong lien quan', embedding: [0, 1] },
 ];
 
-function buildService(options: { enabled?: boolean; accessible?: string[]; embedError?: boolean } = {}) {
+function buildService(options: { enabled?: boolean; accessible?: string[]; embedError?: boolean; modelError?: boolean } = {}) {
   const accessible = new Set(options.accessible ?? ['f-open', 'f-shared']);
   const queryBuilder = {
     select: jest.fn().mockReturnThis(),
@@ -42,8 +42,9 @@ function buildService(options: { enabled?: boolean; accessible?: string[]; embed
   const filesService = { createFileAccessFilter: jest.fn().mockResolvedValue(canAccessFile) };
   const embeddingService = {
     isEnabled: jest.fn().mockReturnValue(options.enabled ?? true),
+    currentModel: options.modelError ? jest.fn().mockRejectedValue(new Error('ECONNREFUSED')) : jest.fn().mockResolvedValue('e5'),
     embedQuery: options.embedError
-      ? jest.fn().mockRejectedValue(new Error('HTTP 429'))
+      ? jest.fn().mockRejectedValue(new Error('ECONNREFUSED'))
       : jest.fn().mockResolvedValue([1, 0]),
   };
   const service = new DocumentSearchService(
@@ -52,7 +53,7 @@ function buildService(options: { enabled?: boolean; accessible?: string[]; embed
     filesService as never,
     embeddingService as never,
   );
-  return { service, chunkRepo, filesService, canAccessFile, embeddingService };
+  return { service, chunkRepo, fileMetaRepo, filesService, canAccessFile, embeddingService };
 }
 
 describe('DocumentSearchService.search', () => {
@@ -99,18 +100,31 @@ describe('DocumentSearchService.search', () => {
     expect(chunkRepo.find).not.toHaveBeenCalled();
   });
 
-  it('loi nhung cau hoi (vd 429) -> 503 voi ma DOCUMENT_SEARCH_UNAVAILABLE', async () => {
+  it('loi nhung cau hoi (ml-service tat) -> 503 voi ma DOCUMENT_SEARCH_UNAVAILABLE', async () => {
     const { service } = buildService({ embedError: true });
     const error = await service.search('org-1', { query: 'luong' }, CTX).catch((err: unknown) => err);
     expect(error).toBeInstanceOf(ServiceUnavailableException);
     expect((error as ServiceUnavailableException).getResponse()).toMatchObject({ errorCode: ERROR_CODES.DOCUMENT_SEARCH_UNAVAILABLE });
   });
 
-  // 24/10/2026: gioi han tan suat theo nguoi dung - bao ve han ngach Gemini dung chung toan nen tang.
+  // 11/12/2026: chi file index bang CUNG model ml-service dang dung; khong lay duoc model -> 503.
+  it('chi lay file da index bang model hien tai', async () => {
+    const { service, fileMetaRepo } = buildService();
+    await service.search('org-1', { query: 'luong' }, CTX);
+    expect(fileMetaRepo.find).toHaveBeenCalledWith({ where: expect.objectContaining({ ragEmbeddingModel: 'e5' }) });
+  });
+
+  it('khong lay duoc model hien tai -> 503, khong doc chunk', async () => {
+    const { service, chunkRepo } = buildService({ modelError: true });
+    await expect(service.search('org-1', { query: 'luong' }, CTX)).rejects.toBeInstanceOf(ServiceUnavailableException);
+    expect(chunkRepo.find).not.toHaveBeenCalled();
+  });
+
+  // 24/10/2026: gioi han tan suat theo nguoi dung (11/12/2026: bao ve CPU ml-service dung chung toan nen tang).
   describe('gioi han tan suat theo nguoi dung', () => {
     afterEach(() => jest.useRealTimers());
 
-    it('vuot tran trong cua so -> 429 DOCUMENT_SEARCH_RATE_LIMITED, KHONG goi Gemini them', async () => {
+    it('vuot tran trong cua so -> 429 DOCUMENT_SEARCH_RATE_LIMITED, KHONG nhung cau hoi them', async () => {
       const { service, embeddingService } = buildService();
       for (let i = 0; i < SEARCH_RATE_LIMIT.maxRequests; i++) {
         await service.search('org-1', { query: 'luong' }, CTX);
@@ -134,7 +148,7 @@ describe('DocumentSearchService.search', () => {
       await expect(service.search('org-1', { query: 'luong' }, CTX)).resolves.toMatchObject({ ragEnabled: true });
     });
 
-    it('khong dem lan goi khong ton Gemini (RAG tat / khong co file xem duoc)', async () => {
+    it('khong dem lan goi khong can nhung cau hoi (RAG tat / khong co file xem duoc)', async () => {
       const { service, embeddingService } = buildService({ accessible: [] });
       for (let i = 0; i < SEARCH_RATE_LIMIT.maxRequests + 5; i++) {
         await service.search('org-1', { query: 'luong' }, CTX);

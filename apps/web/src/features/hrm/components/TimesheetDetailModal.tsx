@@ -10,7 +10,7 @@ import { formatTime } from '@/lib/utils';
 import { TIMESHEET_SYMBOLS } from '@/types';
 import type { TimesheetDay, TimesheetSymbol } from '@/types';
 import { useDeleteTimesheetEntry, useTimesheetUserQuery, useUpsertTimesheetEntry } from '../hooks';
-import { SymbolBadge, SymbolLegend } from './timesheet-shared';
+import { SymbolLegend, DaySymbol } from './timesheet-shared';
 
 interface TimesheetDetailModalProps {
   open: boolean;
@@ -80,6 +80,8 @@ export function TimesheetDetailModal({ open, onClose, userId, userName, month, t
   function renderNote(day: TimesheetDay) {
     return (
       <>
+        {/* 11/12/2026: ca duoc xep ngay nay (bang xep ca). */}
+        {day.shift && <span className="block text-[11px] text-text-secondary">{t('hrm:roster.shiftNote', { code: day.shift.code, name: day.shift.name })}</span>}
         {day.holidayName && <span className="block text-[11px] text-[#1E5A8A] break-words">{day.holidayName}</span>}
         {day.isManual && (
           <span className="block text-[11px] text-text-tertiary break-words">
@@ -144,7 +146,7 @@ export function TimesheetDetailModal({ open, onClose, userId, userName, month, t
                     <tr key={day.date} className={day.isWorkingDay ? '' : 'bg-bg-subtle/60'}>
                       <td className="py-2 px-3 whitespace-nowrap font-mono text-[12px] tabular-nums">{renderDayLabel(day)}</td>
                       <td className="py-2 px-3 text-center">
-                        <SymbolBadge symbol={day.symbol} />
+                        <DaySymbol day={day} />
                       </td>
                       <td className="py-2 px-3 font-mono text-[12px] tabular-nums">{formatTime(day.checkInAt)}</td>
                       <td className="py-2 px-3 font-mono text-[12px] tabular-nums">{formatTime(day.checkOutAt)}</td>
@@ -174,7 +176,7 @@ export function TimesheetDetailModal({ open, onClose, userId, userName, month, t
                 <div key={day.date} className="space-y-1.5 rounded-radius-sm border border-border-subtle bg-white p-3">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-mono text-[12px] font-medium tabular-nums">{renderDayLabel(day)}</span>
-                    <SymbolBadge symbol={day.symbol} />
+                    <DaySymbol day={day} />
                   </div>
                   <div className="grid grid-cols-2 gap-2 text-[11px] text-text-secondary">
                     <span>

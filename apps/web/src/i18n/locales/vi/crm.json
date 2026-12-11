@@ -60,7 +60,8 @@
     "fieldValue": "Giá trị (VND)",
     "fieldExpectedCloseDate": "Ngày dự kiến chốt",
     "cancel": "Hủy",
-    "submit": "Tạo deal"
+    "submit": "Tạo deal",
+    "fieldPipeline": "Quy trình bán hàng"
   },
   "newCustomerModal": {
     "title": "Thêm khách hàng mới",
@@ -105,7 +106,8 @@
   "kanban": {
     "scrollLeftAriaLabel": "Cuộn sang trái",
     "scrollRightAriaLabel": "Cuộn sang phải",
-    "emptyColumn": "Trống"
+    "emptyColumn": "Trống",
+    "columnForecast": "{{probability}}% · dự báo {{weighted}}"
   },
   "dealDetailModal": {
     "title": "Chi tiết deal",
@@ -183,5 +185,49 @@
     "fieldNote": "Ghi chú",
     "cancel": "Hủy",
     "save": "Lưu thay đổi"
+  },
+  "pipelines": {
+    "title": "Quy trình bán hàng",
+    "subtitle": "Dự báo doanh thu theo xác suất chốt và cấu hình các quy trình, giai đoạn bán hàng",
+    "create": "Tạo quy trình",
+    "off": "đang tắt",
+    "forecast": "Dự báo doanh thu",
+    "forecastHint": "Giá trị dự báo = giá trị deal × xác suất chốt của giai đoạn, chỉ tính deal đang theo.",
+    "openDeals": "Deal đang theo",
+    "totalValue": "Tổng giá trị",
+    "weightedValue": "Giá trị dự báo",
+    "stage": "Giai đoạn",
+    "closeMonth": "Tháng dự kiến chốt",
+    "noCloseDate": "Chưa hẹn ngày chốt",
+    "noOpenDeals": "Chưa có deal đang theo",
+    "deals": "Số deal",
+    "settings": "Cấu hình quy trình",
+    "name": "Tên quy trình",
+    "save": "Lưu",
+    "turnOff": "Tắt quy trình",
+    "turnOn": "Bật quy trình",
+    "makeDefault": "Đặt làm mặc định",
+    "delete": "Xóa",
+    "confirmDelete": "Xóa quy trình này?",
+    "defaultHint": "Quy trình mặc định: deal mới không chọn quy trình sẽ vào đây; không tắt hay xóa được.",
+    "probability": "Xác suất chốt (%)",
+    "newStage": "Giai đoạn mới",
+    "addStage": "Thêm giai đoạn",
+    "moveUp": "Lên",
+    "moveDown": "Xuống",
+    "confirmDeleteStage": "Xóa giai đoạn này?",
+    "moveDealsTitle": "Xóa giai đoạn \"{{name}}\"",
+    "moveDealsHint": "Giai đoạn đang có {{count}} deal. Chọn giai đoạn để chuyển các deal này sang trước khi xóa.",
+    "chooseStage": "Chọn giai đoạn",
+    "moveAndDelete": "Chuyển deal và xóa",
+    "createHint": "Nhập các giai đoạn đang theo và xác suất chốt; hai giai đoạn Thắng và Thua được thêm tự động ở cuối.",
+    "saved": "Đã lưu quy trình",
+    "deleted": "Đã xóa",
+    "created": "Đã tạo quy trình",
+    "actionFailed": "Không thực hiện được",
+    "kind": {
+      "WON": "Thắng (100%)",
+      "LOST": "Thua (0%)"
+    }
   }
 }

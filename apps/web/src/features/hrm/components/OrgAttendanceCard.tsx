@@ -12,15 +12,18 @@ import { ExceptionsPanel } from './ExceptionsPanel';
 import { PendingAdjustmentsList } from './PendingAdjustmentsList';
 import { PendingOvertimeList } from './PendingOvertimeList';
 import { OrgAttendanceLogTable } from './OrgAttendanceLogTable';
+import { RosterPanel } from './RosterPanel';
+import { usePermissions } from '@/stores/auth.store';
+import { PERMISSIONS } from '@/constants/permissions';
 import type { ViewingPhotoTarget } from './attendance-shared';
 
 export interface OrgAttendanceCardProps {
   canViewAll: boolean;
   canViewAdjustments: boolean;
   canViewOvertime: boolean;
-  // 04/11/2026: them tab 'exceptions' (Ngoai le).
-  orgSubTab: 'timesheet' | 'log' | 'exceptions' | 'adjustments' | 'overtime';
-  setOrgSubTab: (tab: 'timesheet' | 'log' | 'exceptions' | 'adjustments' | 'overtime') => void;
+  // 04/11/2026: them tab 'exceptions' (Ngoai le). 11/12/2026: them tab 'roster' (Xep ca).
+  orgSubTab: 'timesheet' | 'log' | 'exceptions' | 'roster' | 'adjustments' | 'overtime';
+  setOrgSubTab: (tab: 'timesheet' | 'log' | 'exceptions' | 'roster' | 'adjustments' | 'overtime') => void;
   pendingAdjustmentsCount: number;
   pendingOtCount: number;
   orgSelectedMonth: string;
@@ -78,6 +81,7 @@ export function OrgAttendanceCard({
   onViewPhoto,
 }: OrgAttendanceCardProps) {
   const { t } = useTranslation();
+  const permissions = usePermissions();
 
   return (
     <Card className="border border-border-subtle bg-surface shadow-none overflow-hidden rounded-radius-md">
@@ -133,6 +137,21 @@ export function OrgAttendanceCard({
                   }`}
                 >
                   {t('hrm:extensions.orgTabs.subtabs.exceptions')}
+                </button>
+              )}
+
+              {/* 11/12/2026: bang xep ca theo tuan. */}
+              {canViewAll && (
+                <button
+                  type="button"
+                  onClick={() => setOrgSubTab('roster')}
+                  className={`px-3 py-1 text-[13px] leading-5 rounded-[4px] transition-all cursor-pointer ${
+                    orgSubTab === 'roster'
+                      ? 'bg-white text-text-primary font-semibold shadow-xs border border-border-subtle'
+                      : 'text-text-secondary hover:text-text-primary'
+                  }`}
+                >
+                  {t('hrm:extensions.orgTabs.subtabs.roster')}
                 </button>
               )}
 
@@ -223,6 +242,14 @@ export function OrgAttendanceCard({
           </QueryState>
         ) : orgSubTab === 'exceptions' ? (
           <ExceptionsPanel selectedMonth={orgSelectedMonth} today={today} users={orgUsers} />
+        ) : orgSubTab === 'roster' ? (
+          <RosterPanel
+            users={orgUsers}
+            departments={departments}
+            today={today}
+            canEdit={permissions.includes(PERMISSIONS.ATTENDANCE_ADJUSTMENT_APPROVE)}
+            canManage={permissions.includes(PERMISSIONS.ORG_MANAGE)}
+          />
         ) : (
           <QueryState
             isLoading={isAllAttendanceLoading || isDepartmentsLoading}

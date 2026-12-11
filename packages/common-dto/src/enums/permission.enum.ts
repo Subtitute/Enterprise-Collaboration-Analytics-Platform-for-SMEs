@@ -1,3 +1,5 @@
+import type { DataScope } from '../constants/data-scope';
+
 /**
  * Danh sach permission dang `resource:action` - Technical_Spec.md muc 6 (RBAC).
  * Duoc IAM Service dung de seed Role/Permission, va cac service khac dung de khai bao
@@ -112,19 +114,66 @@ export const PERMISSIONS = {
   // quan tri. Quyen nay CHI mo cua chat bot; du lieu bot doc duoc van bi gioi han boi quyen that cua
   // nguoi hoi (moi tool goi lai Gateway bang chinh JWT cua ho - xem apps/analytics-service/src/chatbot).
   CHATBOT_USE: 'chatbot:use',
+
+  // 10/12/2026: tinh luong, hop dong lao dong va nghi viec (module payroll trong hrm-service). Nop don
+  // nghi viec la quyen cua moi nguoi lao dong (Dieu 35 BLLD 2019) nen khong can permission rieng;
+  // OFFBOARDING_APPROVE gom duyet don va theo doi ban giao trong pham vi vai tro.
+  PAYROLL_VIEW: 'payroll:view',
+  PAYROLL_MANAGE: 'payroll:manage',
+  CONTRACT_VIEW: 'contract:view',
+  CONTRACT_MANAGE: 'contract:manage',
+  OFFBOARDING_APPROVE: 'offboarding:approve',
+
+  // 10/12/2026: ke toan (accounting-service) - xem chung tu, so sach, bao cao (VIEW); lap/ghi so chung tu, hoa
+  // don, doi soat ngan hang (MANAGE); khoa/ket chuyen ky, danh muc tai khoan, cau hinh (CLOSE). Giam doc nhan ca 3
+  // qua DEFAULT_ROLE_PERMISSIONS; vai tro Ke toan cua ban demo duoc gan qua seed.
+  ACCOUNTING_VIEW: 'accounting:view',
+  ACCOUNTING_MANAGE: 'accounting:manage',
+  ACCOUNTING_CLOSE: 'accounting:close',
+
+  // 10/12/2026: cau hinh quy trinh ban hang (nhieu pipeline, giai doan, xac suat chot) - Giam doc va Quan tri vien.
+  PIPELINE_MANAGE: 'pipeline:manage',
+
+  // 10/12/2026: thung rac - xem/khoi phuc/xoa han moi muc cua to chuc (khong co quyen nay chi thay muc minh xoa).
+  TRASH_MANAGE: 'trash:manage',
 } as const;
 
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
 
-/** Vai tro mac dinh duoc seed khi 1 Organization dang ky moi - General_idea.md muc 4. */
+/**
+ * Vai tro mac dinh duoc seed khi 1 Organization dang ky moi - General_idea.md muc 4.
+ * 08/12/2026: them Giam doc (Director) - xem/duyet toan doanh nghiep nhung khong quan tri he thong. Ten
+ * luu trong DB giu tieng Anh lam khoa on dinh (cot roles.system_key), giao dien hien ten tieng Viet.
+ * Doanh nghiep tao them vai tro rieng (Ke toan, Thu kho...) qua POST /roles.
+ */
 export enum DefaultRoleName {
   ORG_ADMIN = 'Org Admin',
+  DIRECTOR = 'Director',
   MANAGER = 'Manager',
   EMPLOYEE = 'Employee',
 }
 
+/** 08/12/2026: quyen quan tri he thong - Giam doc khong giu (tach khoi Quan tri vien). */
+export const ADMIN_ONLY_PERMISSIONS: readonly Permission[] = [
+  PERMISSIONS.ORG_MANAGE,
+  PERMISSIONS.USER_INVITE,
+  PERMISSIONS.USER_MANAGE,
+  PERMISSIONS.ROLE_MANAGE,
+  PERMISSIONS.DEPARTMENT_MANAGE,
+  PERMISSIONS.SYSTEM_MANAGE,
+];
+
+/** 08/12/2026: pham vi du lieu cua tung vai tro mac dinh (xem data-scope.ts). */
+export const DEFAULT_ROLE_SCOPE: Record<DefaultRoleName, DataScope> = {
+  [DefaultRoleName.ORG_ADMIN]: 'organization',
+  [DefaultRoleName.DIRECTOR]: 'organization',
+  [DefaultRoleName.MANAGER]: 'department',
+  [DefaultRoleName.EMPLOYEE]: 'self',
+};
+
 export const DEFAULT_ROLE_PERMISSIONS: Record<DefaultRoleName, Permission[]> = {
   [DefaultRoleName.ORG_ADMIN]: Object.values(PERMISSIONS),
+  [DefaultRoleName.DIRECTOR]: Object.values(PERMISSIONS).filter((p) => !ADMIN_ONLY_PERMISSIONS.includes(p)),
   [DefaultRoleName.MANAGER]: [
     PERMISSIONS.PROJECT_CREATE,
     PERMISSIONS.PROJECT_UPDATE,
@@ -189,6 +238,8 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<DefaultRoleName, Permission[]> = {
     PERMISSIONS.CUSTOMER_PURCHASE_DELETE,
     // 24/10/2026: Chat bot noi bo - xem chu thich tai khai bao CHATBOT_USE o tren.
     PERMISSIONS.CHATBOT_USE,
+    // 10/12/2026: truong phong duyet don nghi viec va theo doi ban giao cua phong minh.
+    PERMISSIONS.OFFBOARDING_APPROVE,
   ],
   [DefaultRoleName.EMPLOYEE]: [
     PERMISSIONS.PROJECT_VIEW,

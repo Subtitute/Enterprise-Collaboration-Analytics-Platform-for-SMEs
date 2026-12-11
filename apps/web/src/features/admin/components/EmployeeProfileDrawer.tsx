@@ -42,6 +42,8 @@ export function EmployeeProfileDrawer({
   const [employeeCode, setEmployeeCode] = useState('');
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
+  // 08/12/2026: chuc danh.
+  const [jobTitle, setJobTitle] = useState('');
   const [errors, setErrors] = useState<FieldErrors>({});
   const user = profileQuery.data;
 
@@ -50,6 +52,7 @@ export function EmployeeProfileDrawer({
     setEmployeeCode(user.employeeCode ?? '');
     setFullName(user.fullName);
     setPhone(user.phoneNumber ? formatPhone(user.phoneNumber) : '');
+    setJobTitle(user.jobTitle ?? '');
     setErrors({});
   }, [user]);
 
@@ -70,7 +73,7 @@ export function EmployeeProfileDrawer({
     setErrors(next);
     if (Object.keys(next).length > 0) return;
     updateUser.mutate(
-      { id: user.id, payload: { fullName: fullName.trim(), phoneNumber: normalizedPhone, employeeCode: employeeCode.trim() || null } },
+      { id: user.id, payload: { fullName: fullName.trim(), phoneNumber: normalizedPhone, employeeCode: employeeCode.trim() || null, jobTitle: jobTitle.trim() || null } },
       {
         // Loi server theo truong (ma NV da dung...) hien ngay duoi o nhap, ngoai toast chung.
         onError: (err) => {
@@ -131,6 +134,9 @@ export function EmployeeProfileDrawer({
               </FormField>
               <FormField label={t('admin:employeeDrawer.phone')} htmlFor="emp-phone" error={errors.phoneNumber}>
                 <Input id="emp-phone" value={phone} onChange={(e) => setPhone(e.target.value)} readOnly={!canManageUsers} inputMode="tel" className="font-mono" />
+              </FormField>
+              <FormField label={t('admin:employeeDrawer.jobTitle')} htmlFor="emp-job-title">
+                <Input id="emp-job-title" value={jobTitle} maxLength={100} onChange={(e) => setJobTitle(e.target.value)} readOnly={!canManageUsers} />
               </FormField>
               <div className="text-[13px] text-text-secondary sm:pt-6">
                 {t('admin:employeeDrawer.departmentRole', { department: departmentName, role: roleLabel })}

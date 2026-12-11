@@ -14,14 +14,18 @@ export interface KpiStatsData {
 
 export interface AnalyticsKpiCardsProps {
   stats: KpiStatsData;
+  /** 11/12/2026: an the doanh so deal khi module CRM tat (ECAP_MODULES). */
+  showDeals?: boolean;
 }
 
-export const AnalyticsKpiCards = React.memo(function AnalyticsKpiCards({ stats }: AnalyticsKpiCardsProps) {
+export const AnalyticsKpiCards = React.memo(function AnalyticsKpiCards({ stats, showDeals = true }: AnalyticsKpiCardsProps) {
   const { t } = useTranslation();
 
   return (
     /* HÀNG 4 THẺ CHỈ SỐ KPI NHANH (STAT CARDS - DATA FIRST, ZERO-SHADOW, ZERO-ICON) */
-    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+    <div
+      className={`grid grid-cols-1 gap-4 sm:grid-cols-2 ${showDeals ? 'xl:grid-cols-4' : 'xl:grid-cols-3'}`}
+    >
       {/* KPI 1: Tổng dự án đang chạy */}
       <Card className="p-5 bg-surface border border-border-subtle hover:border-border-strong rounded-radius-md transition-colors shadow-none">
         <div>
@@ -65,6 +69,7 @@ export const AnalyticsKpiCards = React.memo(function AnalyticsKpiCards({ stats }
       </Card>
 
       {/* KPI 4: Doanh số / Deal hoàn tất - Teal #0E5E5E */}
+      {showDeals && (
       <Card className="p-5 bg-surface border border-border-subtle hover:border-border-strong rounded-radius-md transition-colors shadow-none">
         <div>
           <span className="text-[11px] font-semibold text-text-tertiary uppercase tracking-wider">
@@ -80,6 +85,7 @@ export const AnalyticsKpiCards = React.memo(function AnalyticsKpiCards({ stats }
           </span>
         </div>
       </Card>
+      )}
     </div>
   );
 });

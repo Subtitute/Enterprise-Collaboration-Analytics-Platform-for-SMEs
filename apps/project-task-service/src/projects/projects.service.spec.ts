@@ -3,6 +3,17 @@ import { ERROR_CODES, EVENT_TYPES, PERMISSIONS, ProjectStatus, TaskStatus } from
 import { ProjectsService } from './projects.service';
 // 26/10/2026: read-model thanh vien phong ban (pham vi xem cua Manager).
 import { DimUser } from '../entities/dim-user.entity';
+import type { ScopeCaller } from '../user-directory/user-directory';
+// 08/12/2026: pham vi du lieu gan vao vai tro - quy doi bo tham so cu cua test (userId, permissions,
+// departmentId) sang ScopeCaller: USER_MANAGE ~ vai tro toan doanh nghiep, co phong ban ~ truong phong.
+const asCaller = (userId: string, permissions: string[], departmentId: string | null = null): ScopeCaller => ({
+  userId,
+  permissions,
+  departmentId,
+  dataScope: permissions.includes(PERMISSIONS.USER_MANAGE) ? 'organization' : departmentId ? 'department' : 'self',
+  departmentIds: departmentId ? [departmentId] : [],
+});
+
 
 // 26/10/2026: assigneeRepo gia cho dem Task chua xong cua thanh vien (removeMember()).
 function openTasksRepo(count: number) {
@@ -17,6 +28,9 @@ function openTasksRepo(count: number) {
  * (mirror tasks.service.spec.ts - mock thu cong DataSource/Repository, khong boot NestJS module
  * hay DB that): ProjectsService.complete() (Fix 3) va ProjectsService.remove() (Fix 3 + Fix 4).
  */
+// 10/12/2026: thung rac (TrashService) duoc mock.
+const trashMock = () => ({ record: jest.fn().mockResolvedValue(undefined), register: jest.fn() });
+
 describe('ProjectsService', () => {
   const organizationId = 'org-1';
   const projectId = 'project-1';
@@ -38,13 +52,11 @@ describe('ProjectsService', () => {
       };
       const outboxServiceMock = { record: jest.fn().mockResolvedValue(undefined) };
 
-      const service = new ProjectsService(
-        dataSourceMock as any,
+      const service = new ProjectsService(dataSourceMock as any,
         projectRepoMock as any,
         {} as any,
         {} as any,
-        outboxServiceMock as any,
-      );
+        outboxServiceMock as any, trashMock() as any);
 
       return { service, managerMock, outboxServiceMock };
     }
@@ -109,13 +121,11 @@ describe('ProjectsService', () => {
       };
       const outboxServiceMock = { record: jest.fn().mockResolvedValue(undefined) };
 
-      const service = new ProjectsService(
-        dataSourceMock as any,
+      const service = new ProjectsService(dataSourceMock as any,
         projectRepoMock as any,
         {} as any,
         {} as any,
-        outboxServiceMock as any,
-      );
+        outboxServiceMock as any, trashMock() as any);
 
       return { service, managerMock, outboxServiceMock };
     }
@@ -169,13 +179,11 @@ describe('ProjectsService', () => {
       };
       const outboxServiceMock = { record: jest.fn().mockResolvedValue(undefined) };
 
-      const service = new ProjectsService(
-        dataSourceMock as any,
+      const service = new ProjectsService(dataSourceMock as any,
         projectRepoMock as any,
         {} as any,
         {} as any,
-        outboxServiceMock as any,
-      );
+        outboxServiceMock as any, trashMock() as any);
 
       await service.remove(organizationId, actorId, projectId);
 
@@ -193,19 +201,20 @@ describe('ProjectsService', () => {
       const managerMock = {
         findOne: jest.fn().mockResolvedValue(project),
         find: jest.fn().mockResolvedValue(orphanedTasks),
-        remove: jest.fn().mockResolvedValue(undefined),
+        remove: jest.fn(async (entity: { id?: string }) => {
+          // 11/12/2026: giong TypeORM - remove() dat khoa chinh cua entity thanh undefined.
+          entity.id = undefined;
+        }),
       };
       const dataSourceMock = { transaction: jest.fn((cb: any) => cb(managerMock)) };
       const projectRepoMock = { findOne: jest.fn().mockResolvedValue(project) };
       const outboxServiceMock = { record: jest.fn().mockResolvedValue(undefined) };
 
-      const service = new ProjectsService(
-        dataSourceMock as any,
+      const service = new ProjectsService(dataSourceMock as any,
         projectRepoMock as any,
         {} as any,
         {} as any,
-        outboxServiceMock as any,
-      );
+        outboxServiceMock as any, trashMock() as any);
 
       await service.remove(organizationId, actorId, projectId);
 
@@ -214,7 +223,7 @@ describe('ProjectsService', () => {
       expect(outboxServiceMock.record).toHaveBeenCalledTimes(3);
       expect(outboxServiceMock.record).toHaveBeenCalledWith(
         managerMock,
-        expect.objectContaining({ eventType: EVENT_TYPES.PROJECT_DELETED }),
+        expect.objectContaining({ eventType: EVENT_TYPES.PROJECT_DELETED, payload: expect.objectContaining({ projectId, actorId }) }),
       );
       expect(outboxServiceMock.record).toHaveBeenCalledWith(
         managerMock,
@@ -266,22 +275,20 @@ describe('ProjectsService', () => {
         createQueryBuilder: jest.fn().mockReturnValue(makeQueryBuilder([{ projectId, count: '2' }])),
       };
 
-      const service = new ProjectsService(
-        {} as any,
+      const service = new ProjectsService({} as any,
         projectRepoMock as any,
         taskRepoMock as any,
         assigneeRepoMock as any,
-        {} as any,
-      );
+        {} as any, trashMock() as any);
 
       // 17/09/2026: truyen permissions co PROJECT_CREATE (Manager/Org Admin) de bo qua scoping moi
       // them - test nay chi khoa lai shape enrich (completionRate/memberCount), khong lien quan
       // scoping (xem describe rieng "findAll/findById - scoping theo PROJECT_CREATE" ben duoi).
       // 26/10/2026: chi Org Admin (USER_MANAGE) con bo qua scoping - Manager nay theo phong ban.
-      const result = await service.findById(organizationId, projectId, 'caller-1', [
+      const result = await service.findById(organizationId, projectId, asCaller('caller-1', [
         PERMISSIONS.USER_MANAGE,
         PERMISSIONS.PROJECT_CREATE,
-      ]);
+      ]));
 
       // Cung shape ProjectListItem ma findAll() tra: { ...project, completionRate, memberCount }.
       expect(result).toMatchObject({
@@ -306,19 +313,17 @@ describe('ProjectsService', () => {
         createQueryBuilder: jest.fn().mockReturnValue(makeQueryBuilder([])),
       };
 
-      const service = new ProjectsService(
-        {} as any,
+      const service = new ProjectsService({} as any,
         projectRepoMock as any,
         taskRepoMock as any,
         assigneeRepoMock as any,
-        {} as any,
-      );
+        {} as any, trashMock() as any);
 
       // 26/10/2026: Org Admin (USER_MANAGE) - xem ghi chu o test tren.
-      const result = await service.findById(organizationId, projectId, 'caller-1', [
+      const result = await service.findById(organizationId, projectId, asCaller('caller-1', [
         PERMISSIONS.USER_MANAGE,
         PERMISSIONS.PROJECT_CREATE,
-      ]);
+      ]));
 
       expect(result).toMatchObject({ id: projectId, completionRate: 0, memberCount: 0 });
     });
@@ -383,20 +388,13 @@ describe('ProjectsService', () => {
         getRepository: jest.fn().mockReturnValue({ createQueryBuilder: jest.fn().mockReturnValue(makeQueryBuilder([{ projectId: 'project-1' }])) }),
       };
 
-      const service = new ProjectsService(
-        dataSourceMock as any,
+      const service = new ProjectsService(dataSourceMock as any,
         projectRepoMock as any,
         taskRepoMock as any,
         assigneeRepoMock as any,
-        {} as any,
-      );
+        {} as any, trashMock() as any);
 
-      const result = await service.findAll(
-        organizationId,
-        { page: 1, limit: 20 } as any,
-        employeeId,
-        employeePermissions,
-      );
+      const result = await service.findAll(organizationId, { page: 1, limit: 20 } as any, asCaller(employeeId, employeePermissions));
 
       // Chi con 'project-1' (thanh vien) va 'project-3' (tu tao) - 'project-2' bi loai vi
       // employee khong co lien quan gi (khong phai thanh vien/lead/nguoi tao).
@@ -417,20 +415,13 @@ describe('ProjectsService', () => {
         getRepository: jest.fn().mockReturnValue({ createQueryBuilder: jest.fn().mockReturnValue(makeQueryBuilder([])) }),
       };
 
-      const service = new ProjectsService(
-        dataSourceMock as any,
+      const service = new ProjectsService(dataSourceMock as any,
         projectRepoMock as any,
         {} as any,
         assigneeRepoMock as any,
-        {} as any,
-      );
+        {} as any, trashMock() as any);
 
-      const result = await service.findAll(
-        organizationId,
-        { page: 1, limit: 20 } as any,
-        employeeId,
-        employeePermissions,
-      );
+      const result = await service.findAll(organizationId, { page: 1, limit: 20 } as any, asCaller(employeeId, employeePermissions));
 
       expect(result.data).toEqual([]);
       expect(result.meta.total).toBe(0);
@@ -451,20 +442,13 @@ describe('ProjectsService', () => {
       const assigneeRepoMock = { createQueryBuilder: jest.fn().mockReturnValue(makeQueryBuilder([])) };
       const taskRepoMock = emptyStatsRepos();
 
-      const service = new ProjectsService(
-        {} as any,
+      const service = new ProjectsService({} as any,
         projectRepoMock as any,
         taskRepoMock as any,
         assigneeRepoMock as any,
-        {} as any,
-      );
+        {} as any, trashMock() as any);
 
-      const result = await service.findAll(
-        organizationId,
-        { page: 1, limit: 20 } as any,
-        'admin-1',
-        [PERMISSIONS.USER_MANAGE, ...managerPermissions],
-      );
+      const result = await service.findAll(organizationId, { page: 1, limit: 20 } as any, asCaller('admin-1', [PERMISSIONS.USER_MANAGE, ...managerPermissions]));
 
       expect(result.data.map((p) => p.id)).toEqual(['project-1', 'project-2']);
       // Khong goi getVisibleProjectIds() (khong co lenh doc "du an minh phu trach/tao" nao) -
@@ -491,16 +475,14 @@ describe('ProjectsService', () => {
         getRepository: jest.fn().mockReturnValue({ createQueryBuilder: jest.fn().mockReturnValue(makeQueryBuilder([])) }),
       };
 
-      const service = new ProjectsService(
-        dataSourceMock as any,
+      const service = new ProjectsService(dataSourceMock as any,
         projectRepoMock as any,
         {} as any,
         assigneeRepoMock as any,
-        {} as any,
-      );
+        {} as any, trashMock() as any);
 
       await expect(
-        service.findById(organizationId, 'project-2', employeeId, employeePermissions),
+        service.findById(organizationId, 'project-2', asCaller(employeeId, employeePermissions)),
       ).rejects.toThrow(NotFoundException);
     });
 
@@ -522,20 +504,13 @@ describe('ProjectsService', () => {
         getRepository: jest.fn().mockReturnValue({ createQueryBuilder: jest.fn().mockReturnValue(makeQueryBuilder([])) }),
       };
 
-      const service = new ProjectsService(
-        dataSourceMock as any,
+      const service = new ProjectsService(dataSourceMock as any,
         projectRepoMock as any,
         taskRepoMock as any,
         assigneeRepoMock as any,
-        {} as any,
-      );
+        {} as any, trashMock() as any);
 
-      const result = await service.findById(
-        organizationId,
-        'project-3',
-        employeeId,
-        employeePermissions,
-      );
+      const result = await service.findById(organizationId, 'project-3', asCaller(employeeId, employeePermissions));
 
       expect(result).toMatchObject({ id: 'project-3' });
     });
@@ -562,8 +537,8 @@ describe('ProjectsService', () => {
       const memberRepo = { createQueryBuilder: jest.fn().mockReturnValue(memberQb) };
       const dataSourceMock = { getRepository: jest.fn().mockImplementation((entity) => (entity === DimUser ? dimUserRepo : memberRepo)) };
 
-      const service = new ProjectsService(dataSourceMock as any, projectRepoMock as any, emptyStatsRepos() as any, assigneeRepoMock as any, {} as any);
-      const result = await service.findAll(organizationId, { page: 1, limit: 20 } as any, 'manager-1', managerPermissions, 'dept-1');
+      const service = new ProjectsService(dataSourceMock as any, projectRepoMock as any, emptyStatsRepos() as any, assigneeRepoMock as any, {} as any, trashMock() as any);
+      const result = await service.findAll(organizationId, { page: 1, limit: 20 } as any, asCaller('manager-1', managerPermissions, 'dept-1'));
 
       expect(result.data.map((p) => p.id).sort()).toEqual(['project-dept-lead', 'project-dept-member']);
       expect(memberQb.where).toHaveBeenCalledWith('member.userId IN (:...userIds)', { userIds: ['manager-1', 'dept-member-1'] });
@@ -582,7 +557,7 @@ describe('ProjectsService', () => {
         getRepository: jest.fn().mockReturnValue({ createQueryBuilder: jest.fn().mockReturnValue(makeQueryBuilder([])), find: memberFind }),
       };
 
-      const service = new ProjectsService(dataSourceMock as any, projectRepoMock as any, {} as any, assigneeRepoMock as any, {} as any);
+      const service = new ProjectsService(dataSourceMock as any, projectRepoMock as any, {} as any, assigneeRepoMock as any, {} as any, trashMock() as any);
 
       await expect(
         service.listMembers(organizationId, 'project-2', { userId: employeeId, permissions: employeePermissions, departmentId: null }),
@@ -606,7 +581,7 @@ describe('ProjectsService', () => {
         getRepository: jest.fn().mockImplementation((entity) => (entity === DimUser ? dimUserRepo : memberRepo)),
         transaction,
       };
-      const service = new ProjectsService(dataSourceMock as any, projectRepoMock as any, {} as any, assigneeRepoMock as any, {} as any);
+      const service = new ProjectsService(dataSourceMock as any, projectRepoMock as any, {} as any, assigneeRepoMock as any, {} as any, trashMock() as any);
       const caller = { userId: 'manager-2', permissions: managerPermissions, departmentId: 'dept-2' };
 
       await expect(service.addMember(organizationId, 'project-x', 'manager-2', 'manager-2', caller)).rejects.toThrow(NotFoundException);
@@ -620,8 +595,8 @@ describe('ProjectsService', () => {
     it('update(): Org Admin (USER_MANAGE) khong bi gioi han pham vi - ghi binh thuong, khong truy van pham vi', async () => {
       const project = { id: 'project-x', organizationId, leadUserId: null, name: 'A' };
       const projectRepoMock = { findOne: jest.fn().mockResolvedValue(project), save: jest.fn().mockImplementation((p) => Promise.resolve(p)) };
-      const service = new ProjectsService({} as any, projectRepoMock as any, {} as any, {} as any, {} as any);
-      const caller = { userId: 'admin-1', permissions: [PERMISSIONS.USER_MANAGE, PERMISSIONS.PROJECT_UPDATE], departmentId: null };
+      const service = new ProjectsService({} as any, projectRepoMock as any, {} as any, {} as any, {} as any, trashMock() as any);
+      const caller = { userId: 'admin-1', permissions: [PERMISSIONS.USER_MANAGE, PERMISSIONS.PROJECT_UPDATE], departmentId: null, dataScope: 'organization' as const };
 
       await service.update(organizationId, 'project-x', { name: 'B' } as any, 'admin-1', caller);
       expect(projectRepoMock.save).toHaveBeenCalledWith(expect.objectContaining({ name: 'B' }));
@@ -655,13 +630,11 @@ describe('ProjectsService', () => {
       };
       const outboxServiceMock = { record: jest.fn().mockResolvedValue(undefined) };
 
-      const service = new ProjectsService(
-        dataSourceMock as any,
+      const service = new ProjectsService(dataSourceMock as any,
         projectRepoMock as any,
         {} as any,
         {} as any,
-        outboxServiceMock as any,
-      );
+        outboxServiceMock as any, trashMock() as any);
 
       const result = await service.addMember(organizationId, projectId, actorId, userId);
 
@@ -688,13 +661,11 @@ describe('ProjectsService', () => {
       };
       const dataSourceMock = { getRepository: jest.fn().mockReturnValue(memberRepoMock) };
 
-      const service = new ProjectsService(
-        dataSourceMock as any,
+      const service = new ProjectsService(dataSourceMock as any,
         projectRepoMock as any,
         {} as any,
         {} as any,
-        {} as any,
-      );
+        {} as any, trashMock() as any);
 
       const result = await service.addMember(organizationId, projectId, actorId, userId);
 
@@ -713,7 +684,7 @@ describe('ProjectsService', () => {
         transaction: jest.fn(),
       };
       const outboxServiceMock = { record: jest.fn() };
-      const service = new ProjectsService(dataSourceMock as any, projectRepoMock as any, {} as any, {} as any, outboxServiceMock as any);
+      const service = new ProjectsService(dataSourceMock as any, projectRepoMock as any, {} as any, {} as any, outboxServiceMock as any, trashMock() as any);
 
       const error = await service.addMember(organizationId, projectId, actorId, 'user-org-khac').catch((e) => e);
 
@@ -725,13 +696,11 @@ describe('ProjectsService', () => {
 
     it('addMember: nem NotFoundException khi du an khong ton tai trong to chuc cua nguoi goi', async () => {
       const projectRepoMock = { findOne: jest.fn().mockResolvedValue(null) };
-      const service = new ProjectsService(
-        { getRepository: jest.fn() } as any,
+      const service = new ProjectsService({ getRepository: jest.fn() } as any,
         projectRepoMock as any,
         {} as any,
         {} as any,
-        {} as any,
-      );
+        {} as any, trashMock() as any);
 
       await expect(service.addMember(organizationId, projectId, actorId, userId)).rejects.toThrow(
         NotFoundException,
@@ -752,13 +721,11 @@ describe('ProjectsService', () => {
       };
       const outboxServiceMock = { record: jest.fn().mockResolvedValue(undefined) };
 
-      const service = new ProjectsService(
-        dataSourceMock as any,
+      const service = new ProjectsService(dataSourceMock as any,
         projectRepoMock as any,
         {} as any,
         openTasksRepo(0) as any,
-        outboxServiceMock as any,
-      );
+        outboxServiceMock as any, trashMock() as any);
 
       await service.removeMember(organizationId, projectId, userId, actorId);
 
@@ -775,7 +742,7 @@ describe('ProjectsService', () => {
       const memberRepoMock = { findOne: jest.fn().mockResolvedValue({ id: 'member-1', projectId, userId }) };
       const dataSourceMock = { getRepository: jest.fn().mockReturnValue(memberRepoMock), transaction: jest.fn() };
       const assigneeRepo = openTasksRepo(2);
-      const service = new ProjectsService(dataSourceMock as any, projectRepoMock as any, {} as any, assigneeRepo as any, {} as any);
+      const service = new ProjectsService(dataSourceMock as any, projectRepoMock as any, {} as any, assigneeRepo as any, {} as any, trashMock() as any);
 
       await expect(service.removeMember(organizationId, projectId, userId, actorId)).rejects.toMatchObject({
         status: 409,
@@ -792,13 +759,11 @@ describe('ProjectsService', () => {
       const memberRepoMock = { findOne: jest.fn(), remove: jest.fn() };
       const dataSourceMock = { getRepository: jest.fn().mockReturnValue(memberRepoMock) };
 
-      const service = new ProjectsService(
-        dataSourceMock as any,
+      const service = new ProjectsService(dataSourceMock as any,
         projectRepoMock as any,
         {} as any,
         {} as any,
-        {} as any,
-      );
+        {} as any, trashMock() as any);
 
       await expect(service.removeMember(organizationId, projectId, userId, actorId)).rejects.toThrow(
         BadRequestException,
@@ -844,20 +809,13 @@ describe('ProjectsService', () => {
       const taskRepoMock = { createQueryBuilder: jest.fn().mockReturnValue(makeQueryBuilder([])) };
       const dataSourceMock = { getRepository: jest.fn().mockReturnValue(memberRepoMock) };
 
-      const service = new ProjectsService(
-        dataSourceMock as any,
+      const service = new ProjectsService(dataSourceMock as any,
         projectRepoMock as any,
         taskRepoMock as any,
         assigneeRepoMock as any,
-        {} as any,
-      );
+        {} as any, trashMock() as any);
 
-      const result = await service.findAll(
-        organizationId,
-        { page: 1, limit: 20 } as any,
-        employeeId,
-        [PERMISSIONS.PROJECT_VIEW],
-      );
+      const result = await service.findAll(organizationId, { page: 1, limit: 20 } as any, asCaller(employeeId, [PERMISSIONS.PROJECT_VIEW]));
 
       expect(result.data.map((p) => p.id)).toEqual(['project-9']);
     });

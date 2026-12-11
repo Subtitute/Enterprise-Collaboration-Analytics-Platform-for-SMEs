@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { useUserNameMap } from '@/hooks/useOrgUsers';
 import { useDepartmentsQuery } from '@/features/admin/hooks';
-import { useAuthStore } from '@/stores/auth.store';
+import { useAuthStore, useDataScope } from '@/stores/auth.store';
 import { CheckInCamera } from './components/CheckInCamera';
 import type { CheckInLocation } from './components/CheckInCamera';
 import { AttendanceAdjustmentModal } from './components/AttendanceAdjustmentModal';
@@ -61,7 +61,7 @@ export function AttendancePage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [cameraMode, setCameraMode] = useState<'checkin' | 'checkout' | null>(null);
-  const [orgSubTab, setOrgSubTab] = useState<'timesheet' | 'log' | 'exceptions' | 'adjustments' | 'overtime'>('timesheet');
+  const [orgSubTab, setOrgSubTab] = useState<'timesheet' | 'log' | 'exceptions' | 'roster' | 'adjustments' | 'overtime'>('timesheet');
 
   // Modal states for extensions
   const [viewingPhoto, setViewingPhoto] = useState<ViewingPhotoTarget | null>(null);
@@ -108,10 +108,14 @@ export function AttendancePage() {
   // 26/10/2026: Manager chi xem/duyet trong phong ban cua minh (backend HRM ep pham vi nay) - bang cong
   // chi liet ke thanh vien phong ban (khong hien ca to chuc voi toan "vang"), danh sach cho duyet bo don
   // cua chinh minh (khong tu duyet - backend tra 403 SELF_APPROVAL_FORBIDDEN). Org Admin giu nguyen.
-  const isOrgScope = permissions.includes(PERMISSIONS.USER_MANAGE);
-  const scopedOrgUsers = useMemo(
-    () => (isOrgScope ? orgUsers : orgUsers.filter((u) => u.departmentId && u.departmentId === currentUser?.departmentId)),
-    [isOrgScope, orgUsers, currentUser?.departmentId],
+  // 08/12/2026: pham vi lay tu vai tro (JWT) - truong phong thay ca nhan vien cac phong con trong pham vi.
+  const { dataScope, departmentIds: scopeDepartmentIds } = useDataScope();
+  const isOrgScope = dataScope === 'organization';
+  const scopedOrgUsers = useMemo(() => {
+    if (isOrgScope) return orgUsers;
+    const inScope = scopeDepartmentIds.length ? scopeDepartmentIds : currentUser?.departmentId ? [currentUser.departmentId] : [];
+    return orgUsers.filter((u) => u.departmentId && inScope.includes(u.departmentId));
+  }, [isOrgScope, orgUsers, scopeDepartmentIds, currentUser?.departmentId],
   );
 
   // 04/11/2026: bang cong thang do may chu tinh (useTimesheetQuery trong MonthlyTimesheetTable) nen khong con nap
@@ -159,7 +163,7 @@ export function AttendancePage() {
   // khong thay tab 'timesheet'/'log' nao ca - tu chuyen sang tab DAU TIEN ho thuc su xem duoc
   // ngay khi xac dinh duoc quyen (tranh dung "mac ket" o 1 tab rong/an).
   useEffect(() => {
-    if (orgSubTab === 'timesheet' || orgSubTab === 'log' || orgSubTab === 'exceptions') {
+    if (orgSubTab === 'timesheet' || orgSubTab === 'log' || orgSubTab === 'exceptions' || orgSubTab === 'roster') {
       if (canViewAll) return;
     } else if (orgSubTab === 'adjustments') {
       if (canViewAdjustments) return;

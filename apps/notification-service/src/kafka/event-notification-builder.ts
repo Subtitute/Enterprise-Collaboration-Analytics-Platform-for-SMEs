@@ -1,7 +1,12 @@
 import {
   AttendanceAdjustmentApprovedPayload,
+  AttendanceAdjustmentCreatedPayload,
+  LeaveRequestCancelledPayload,
+  LeaveRequestCreatedPayload,
+  OvertimeRequestCreatedPayload,
   AttendanceAdjustmentRejectedPayload,
   CalendarEventCreatedPayload,
+  ContractExpiringPayload,
   DealStage,
   DealStageChangedPayload,
   DocumentSharedPayload,
@@ -10,7 +15,9 @@ import {
   LeaveRequestApprovedPayload,
   LeaveRequestRejectedPayload,
   OvertimeRequestApprovedPayload,
+  OffboardingDecidedPayload,
   OvertimeRequestRejectedPayload,
+  PayslipIssuedPayload,
   TaskAssignedPayload,
   TaskStatus,
   TaskStatusChangedPayload,
@@ -189,6 +196,48 @@ export function buildNotificationFromEvent(event: DomainEvent): NotificationDraf
       };
     }
 
+    // 10/12/2026: tinh luong, hop dong lao dong, nghi viec - payload da mang dung 1 nguoi nhan (userId).
+    case EVENT_TYPES.PAYSLIP_ISSUED: {
+      const payload = event.payload as unknown as PayslipIssuedPayload;
+      if (!payload?.userId) return null;
+      return {
+        userId: payload.userId,
+        type: EVENT_TYPES.PAYSLIP_ISSUED,
+        title: 'Đã có phiếu lương',
+        message: `Phiếu lương tháng ${payload.month} của bạn đã được phát hành.`,
+        payload: { payslipId: payload.payslipId, month: payload.month },
+      };
+    }
+
+    case EVENT_TYPES.CONTRACT_EXPIRING: {
+      const payload = event.payload as unknown as ContractExpiringPayload;
+      if (!payload?.userId) return null;
+      const own = payload.userId === payload.employeeUserId;
+      return {
+        userId: payload.userId,
+        type: EVENT_TYPES.CONTRACT_EXPIRING,
+        title: 'Hợp đồng lao động sắp hết hạn',
+        message: own
+          ? `Hợp đồng ${payload.contractNumber} của bạn hết hạn ngày ${payload.endDate} (còn ${payload.daysLeft} ngày).`
+          : `Hợp đồng ${payload.contractNumber} hết hạn ngày ${payload.endDate} (còn ${payload.daysLeft} ngày) - cần gia hạn hoặc thông báo không gia hạn.`,
+        payload: { contractId: payload.contractId, employeeUserId: payload.employeeUserId, endDate: payload.endDate },
+      };
+    }
+
+    case EVENT_TYPES.OFFBOARDING_APPROVED:
+    case EVENT_TYPES.OFFBOARDING_REJECTED: {
+      const payload = event.payload as unknown as OffboardingDecidedPayload;
+      if (!payload?.userId) return null;
+      const approved = event.eventType === EVENT_TYPES.OFFBOARDING_APPROVED;
+      return {
+        userId: payload.userId,
+        type: event.eventType,
+        title: approved ? 'Đơn nghỉ việc đã được duyệt' : 'Đơn nghỉ việc bị từ chối',
+        message: approved ? `Đơn nghỉ việc của bạn đã được duyệt, ngày làm việc cuối: ${payload.lastWorkingDate}.` : 'Đơn nghỉ việc của bạn đã bị từ chối.',
+        payload: { offboardingId: payload.offboardingId, actorId: payload.actorId },
+      };
+    }
+
     // 22/09/2026: thong bao cho nguoi phu trach du an (leadUserId) khi 1 Task chuyen sang DONE -
     // chi xu ly khi toStatus === TaskStatus.DONE (mirror DEAL_STAGE_CHANGED o tren, khong thong
     // bao MOI lan doi trang thai). leadUserId duoc dinh kem san trong payload boi
@@ -245,6 +294,87 @@ export function buildBroadcastNotificationTemplate(event: DomainEvent): Omit<Not
           startDate: payload.startDate,
           endDate: payload.endDate,
           actorId: payload.actorId,
+        },
+      };
+    }
+
+    default:
+      return null;
+  }
+}
+
+/** 10/12/2026: 'YYYY-MM-DD' -> 'dd/mm/yyyy' cho noi dung thong bao. */
+const viDate = (date: string): string => (/^\d{4}-\d{2}-\d{2}$/.test(date ?? '') ? `${date.slice(8, 10)}/${date.slice(5, 7)}/${date.slice(0, 4)}` : date);
+
+/** 10/12/2026: mo ta khoang nghi kem nua ngay, vd "buổi chiều 15/12/2026", "từ chiều 14/12/2026 đến sáng 16/12/2026". */
+function leaveRangeText(p: { startDate: string; endDate: string; startAfternoon?: boolean; endMorning?: boolean }): string {
+  if (p.startDate === p.endDate) {
+    if (p.endMorning) return `buổi sáng ${viDate(p.startDate)}`;
+    if (p.startAfternoon) return `buổi chiều ${viDate(p.startDate)}`;
+    return `ngày ${viDate(p.startDate)}`;
+  }
+  return `từ ${p.startAfternoon ? 'chiều ' : ''}${viDate(p.startDate)} đến ${p.endMorning ? 'sáng ' : ''}${viDate(p.endDate)}`;
+}
+
+/**
+ * 10/12/2026: thong bao cho NGUOI DUYET khi co don moi (nghi phep, lam them, giai trinh) hoac don bi huy. Ham
+ * thuan chi tra ve mau + nguoi gui don; KafkaConsumerService tim Quan ly truc tiep (truong phong gan nhat theo cay
+ * phong ban, khac nguoi gui, con hoat dong) roi dien userId.
+ */
+export function buildApproverNotificationTemplate(event: DomainEvent): { requesterId: string; template: Omit<NotificationDraft, 'userId'> } | null {
+  switch (event.eventType) {
+    case EVENT_TYPES.LEAVE_REQUEST_CREATED: {
+      const payload = event.payload as unknown as LeaveRequestCreatedPayload;
+      if (!payload?.userId) return null;
+      return {
+        requesterId: payload.userId,
+        template: {
+          type: EVENT_TYPES.LEAVE_REQUEST_CREATED,
+          title: 'Có đơn nghỉ phép mới cần duyệt',
+          message: `Một nhân viên trong phòng bạn phụ trách xin nghỉ ${leaveRangeText(payload)}.`,
+          payload: { leaveRequestId: payload.leaveRequestId, requesterId: payload.userId, startDate: payload.startDate, endDate: payload.endDate },
+        },
+      };
+    }
+
+    case EVENT_TYPES.LEAVE_REQUEST_CANCELLED: {
+      const payload = event.payload as unknown as LeaveRequestCancelledPayload;
+      if (!payload?.userId) return null;
+      return {
+        requesterId: payload.userId,
+        template: {
+          type: EVENT_TYPES.LEAVE_REQUEST_CANCELLED,
+          title: 'Đơn nghỉ phép đã được hủy',
+          message: `Nhân viên đã tự hủy đơn nghỉ từ ${viDate(payload.startDate)} đến ${viDate(payload.endDate)}${payload.wasApproved ? ' (đơn đã được duyệt trước đó)' : ''}.`,
+          payload: { leaveRequestId: payload.leaveRequestId, requesterId: payload.userId, wasApproved: payload.wasApproved },
+        },
+      };
+    }
+
+    case EVENT_TYPES.OVERTIME_REQUEST_CREATED: {
+      const payload = event.payload as unknown as OvertimeRequestCreatedPayload;
+      if (!payload?.userId) return null;
+      return {
+        requesterId: payload.userId,
+        template: {
+          type: EVENT_TYPES.OVERTIME_REQUEST_CREATED,
+          title: 'Có đăng ký làm thêm giờ mới cần duyệt',
+          message: `Một nhân viên trong phòng bạn phụ trách đăng ký làm thêm ${payload.estimatedHours} giờ ngày ${viDate(payload.workDate)}.`,
+          payload: { overtimeRequestId: payload.overtimeRequestId, requesterId: payload.userId, workDate: payload.workDate },
+        },
+      };
+    }
+
+    case EVENT_TYPES.ATTENDANCE_ADJUSTMENT_CREATED: {
+      const payload = event.payload as unknown as AttendanceAdjustmentCreatedPayload;
+      if (!payload?.userId) return null;
+      return {
+        requesterId: payload.userId,
+        template: {
+          type: EVENT_TYPES.ATTENDANCE_ADJUSTMENT_CREATED,
+          title: 'Có giải trình chấm công mới cần duyệt',
+          message: `Một nhân viên trong phòng bạn phụ trách gửi giải trình chấm công ngày ${viDate(payload.workDate)}.`,
+          payload: { attendanceAdjustmentId: payload.attendanceAdjustmentId, requesterId: payload.userId, workDate: payload.workDate },
         },
       };
     }

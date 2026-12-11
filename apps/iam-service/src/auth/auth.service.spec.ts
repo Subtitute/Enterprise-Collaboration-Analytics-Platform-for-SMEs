@@ -57,17 +57,18 @@ describe('AuthService.login', () => {
       create: jest.fn((v: object) => v),
       save: jest.fn().mockResolvedValue({ id: 'rt1' }),
     };
-    const redisService = {
-      getFailedLoginAttempts: jest.fn().mockResolvedValue(options.attempts ?? 0),
-      incrementFailedLoginAttempts: jest.fn().mockResolvedValue((options.attempts ?? 0) + 1),
-      resetFailedLoginAttempts: jest.fn().mockResolvedValue(undefined),
+    const revocationService = {
+      failedLoginAttempts: jest.fn().mockResolvedValue(options.attempts ?? 0),
+      recordFailedLogin: jest.fn().mockResolvedValue((options.attempts ?? 0) + 1),
+      resetFailedLogins: jest.fn().mockResolvedValue(undefined),
     };
     const jwtService = { signAsync: jest.fn().mockResolvedValue('signed-token') };
     const configService = {
       get: jest.fn((key: string) => (key === 'jwt.refreshExpiresIn' ? '7d' : 'dummy')),
     };
     const service = new AuthService(
-      {} as never, // dataSource - khong dung trong login()
+      // 08/12/2026: login() doc cay phong ban de ky departmentIds vao JWT.
+      { getRepository: () => ({ find: jest.fn().mockResolvedValue([]) }) } as never,
       userRepo as never,
       refreshTokenRepo as never,
       {} as never, // passwordResetTokenRepo - khong dung trong login()
@@ -75,18 +76,18 @@ describe('AuthService.login', () => {
       {} as never, // rolesService - khong dung trong login()
       jwtService as never,
       configService as never,
-      redisService as never,
+      revocationService as never,
       {} as never, // emailService - khong dung trong login()
     );
-    return { service, userRepo, redisService };
+    return { service, userRepo, revocationService };
   }
 
   it('dang nhap thanh cong: xoa bo dem loi (khong de nguoi dung hop le bi khoa oan vi lan go nham truoc do)', async () => {
-    const { service, redisService } = buildService();
+    const { service, revocationService } = buildService();
     const result = await service.login({ email, password: rawPassword } as LoginDto);
     expect(result.user.email).toBe(email);
-    expect(redisService.resetFailedLoginAttempts).toHaveBeenCalledWith(email);
-    expect(redisService.incrementFailedLoginAttempts).not.toHaveBeenCalled();
+    expect(revocationService.resetFailedLogins).toHaveBeenCalledWith(email);
+    expect(revocationService.recordFailedLogin).not.toHaveBeenCalled();
   });
 
   // 25/08/2026: fix code review (phat hien qua dot ra soat bao mat lan 3) - truoc ban sua nay,
@@ -102,7 +103,7 @@ describe('AuthService.login', () => {
   });
 
   it('to chuc da bi Super Admin khoa (Organization.isActive = false): tu choi GIONG HET sai mat khau (khong lo thong tin)', async () => {
-    const { service, redisService } = buildService({
+    const { service, revocationService } = buildService({
       user: {
         id: 'u1',
         email,
@@ -114,26 +115,26 @@ describe('AuthService.login', () => {
       },
     });
     await expect(service.login({ email, password: rawPassword } as LoginDto)).rejects.toThrow(UnauthorizedException);
-    expect(redisService.incrementFailedLoginAttempts).toHaveBeenCalledWith(email, 15 * 60);
+    expect(revocationService.recordFailedLogin).toHaveBeenCalledWith(email, 15 * 60);
   });
 
   it('sai mat khau: tang bo dem loi, van nem UnauthorizedException/INVALID_CREDENTIALS nhu truoc', async () => {
-    const { service, redisService } = buildService();
+    const { service, revocationService } = buildService();
     await expect(service.login({ email, password: 'sai-mat-khau' } as LoginDto)).rejects.toThrow(
       UnauthorizedException,
     );
-    expect(redisService.incrementFailedLoginAttempts).toHaveBeenCalledWith(email, 15 * 60);
+    expect(revocationService.recordFailedLogin).toHaveBeenCalledWith(email, 15 * 60);
   });
 
   it('tai khoan khong ton tai: van tang bo dem (giu nguyen nhanh lam phang thoi gian phan hoi)', async () => {
-    const { service, redisService, userRepo } = buildService({ user: null });
+    const { service, revocationService, userRepo } = buildService({ user: null });
     await expect(service.login({ email, password: 'bat-ky' } as LoginDto)).rejects.toThrow(UnauthorizedException);
     expect(userRepo.findOne).toHaveBeenCalled();
-    expect(redisService.incrementFailedLoginAttempts).toHaveBeenCalledWith(email, 15 * 60);
+    expect(revocationService.recordFailedLogin).toHaveBeenCalledWith(email, 15 * 60);
   });
 
   it('da vuot qua nguong (5 lan): tu choi NGAY voi 429/TOO_MANY_LOGIN_ATTEMPTS, KHONG truy van DB', async () => {
-    const { service, redisService, userRepo } = buildService({ attempts: 5 });
+    const { service, revocationService, userRepo } = buildService({ attempts: 5 });
     let caught: HttpException | undefined;
     try {
       await service.login({ email, password: 'bat-ky' } as LoginDto);
@@ -144,13 +145,13 @@ describe('AuthService.login', () => {
     expect(caught?.getStatus()).toBe(429);
     expect((caught?.getResponse() as { errorCode: string }).errorCode).toBe(ERROR_CODES.TOO_MANY_LOGIN_ATTEMPTS);
     expect(userRepo.findOne).not.toHaveBeenCalled();
-    expect(redisService.incrementFailedLoginAttempts).not.toHaveBeenCalled();
+    expect(revocationService.recordFailedLogin).not.toHaveBeenCalled();
   });
 
-  it('chuan hoa email ve chu thuong truoc khi dung lam khoa Redis (khong de "User@X" va "user@x" tinh la 2 tai khoan khac nhau)', async () => {
-    const { service, redisService } = buildService();
+  it('chuan hoa email ve chu thuong truoc khi dung lam khoa bo dem (khong de "User@X" va "user@x" tinh la 2 tai khoan khac nhau)', async () => {
+    const { service, revocationService } = buildService();
     await service.login({ email: 'User@Demo-SME.vn', password: rawPassword } as LoginDto);
-    expect(redisService.getFailedLoginAttempts).toHaveBeenCalledWith('user@demo-sme.vn');
+    expect(revocationService.failedLoginAttempts).toHaveBeenCalledWith('user@demo-sme.vn');
   });
 });
 
@@ -214,7 +215,7 @@ describe('AuthService.forgotPassword / resetPassword', () => {
       {} as never, // rolesService - khong dung trong forgotPassword()/resetPassword()
       jwtService as never,
       configService as never,
-      {} as never, // redisService - khong dung trong forgotPassword()/resetPassword()
+      {} as never, // revocationService - khong dung trong forgotPassword()/resetPassword()
       emailService as never,
     );
     return { service, userRepo, passwordResetTokenRepo, managerMock, dataSource, jwtService, emailService };

@@ -8,6 +8,7 @@ import { LeaveRequest } from '../entities/leave-request.entity';
 import { OvertimeRequest } from '../entities/overtime-request.entity';
 import { TimesheetEntry } from '../entities/timesheet-entry.entity';
 import { TimesheetPeriod } from '../entities/timesheet-period.entity';
+import { PayrollRun } from '../entities/payroll-run.entity';
 import { periodLockKey } from '../work-calendar/period-lock.service';
 import { WorkScheduleRules, addDays, buildCalendarBook } from '../work-calendar/work-calendar.util';
 import { TimesheetMonthResult, computeMonth } from './timesheet-calculator';
@@ -23,8 +24,9 @@ describe('TimesheetsService', () => {
   const DEPT = 'dept-1';
   const PAST_MONTH = '2026-01';
 
-  const admin = { userId: ADMIN, permissions: [PERMISSIONS.USER_MANAGE, PERMISSIONS.ATTENDANCE_VIEW], departmentId: null };
-  const manager = { userId: MANAGER, permissions: [PERMISSIONS.ATTENDANCE_VIEW, PERMISSIONS.ATTENDANCE_ADJUSTMENT_APPROVE], departmentId: DEPT };
+  // 08/12/2026: pham vi du lieu gan vao vai tro (dataScope).
+  const admin = { userId: ADMIN, permissions: [PERMISSIONS.USER_MANAGE, PERMISSIONS.ATTENDANCE_VIEW], departmentId: null, dataScope: 'organization' as const };
+  const manager = { userId: MANAGER, permissions: [PERMISSIONS.ATTENDANCE_VIEW, PERMISSIONS.ATTENDANCE_ADJUSTMENT_APPROVE], departmentId: DEPT, dataScope: 'department' as const };
 
   const schedule: WorkScheduleRules = { workingWeekdays: [1, 2, 3, 4, 5], workStart: '08:30', workEnd: '17:30', lateGraceMinutes: 0, earlyLeaveGraceMinutes: 0, breakMinutes: 60 };
   const dimUsers = () => [
@@ -35,7 +37,7 @@ describe('TimesheetsService', () => {
   ];
 
   /** Du lieu thang gia lap, loc dung theo dieu kien `where` ma service gui xuong. */
-  function setup(data: { period?: unknown; attendances?: unknown[]; leaves?: unknown[]; overtimes?: unknown[]; entries?: unknown[]; pending?: { leave?: number; overtime?: number; adjustment?: number }; users?: any[] } = {}) {
+  function setup(data: { period?: unknown; attendances?: unknown[]; leaves?: unknown[]; overtimes?: unknown[]; entries?: unknown[]; pending?: { leave?: number; overtime?: number; adjustment?: number }; users?: any[]; hasPayroll?: boolean } = {}) {
     const users = data.users ?? dimUsers();
     const inScope = (rows: any[], where: any) => (where?.userId?.value ? rows.filter((row) => where.userId.value.includes(row.userId)) : rows);
     const tx = {
@@ -63,10 +65,16 @@ describe('TimesheetsService', () => {
       save: jest.fn(async (entity: unknown) => entity),
       upsert: jest.fn().mockResolvedValue(undefined),
       delete: jest.fn().mockResolvedValue(undefined),
+      // 10/12/2026: mo khoa kiem tra ky luong da tinh tu bang cong.
+      exists: jest.fn(async (entity: unknown) => entity === PayrollRun && !!data.hasPayroll),
     };
-    const dimRepo = { find: jest.fn(async (options: any) => users.filter((user) => user.departmentId === options.where.departmentId)) };
+    const dimRepo = { find: jest.fn(async (options: any) => users.filter((user) => options.where.departmentId.value.includes(user.departmentId))) };
     const dataSource = { manager: tx, transaction: jest.fn((work: any) => work(tx)), getRepository: jest.fn().mockReturnValue(dimRepo) };
-    const workCalendarService = { loadBook: jest.fn(async (_org: string, from: string, to: string) => buildCalendarBook(schedule, [], from, to)) };
+    // 11/12/2026: loadUserBooks - moi nguoi cung lich mac dinh trong test.
+    const workCalendarService = {
+      loadBook: jest.fn(async (_org: string, from: string, to: string) => buildCalendarBook(schedule, [], from, to)),
+      loadUserBooks: jest.fn(async (_org: string, ids: string[], from: string, to: string) => new Map(ids.map((id) => [id, buildCalendarBook(schedule, [], from, to)]))),
+    };
     const periodLockService = { assertOpen: jest.fn().mockResolvedValue(undefined) };
     const service = new TimesheetsService(dataSource as any, workCalendarService as any, periodLockService as any);
     return { service, tx, dataSource, workCalendarService, periodLockService };
@@ -126,6 +134,8 @@ describe('TimesheetsService', () => {
           'userId',
           'departmentId',
           'joinedAt',
+          'leftAt',
+          'standardDays',
           'actualDays',
           'offDayWorkDays',
           'paidLeaveDays',
@@ -500,6 +510,16 @@ describe('TimesheetsService', () => {
       const notLocked = { status: 409, response: expect.objectContaining({ errorCode: ERROR_CODES.TIMESHEET_PERIOD_NOT_LOCKED }) };
       await expect(setup().service.unlock(org, PAST_MONTH, ADMIN, { reason: 'x' })).rejects.toMatchObject(notLocked);
       await expect(setup({ period: { status: 'OPEN' } }).service.unlock(org, PAST_MONTH, ADMIN, { reason: 'x' })).rejects.toMatchObject(notLocked);
+    });
+
+    // 10/12/2026: bang cong da dung de tinh luong thi khong mo khoa duoc (phieu luong se lech bang cong).
+    it('da co ky luong cua thang -> 409 TIMESHEET_PERIOD_HAS_PAYROLL', async () => {
+      const { service, tx } = setup({ period: lockedPeriod(), hasPayroll: true });
+      await expect(service.unlock(org, PAST_MONTH, ADMIN, { reason: 'x' })).rejects.toMatchObject({
+        status: 409,
+        response: expect.objectContaining({ errorCode: ERROR_CODES.TIMESHEET_PERIOD_HAS_PAYROLL }),
+      });
+      expect(tx.save).not.toHaveBeenCalled();
     });
 
     it('sau khi mo khoa: tinh lai truc tiep, dong sua tay van co hieu luc', async () => {

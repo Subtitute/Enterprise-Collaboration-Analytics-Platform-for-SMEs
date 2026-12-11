@@ -1,4 +1,4 @@
-import { IsDateString, IsEnum, IsNotEmpty, IsOptional, IsString } from 'class-validator';
+import { IsBoolean, IsDateString, IsEnum, IsNotEmpty, IsOptional, IsString } from 'class-validator';
 import { LeaveType } from '@app/common-dto';
 
 /** Tao yeu cau nghi phep moi - Technical_Spec.md muc 17. */
@@ -18,4 +18,13 @@ export class CreateLeaveRequestDto {
   @IsOptional()
   @IsEnum(LeaveType, { message: 'Loại nghỉ phép không hợp lệ' })
   leaveType?: LeaveType;
+
+  // 10/12/2026: nghi nua ngay - xem leave-days.util.ts.
+  @IsOptional()
+  @IsBoolean({ message: 'Lựa chọn nửa ngày không hợp lệ' })
+  startAfternoon?: boolean;
+
+  @IsOptional()
+  @IsBoolean({ message: 'Lựa chọn nửa ngày không hợp lệ' })
+  endMorning?: boolean;
 }

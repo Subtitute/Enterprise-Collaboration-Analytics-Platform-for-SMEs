@@ -69,6 +69,9 @@ describe('NewLeaveRequestModal - loại nghỉ và số ngày làm việc từ m
       endDate: '2099-01-07',
       reason: 'Ốm nằm viện',
       leaveType: 'SICK',
+      // 10/12/2026: mac dinh nghi ca ngay (khong chon nua ngay).
+      startAfternoon: false,
+      endMorning: false,
     });
   });
 

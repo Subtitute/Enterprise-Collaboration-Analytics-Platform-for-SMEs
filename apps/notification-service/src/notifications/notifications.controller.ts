@@ -1,6 +1,7 @@
 import { Controller, Get, Param, Patch, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '@app/common-guard';
+import { AuthContext } from '@app/common-dto';
 import { NotificationsService } from './notifications.service';
 import { ListNotificationsQueryDto } from './dto/list-notifications-query.dto';
 
@@ -14,12 +15,12 @@ export class NotificationsController {
   findAll(
     @CurrentUser('organizationId') organizationId: string,
     @CurrentUser('userId') userId: string,
-    // 23/09/2026: pham vi hien thi (to chuc/phong ban/ca nhan) suy ra tu permissions cua nguoi
-    // goi - xem NotificationsService.resolveVisibleUserIds().
-    @CurrentUser('permissions') permissions: string[],
+    // 23/09/2026: pham vi hien thi (to chuc/phong ban/ca nhan) - xem NotificationsService.resolveVisibleUserIds().
+    // 08/12/2026: truyen ca ngu canh nguoi goi (pham vi du lieu cua vai tro) thay vi permissions.
+    @CurrentUser() caller: AuthContext,
     @Query() query: ListNotificationsQueryDto,
   ) {
-    return this.notificationsService.findForUser(organizationId, userId, permissions, query);
+    return this.notificationsService.findForUser(organizationId, userId, caller, query);
   }
 
   // Khai bao TRUOC ':id/read' de tranh nham lan - du Nest phan biet duoc theo so segment

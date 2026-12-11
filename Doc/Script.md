@@ -245,8 +245,3 @@ Việc này không cần quyết định ngay — chỉ cần ghi nhận trướ
 - ~~**Vai trò cụ thể của Thiều Quang Thành:** cần trao đổi thêm giữa cả nhóm rồi cập nhật lại §3.3 và bảng ở §6.~~ — **đã chốt 25/10/2026:** xem §3.3 (phần đã làm) và §3.4 (gói việc), bảng §6 đã cập nhật.
 - **Nền tảng cho ứng dụng đồng bộ dữ liệu (§7):** chưa quyết định (di động/desktop, framework cụ thể).
 - **Branch protection cho `main` (§4):** nên bật trước khi Thành mở Pull Request đầu tiên, để CI xanh là điều kiện bắt buộc khi merge.
-
-## Lịch sử thay đổi tài liệu
-
-- **12/08/2026** — Khởi tạo tài liệu (bản nháp v1, ngày đưa lên Git): phân công Quang/Tiến, phân công tạm thời cho Thành (CDC + dự báo xu hướng), quy trình Git, ranh giới module.
-- **25/10/2026 (merge `test-cdc` + giao việc cho Thành)** — Bản v2. §1/§3.3: ghi nhận phần CDC Thành đã xây dựng trên nhánh `test-cdc` (05/09 và 25/09/2026), 2 lỗi cấu hình đã sửa khi merge (`51dcf6b`), 9 vấn đề sửa sau rà soát chéo (`775c518`) và trạng thái đã xác minh sống. §3.4 mới: 5 gói việc có mục tiêu, phạm vi, file, sản phẩm, tiêu chí nghiệm thu, mức ưu tiên, kèm quy tắc làm việc. §4/§6/§9 cập nhật nhánh làm việc, quyền phụ trách `infra/debezium/`, `scripts/cdc-*`, `perf/`, `e2e/`. Chi tiết: `RevisionHistory.md` mục 25/10/2026 (tiếp).

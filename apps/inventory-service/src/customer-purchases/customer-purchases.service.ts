@@ -1,3 +1,5 @@
+// 10/12/2026: thung rac dung chung.
+import { TrashService } from '@app/common-guard';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, FindOptionsWhere, Repository } from 'typeorm';
@@ -39,6 +41,8 @@ export class CustomerPurchasesService {
     @InjectRepository(Warehouse) private readonly warehouseRepo: Repository<Warehouse>,
     private readonly stockService: StockService,
     private readonly outboxService: OutboxService,
+    // 10/12/2026: thung rac - xem trash/inventory-trash.ts.
+    private readonly trashService: TrashService,
   ) {}
 
   /**
@@ -133,6 +137,8 @@ export class CustomerPurchasesService {
         unitPrice: purchase.unitPriceAtPurchase,
         purchasedAt: purchase.purchasedAt,
         actorId,
+        // 10/12/2026: ten san pham cho hoa don nhap cua accounting-service.
+        productName: product.name,
       };
       await this.outboxService.record(manager, {
         eventType: EVENT_TYPES.CUSTOMER_PURCHASE_CREATED,
@@ -171,6 +177,8 @@ export class CustomerPurchasesService {
     }
 
     await this.dataSource.transaction(async (manager) => {
+      // 10/12/2026: chup giao dich vao thung rac (khoi phuc se tru lai ton kho).
+      await this.trashService.record(manager, { organizationId, entityType: 'customer_purchase', entityId: id, title: `${purchase.quantity} x ${purchase.productId}`, snapshot: { purchase }, deletedBy: actorId });
       if (purchase.warehouseId) {
         await this.stockService.recordMovementInTransaction(manager, {
           organizationId,

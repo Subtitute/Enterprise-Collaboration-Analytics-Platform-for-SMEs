@@ -44,6 +44,7 @@ describe('AttendanceService', () => {
     managerMock?: { create: jest.Mock; save: jest.Mock };
     configServiceMock?: { get: jest.Mock };
     calendarEventsServiceMock?: { findHolidayForDate: jest.Mock };
+    rosteredShiftId?: string;
   }) {
     // 22/08/2026: them findOne mac dinh cho managerMock (uy quyen lai attendanceRepoMock.findOne())
     // - can cho checkOut() sau khi sua rieng ra soat (doc lai voi khoa pessimistic_write BEN TRONG
@@ -57,7 +58,9 @@ describe('AttendanceService', () => {
         save: jest.fn((entity: unknown) => Promise.resolve(entity)),
         findOne: jest.fn(() => opts.attendanceRepoMock.findOne()),
       } as { create: jest.Mock; save: jest.Mock; findOne: jest.Mock });
-    const dataSourceMock = { transaction: jest.fn((cb: any) => cb(managerMock)) };
+    // 11/12/2026: getRepository(ShiftAssignment) - mac dinh khong ai duoc xep ca truc ngay le.
+    const shiftAssignmentRepoMock = { findOne: jest.fn().mockResolvedValue(opts.rosteredShiftId ? { shiftId: opts.rosteredShiftId } : null) };
+    const dataSourceMock = { transaction: jest.fn((cb: any) => cb(managerMock)), getRepository: jest.fn(() => shiftAssignmentRepoMock) };
     const outboxServiceMock = { record: jest.fn().mockResolvedValue(undefined) };
     const minioServiceMock = {
       putObject: jest.fn().mockResolvedValue(undefined),
@@ -170,6 +173,18 @@ describe('AttendanceService', () => {
       expect(attendanceRepoMock.findOne).not.toHaveBeenCalled();
       expect(minioServiceMock.putObject).not.toHaveBeenCalled();
       expect(dataSourceMock.transaction).not.toHaveBeenCalled();
+    });
+
+    // 11/12/2026: duoc xep ca truc vao ngay le thi van cham cong.
+    it('cho phep checkin ngay le khi nguoi do duoc xep ca truc hom nay', async () => {
+      const attendanceRepoMock = { findOne: jest.fn().mockResolvedValue(null) };
+      const calendarEventsServiceMock = {
+        findHolidayForDate: jest.fn().mockResolvedValue({ id: 'cal-1', title: 'Tet Nguyen Dan' }),
+      };
+      const { service, minioServiceMock } = createService({ attendanceRepoMock, calendarEventsServiceMock, rosteredShiftId: 'shift-1' });
+
+      await expect(service.checkIn(organizationId, userId, validJpegFile())).resolves.toBeDefined();
+      expect(minioServiceMock.putObject).toHaveBeenCalled();
     });
 
     it('cho phep checkin binh thuong khi hom nay khong phai ngay nghi le', async () => {

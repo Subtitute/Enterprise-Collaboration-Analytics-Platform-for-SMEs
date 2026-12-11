@@ -198,7 +198,10 @@ export interface UserDepartmentChangedPayload {
 export interface DepartmentManagerChangedPayload {
   departmentId: string;
   managerId: string | null;
-  actorId: string;
+  /** 11/12/2026: null = phat lai luc iam-service khoi dong (khong co nguoi thao tac). */
+  actorId: string | null;
+  /** 10/12/2026: phong cha (cay phong ban) - Notification Service do nguoc len tim Quan ly gan nhat. Vang mat = khong doi. */
+  parentId?: string | null;
 }
 
 // 04/08/2026: CRM-lite Service (Technical_Spec.md muc 16).
@@ -218,6 +221,12 @@ export interface DealCreatedPayload {
   customerId: string;
   title: string;
   actorId: string;
+  // 10/12/2026: quy trinh ban hang + gia tri, xac suat chot - analytics dung cho du bao doanh thu theo pipeline.
+  pipelineId?: string;
+  stageId?: string;
+  value?: number;
+  probability?: number;
+  expectedCloseDate?: string | null;
 }
 
 /**
@@ -232,12 +241,33 @@ export interface DealStageChangedPayload {
   fromStage: string;
   toStage: string;
   actorId: string;
+  // 10/12/2026: accounting-service lap hoa don nhap khi deal WON - can ten va gia tri deal.
+  title?: string;
+  value?: number;
+  // 10/12/2026: giai doan tu cau hinh. `toStage` van la gia tri cu (WON/LOST khi chot) de consumer cu khong doi.
+  pipelineId?: string;
+  fromStageId?: string | null;
+  toStageId?: string;
+  toStageName?: string;
+  probability?: number;
+  outcome?: 'OPEN' | 'WON' | 'LOST';
+  expectedCloseDate?: string | null;
 }
 
 export interface DealDeletedPayload {
   dealId: string;
   customerId: string;
   actorId: string;
+}
+
+// 11/12/2026: trang thai sau khi sua deal (gui du ca truong khong doi) - ml-service cap nhat du bao pipeline.
+export interface DealUpdatedPayload {
+  dealId: string;
+  customerId: string;
+  actorId: string;
+  title: string;
+  value: number;
+  expectedCloseDate: string | null;
 }
 
 // 05/08/2026: HRM-lite Service (Technical_Spec.md muc 17).
@@ -258,6 +288,9 @@ export interface LeaveRequestCreatedPayload {
   userId: string;
   startDate: string;
   endDate: string;
+  /** 10/12/2026: nghi nua ngay - ngay dau chi nghi chieu / ngay cuoi chi nghi sang. */
+  startAfternoon?: boolean;
+  endMorning?: boolean;
 }
 
 /** `actorId` la nguoi DUYET (approver), khac `userId` (nguoi xin nghi) - Notification Service can ca 2. */
@@ -271,6 +304,16 @@ export interface LeaveRequestRejectedPayload {
   leaveRequestId: string;
   userId: string;
   actorId: string;
+}
+
+/** 10/12/2026: nguoi nop tu huy don; `wasApproved` = don da duoc duyet truoc khi huy. */
+export interface LeaveRequestCancelledPayload {
+  leaveRequestId: string;
+  userId: string;
+  actorId: string;
+  startDate: string;
+  endDate: string;
+  wasApproved: boolean;
 }
 
 /**
@@ -321,6 +364,54 @@ export interface OvertimeRequestRejectedPayload {
   actorId: string;
 }
 
+// 10/12/2026: phat luc tao yeu cau - nguoi nhan thong bao la Quan ly truc tiep cua `userId`.
+export interface AttendanceAdjustmentCreatedPayload {
+  attendanceAdjustmentId: string;
+  userId: string;
+  workDate: string;
+}
+
+export interface OvertimeRequestCreatedPayload {
+  overtimeRequestId: string;
+  userId: string;
+  workDate: string;
+  estimatedHours: number;
+}
+
+// 10/12/2026: tinh luong, hop dong lao dong, nghi viec (Technical_Spec.md muc 33).
+/** 10/12/2026: tong ca ky luong theo tung thanh phan (cong tat ca phieu luong). */
+export interface PayrollRunLockedPayload {
+  runId: string;
+  month: string;
+  employees: number;
+  components: Array<{ code: string; name: string; kind: 'EARNING' | 'DEDUCTION' | 'EMPLOYER' | 'INFO'; amount: number }>;
+  actorId: string;
+}
+
+export interface PayslipIssuedPayload {
+  payslipId: string;
+  userId: string;
+  month: string;
+  actorId: string;
+}
+
+/** userId = nguoi nhan thong bao (nhan vien hoac nguoi lap hop dong); employeeUserId = chu hop dong. */
+export interface ContractExpiringPayload {
+  contractId: string;
+  contractNumber: string;
+  userId: string;
+  employeeUserId: string;
+  endDate: string;
+  daysLeft: number;
+}
+
+export interface OffboardingDecidedPayload {
+  offboardingId: string;
+  userId: string;
+  actorId: string;
+  lastWorkingDate: string | null;
+}
+
 // 15/10/2026: Inventory Service (Danh muc san pham + Kho, Technical_Spec.md muc 22).
 export interface ProductCreatedPayload {
   productId: string;
@@ -352,10 +443,33 @@ export interface CustomerPurchaseCreatedPayload {
   unitPrice: number;
   purchasedAt: string;
   actorId: string;
+  // 10/12/2026: ten san pham in tren hoa don nhap do accounting-service lap.
+  productName?: string;
 }
 
 export interface CustomerPurchaseDeletedPayload {
   purchaseId: string;
   productId: string;
   actorId: string;
+}
+
+/** 10/12/2026: khoi phuc 1 ban ghi tu thung rac (id giu nguyen). `entityId` la id ban ghi duoc khoi phuc. */
+export interface EntityRestoredPayload {
+  entityId: string;
+  actorId: string;
+  /** Id cac ban ghi con duoc khoi phuc kem (vd task cua du an, deal cua khach hang). */
+  childIds?: string[];
+  title?: string;
+}
+
+/** 10/12/2026: khoi phuc du an - kem truong du an va thanh vien de Document Service dung lai pham vi tai lieu. */
+export interface ProjectRestoredPayload extends EntityRestoredPayload {
+  projectId: string;
+  leadUserId: string | null;
+  memberIds: string[];
+}
+
+export interface TaskRestoredPayload extends EntityRestoredPayload {
+  taskId: string;
+  projectId: string;
 }

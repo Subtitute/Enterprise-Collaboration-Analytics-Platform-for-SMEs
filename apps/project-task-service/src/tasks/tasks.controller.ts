@@ -24,14 +24,10 @@ export class TasksController {
   findAll(
     @CurrentUser('organizationId') organizationId: string,
     @Query() query: TaskQueryDto,
-    // 17/09/2026: can userId/permissions cua nguoi goi de TasksService.findAll() tu gioi han ket
-    // qua cho Employee (khong co TASK_DELETE) - xem chu thich chi tiet tai findAll().
-    @CurrentUser('userId') userId: string,
-    @CurrentUser('permissions') permissions: string[],
-    // 26/10/2026: phong ban cua nguoi goi (JWT) - Manager thay Task cua du an thuoc pham vi phong ban.
-    @CurrentUser('departmentId') departmentId: string | null,
+    // 08/12/2026: ngu canh nguoi goi day du (pham vi du lieu cua vai tro + cac phong ban trong pham vi).
+    @CurrentUser() caller: AuthContext,
   ) {
-    return this.tasksService.findAll(organizationId, query, userId, permissions ?? [], departmentId ?? null);
+    return this.tasksService.findAll(organizationId, query, toScopeCaller(caller));
   }
 
   @Get(':id')
@@ -39,14 +35,10 @@ export class TasksController {
   findOne(
     @CurrentUser('organizationId') organizationId: string,
     @Param('id') id: string,
-    // 17/09/2026: cung ly do voi findAll() o tren - ap dung dung ranh gioi cho GET 1 Task, tranh
-    // Employee vuot rao bang cach doan/nhan UUID Task khong thuoc pham vi cua ho.
-    @CurrentUser('userId') userId: string,
-    @CurrentUser('permissions') permissions: string[],
-    // 26/10/2026: xem findAll() o tren.
-    @CurrentUser('departmentId') departmentId: string | null,
+    // 08/12/2026: ngu canh nguoi goi day du (pham vi du lieu cua vai tro + cac phong ban trong pham vi).
+    @CurrentUser() caller: AuthContext,
   ) {
-    return this.tasksService.findById(organizationId, id, userId, permissions ?? [], departmentId ?? null);
+    return this.tasksService.findById(organizationId, id, toScopeCaller(caller));
   }
 
   @Post()
@@ -105,12 +97,10 @@ export class TasksController {
     @CurrentUser('organizationId') organizationId: string,
     @Param('id') id: string,
     @Query() query: PaginationQueryDto,
-    // 26/10/2026: chi doc lich su cua Task nam trong pham vi xem cua nguoi goi.
-    @CurrentUser('userId') userId: string,
-    @CurrentUser('permissions') permissions: string[],
-    @CurrentUser('departmentId') departmentId: string | null,
+    // 08/12/2026: ngu canh nguoi goi day du (pham vi du lieu cua vai tro + cac phong ban trong pham vi).
+    @CurrentUser() caller: AuthContext,
   ) {
-    return this.tasksService.findStatusHistory(organizationId, id, query, { userId, permissions: permissions ?? [], departmentId: departmentId ?? null });
+    return this.tasksService.findStatusHistory(organizationId, id, query, toScopeCaller(caller));
   }
 
   @Post(':id/assignees')
@@ -154,11 +144,9 @@ export class TasksController {
     @CurrentUser('organizationId') organizationId: string,
     @Param('id') id: string,
     @Query() query: PaginationQueryDto,
-    // 26/10/2026: chi doc binh luan cua Task nam trong pham vi xem cua nguoi goi.
-    @CurrentUser('userId') userId: string,
-    @CurrentUser('permissions') permissions: string[],
-    @CurrentUser('departmentId') departmentId: string | null,
+    // 08/12/2026: ngu canh nguoi goi day du (pham vi du lieu cua vai tro + cac phong ban trong pham vi).
+    @CurrentUser() caller: AuthContext,
   ) {
-    return this.tasksService.findComments(organizationId, id, query, { userId, permissions: permissions ?? [], departmentId: departmentId ?? null });
+    return this.tasksService.findComments(organizationId, id, query, toScopeCaller(caller));
   }
 }

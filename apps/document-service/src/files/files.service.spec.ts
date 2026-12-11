@@ -1,3 +1,4 @@
+import { toAccessContext } from '../folders/folder-access.service';
 // 25/07/2026: file moi - test-coverage debt tu dot audit truoc: CHUA co unit test nao khoa lai
 // hanh vi "upload()/uploadNewVersion() PHAI goi sanitizeFileName() va
 // verifyFileContentMatchesMimeType()" (2 ham bo sung o Fix 1/Fix 4, code review 22/07/2026) - 1
@@ -49,6 +50,9 @@ function buildMulterFile(overrides: Partial<Express.Multer.File> = {}): Express.
   } as Express.Multer.File;
 }
 
+// 10/12/2026: thung rac (TrashService) duoc mock.
+const trashMock = () => ({ record: jest.fn().mockResolvedValue(undefined), register: jest.fn() });
+
 describe('FilesService.upload - fix code review 22/07/2026 (Fix 1 sanitizeFileName, Fix 4 verifyFileContentMatchesMimeType)', () => {
   const organizationId = 'org-1';
   const actorId = 'actor-1';
@@ -67,16 +71,14 @@ describe('FilesService.upload - fix code review 22/07/2026 (Fix 1 sanitizeFileNa
     const fileShareRepoMock = {} as never;
     const folderAccessServiceMock = folderAccessMock(true);
 
-    const service = new FilesService(
-      dataSourceMock as never,
+    const service = new FilesService(dataSourceMock as never,
       {} as never,
       {} as never,
       fileShareRepoMock,
       folderRepoMock as never,
       outboxServiceMock as never,
       minioServiceMock as never,
-      folderAccessServiceMock as never,
-    );
+      folderAccessServiceMock as never, trashMock() as any);
     return { service, managerMock, minioServiceMock, folderRepoMock, folderAccessServiceMock };
   }
   const uploaderCtx: AccessContext = { userId: actorId, departmentId: null, isOrgAdmin: false };
@@ -159,16 +161,14 @@ describe('FilesService.uploadNewVersion - fix code review 22/07/2026 (Fix 1/Fix 
     const fileMetaRepoMock = { findOne: jest.fn().mockResolvedValue(existingFileMeta) };
     const folderAccessServiceMock = folderAccessMock(true);
 
-    const service = new FilesService(
-      dataSourceMock as never,
+    const service = new FilesService(dataSourceMock as never,
       fileMetaRepoMock as never,
       {} as never,
       {} as never,
       {} as never,
       outboxServiceMock as never,
       minioServiceMock as never,
-      folderAccessServiceMock as never,
-    );
+      folderAccessServiceMock as never, trashMock() as any);
     return { service, managerMock, minioServiceMock, fileMetaRepoMock };
   }
 
@@ -238,16 +238,14 @@ describe('FilesService.getDownloadUrl - MAJOR fix 1 (audit round 25/07/2026): ep
     };
     // 28/07/2026: repo/service moi cho kiem soat truy cap thu muc (opt-in) - khong dung toi trong
     // cac test o describe nay (`fileMeta` khong co `folderId` -> cap ROOT -> luon duoc phep).
-    const service = new FilesService(
-      {} as never,
+    const service = new FilesService({} as never,
       fileMetaRepoMock as never,
       {} as never,
       {} as never,
       {} as never,
       {} as never,
       minioServiceMock as never,
-      folderAccessMock(true) as never,
-    );
+      folderAccessMock(true) as never, trashMock() as any);
     return { service, minioServiceMock };
   }
 
@@ -347,16 +345,14 @@ describe('FilesService - kiem soat truy cap file/thu muc (opt-in, 28/07/2026)', 
     const folderRepoMock = { findOne: jest.fn().mockResolvedValue(overrides.folder ?? null) };
     const folderAccessServiceMock = folderAccessMock(overrides.canAccessFolder ?? true);
 
-    const service = new FilesService(
-      {} as never,
+    const service = new FilesService({} as never,
       fileMetaRepoMock as never,
       fileVersionRepoMock as never,
       fileShareRepoMock as never,
       folderRepoMock as never,
       {} as never,
       {} as never,
-      folderAccessServiceMock as never,
-    );
+      folderAccessServiceMock as never, trashMock() as any);
     return { service, fileMetaRepoMock, fileShareRepoMock, folderRepoMock, folderAccessServiceMock };
   }
 
@@ -445,16 +441,14 @@ describe('FilesService.createFileAccessFilter', () => {
     const fileShareRepoMock = { find: jest.fn().mockResolvedValue(directShares) };
     const checker = jest.fn((folderId: string) => folderId === 'folder-open');
     const folderAccessServiceMock = { createChecker: jest.fn().mockResolvedValue(checker) };
-    const service = new FilesService(
-      {} as never,
+    const service = new FilesService({} as never,
       {} as never,
       {} as never,
       fileShareRepoMock as never,
       {} as never,
       {} as never,
       {} as never,
-      folderAccessServiceMock as never,
-    );
+      folderAccessServiceMock as never, trashMock() as any);
     return { service, fileShareRepoMock, folderAccessServiceMock };
   }
 
@@ -500,16 +494,14 @@ describe('FilesService.findAll - loc theo du an', () => {
       }),
     };
     const fileShareRepo = { find: jest.fn().mockResolvedValue([]) };
-    const service = new FilesService(
-      {} as never,
+    const service = new FilesService({} as never,
       fileMetaRepo as never,
       {} as never,
       fileShareRepo as never,
       {} as never,
       {} as never,
       {} as never,
-      folderAccessServiceMock as never,
-    );
+      folderAccessServiceMock as never, trashMock() as any);
     return { service, fileMetaRepo };
   }
 
@@ -545,16 +537,14 @@ describe('FilesService.findAll - canWrite theo quyen GHI cua chinh tep (26/10/20
     const fileShareRepo = { find: jest.fn().mockResolvedValue([{ fileId: 'f-edit' }]) };
     const folderRepo = { findOne: jest.fn().mockResolvedValue({ id: 'policy', organizationId: 'org-1' }) };
     const folderAccess = { canAccessFolder: jest.fn().mockResolvedValue(true), writeAccess: jest.fn().mockResolvedValue(folderWrite) };
-    const service = new FilesService(
-      {} as never,
+    const service = new FilesService({} as never,
       fileMetaRepo as never,
       {} as never,
       fileShareRepo as never,
       folderRepo as never,
       {} as never,
       {} as never,
-      folderAccess as never,
-    );
+      folderAccess as never, trashMock() as any);
     return { service, fileShareRepo };
   }
 
@@ -605,16 +595,14 @@ describe('FilesService.share - chia se theo phong ban + kiem soat truy cap (28/0
     const outboxServiceMock = { record: jest.fn().mockResolvedValue(undefined) };
     const folderAccessServiceMock = folderAccessMock(true);
 
-    const service = new FilesService(
-      dataSourceMock as never,
+    const service = new FilesService(dataSourceMock as never,
       fileMetaRepoMock as never,
       {} as never,
       {} as never,
       {} as never,
       outboxServiceMock as never,
       {} as never,
-      folderAccessServiceMock as never,
-    );
+      folderAccessServiceMock as never, trashMock() as any);
     return { service, managerMock, outboxServiceMock };
   }
 
@@ -672,16 +660,14 @@ describe('FilesService.share - chia se theo phong ban + kiem soat truy cap (28/0
     const folderRepoMock = { findOne: jest.fn().mockResolvedValue({ id: 'folder-1', visibility: FolderVisibility.RESTRICTED, createdByUserId: 'owner-1' }) };
     const fileShareRepoMock = { findOne: jest.fn().mockResolvedValue(null) };
     const folderAccessServiceMock = folderAccessMock(false);
-    const service = new FilesService(
-      {} as never,
+    const service = new FilesService({} as never,
       fileMetaRepoMock as never,
       {} as never,
       fileShareRepoMock as never,
       folderRepoMock as never,
       {} as never,
       {} as never,
-      folderAccessServiceMock as never,
-    );
+      folderAccessServiceMock as never, trashMock() as any);
 
     await expect(
       service.share(organizationId, actorId, fileId, { sharedWithUserId: 'member-1', permission: 'VIEW' } as never, ctx),
@@ -701,16 +687,14 @@ describe('FilesService.remove - kiem soat truy cap (28/07/2026)', () => {
       findOne: jest.fn().mockResolvedValue({ id: 'folder-1', visibility: FolderVisibility.RESTRICTED, createdByUserId: 'owner-1' }),
     };
     const folderAccessServiceMock = folderAccessMock(false);
-    const service = new FilesService(
-      {} as never,
+    const service = new FilesService({} as never,
       fileMetaRepoMock as never,
       fileVersionRepoMock as never,
       fileShareRepoMock as never,
       folderRepoMock as never,
       {} as never,
       {} as never,
-      folderAccessServiceMock as never,
-    );
+      folderAccessServiceMock as never, trashMock() as any);
     const ctx: AccessContext = { userId: 'stranger-1', departmentId: null, isOrgAdmin: false };
 
     await expect(service.remove('org-1', 'stranger-1', 'file-1', ctx)).rejects.toThrow(ForbiddenException);
@@ -739,18 +723,18 @@ describe('FilesService.remove - khoa pessimistic_write dong bo voi uploadNewVers
     const outboxServiceMock = { record: jest.fn().mockResolvedValue(undefined) };
     const minioServiceMock = { removeObject: jest.fn().mockResolvedValue(undefined) };
 
-    const service = new FilesService(
-      dataSourceMock as never,
+    const service = new FilesService(dataSourceMock as never,
       fileMetaRepoMock as never,
       {} as never,
       {} as never,
       {} as never,
       outboxServiceMock as never,
       minioServiceMock as never,
-      {} as never,
-    );
-    return { service, managerMock, outboxServiceMock, minioServiceMock };
+      {} as never, trash as any);
+    return { service, managerMock, outboxServiceMock, minioServiceMock, trash };
   }
+  // 10/12/2026: thung rac dung chung cho describe nay de kiem tra ban chup.
+  const trash = trashMock();
 
   it('doc lai FileMeta VOI lock pessimistic_write TRUOC khi doc FileVersion (dam bao dong bo voi uploadNewVersion())', async () => {
     const { service, managerMock } = buildService(rootFileMeta, []);
@@ -777,16 +761,17 @@ describe('FilesService.remove - khoa pessimistic_write dong bo voi uploadNewVers
     expect(managerMock.remove).not.toHaveBeenCalled();
   });
 
-  it('xoa dung toan bo FileVersion doc duoc TRONG transaction (sau khi khoa) qua MinIO', async () => {
+  // 10/12/2026: xoa tep -> chup (kem moi phien ban doc TRONG giao dich da khoa) vao thung rac; object MinIO giu lai toi
+  // khi xoa han khoi thung rac (DocumentTrashHandlers.purge) de con khoi phuc duoc.
+  it('chup toan bo FileVersion vao thung rac, KHONG xoa object MinIO luc xoa', async () => {
     const versions = [{ objectKey: 'org-1/file-1/v1' }, { objectKey: 'org-1/file-1/v2' }];
-    const { service, managerMock, minioServiceMock } = buildService(rootFileMeta, versions);
+    const { service, managerMock, minioServiceMock, trash: trashUsed } = buildService(rootFileMeta, versions);
 
     await service.remove(organizationId, actorId, fileId, ctx);
 
     expect(managerMock.remove).toHaveBeenCalledWith(rootFileMeta);
-    expect(minioServiceMock.removeObject).toHaveBeenCalledTimes(2);
-    expect(minioServiceMock.removeObject).toHaveBeenCalledWith('org-1/file-1/v1');
-    expect(minioServiceMock.removeObject).toHaveBeenCalledWith('org-1/file-1/v2');
+    expect(trashUsed.record).toHaveBeenCalledWith(managerMock, expect.objectContaining({ entityType: 'file', entityId: fileId, title: 'a.pdf', snapshot: expect.objectContaining({ versions }) }));
+    expect(minioServiceMock.removeObject).not.toHaveBeenCalled();
   });
 });
 
@@ -800,11 +785,13 @@ describe('FilesController.upload - MAJOR fix 2 (audit round 25/07/2026): validat
   const organizationId = 'org-1';
   const actorId = 'actor-1';
   const file = buildMulterFile();
+  // 08/12/2026: AccessContext gio do decorator @CurrentAccess() dung san tu req.user.
+  const access = toAccessContext({ userId: actorId, departmentId: null, permissions: [] });
 
   it('nem BadRequestException (map ve 400) VA KHONG goi xuong service khi folderId khong phai UUID hop le', () => {
     const { controller, filesServiceMock } = buildController();
 
-    expect(() => controller.upload(organizationId, actorId, null, [], file, 'khong-phai-uuid')).toThrow(
+    expect(() => controller.upload(organizationId, actorId, access, file, 'khong-phai-uuid')).toThrow(
       BadRequestException,
     );
     expect(filesServiceMock.upload).not.toHaveBeenCalled();
@@ -814,21 +801,15 @@ describe('FilesController.upload - MAJOR fix 2 (audit round 25/07/2026): validat
     const { controller, filesServiceMock } = buildController();
     const validUuid = '11111111-1111-4111-8111-111111111111';
 
-    controller.upload(organizationId, actorId, null, [], file, validUuid);
+    controller.upload(organizationId, actorId, access, file, validUuid);
 
-    expect(filesServiceMock.upload).toHaveBeenCalledWith(organizationId, actorId, validUuid, file, {
-      userId: actorId,
-      departmentId: null,
-      isOrgAdmin: false,
-      // 26/10/2026: toAccessContext() them co Manager theo phong ban (tai lieu theo pham vi du an).
-      isDepartmentManager: false,
-    });
+    expect(filesServiceMock.upload).toHaveBeenCalledWith(organizationId, actorId, validUuid, file, access);
   });
 
   it('cho qua khi folderId rong/undefined (quy uoc hop le "tai len thu muc goc"), khong nem loi', () => {
     const { controller, filesServiceMock } = buildController();
 
-    controller.upload(organizationId, actorId, null, [], file, undefined);
+    controller.upload(organizationId, actorId, access, file, undefined);
 
     expect(filesServiceMock.upload).toHaveBeenCalledWith(organizationId, actorId, null, file, expect.anything());
   });
@@ -852,16 +833,14 @@ describe('FilesService - FileShare VIEW chi cho xem, EDIT moi duoc ghi (24/10/20
         Promise.resolve(where.some((w) => w.sharedWithUserId === 'viewer-1' && (!w.permission || w.permission === share.permission)) ? share : null),
       ),
     };
-    const service = new FilesService(
-      { transaction: jest.fn().mockRejectedValue(new Error('khong duoc toi transaction')) } as never,
+    const service = new FilesService({ transaction: jest.fn().mockRejectedValue(new Error('khong duoc toi transaction')) } as never,
       { findOne: jest.fn().mockResolvedValue(fileInRestrictedFolder) } as never,
       { find: jest.fn().mockResolvedValue([]) } as never,
       fileShareRepoMock as never,
       { findOne: jest.fn().mockResolvedValue({ id: 'folder-1', visibility: FolderVisibility.RESTRICTED, createdByUserId: 'owner-1' }) } as never,
       {} as never,
       { putObject: jest.fn() } as never,
-      folderAccessMock(false) as never,
-    );
+      folderAccessMock(false) as never, trashMock() as any);
     return { service, fileShareRepoMock };
   }
 
@@ -908,16 +887,14 @@ describe('FilesService.canAccessFile - tep cap ROOT chi Org Admin ghi (26/10/202
   function build(share: Record<string, unknown> | null) {
     const fileShareRepoMock = { findOne: jest.fn().mockResolvedValue(share) };
     const folderRepoMock = { findOne: jest.fn() };
-    const service = new FilesService(
-      { transaction: jest.fn().mockRejectedValue(new Error('khong duoc toi transaction')) } as never,
+    const service = new FilesService({ transaction: jest.fn().mockRejectedValue(new Error('khong duoc toi transaction')) } as never,
       { findOne: jest.fn().mockResolvedValue(rootFile) } as never,
       {} as never,
       fileShareRepoMock as never,
       folderRepoMock as never,
       {} as never,
       {} as never,
-      { canAccessFolder: jest.fn() } as never,
-    );
+      { canAccessFolder: jest.fn() } as never, trashMock() as any);
     return { service, fileShareRepoMock, folderRepoMock };
   }
 
@@ -956,16 +933,14 @@ describe('FilesService - cay toan cong ty chi Org Admin ghi (26/10/2026)', () =>
       writeAccess: jest.fn().mockResolvedValue(writeAccess),
       assertCanWrite: jest.fn(),
     };
-    const service = new FilesService(
-      { transaction: jest.fn().mockRejectedValue(new Error('khong duoc toi transaction')) } as never,
+    const service = new FilesService({ transaction: jest.fn().mockRejectedValue(new Error('khong duoc toi transaction')) } as never,
       { findOne: jest.fn().mockResolvedValue(file) } as never,
       {} as never,
       { findOne: jest.fn().mockResolvedValue(share) } as never,
       { findOne: jest.fn().mockResolvedValue({ id: 'folder-cw', organizationId: 'org-1', parentFolderId: null, projectId: null }) } as never,
       {} as never,
       {} as never,
-      folderAccessService as never,
-    );
+      folderAccessService as never, trashMock() as any);
     return { service, folderAccessService };
   }
 

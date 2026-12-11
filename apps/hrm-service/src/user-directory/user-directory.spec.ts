@@ -94,33 +94,35 @@ describe('user-directory', () => {
     expect(await handleDirectoryMessage(dataSource, ok)).toBe(true);
   });
 
-  it('resolveScopeUserIds: Org Admin -> null, Employee -> [chinh minh], Manager -> chinh minh + thanh vien phong ban', async () => {
+  // 08/12/2026: pham vi lay tu vai tro (dataScope) + cac phong ban trong pham vi (departmentIds, gom phong con).
+  it('resolveScopeUserIds: toan doanh nghiep -> null, ca nhan -> [chinh minh], phong ban -> chinh minh + thanh vien cac phong', async () => {
     const { repo, dataSource } = makeDataSource([{ userId: 'member-1' }, { userId: user }]);
-    expect(await resolveScopeUserIds(dataSource, org, user, [PERMISSIONS.USER_MANAGE], PERMISSIONS.ATTENDANCE_VIEW, null)).toBeNull();
-    expect(await resolveScopeUserIds(dataSource, org, user, [PERMISSIONS.ATTENDANCE_CHECKIN], PERMISSIONS.ATTENDANCE_VIEW, dept)).toEqual([user]);
-    expect(await resolveScopeUserIds(dataSource, org, user, [PERMISSIONS.ATTENDANCE_VIEW], PERMISSIONS.ATTENDANCE_VIEW, dept)).toEqual([user, 'member-1']);
-    expect(repo.find).toHaveBeenCalledWith({ where: { organizationId: org, departmentId: dept }, select: ['userId'] });
+    const base = { userId: user, permissions: [], departmentId: dept };
+    expect(await resolveScopeUserIds(dataSource, org, { ...base, dataScope: 'organization' })).toBeNull();
+    expect(await resolveScopeUserIds(dataSource, org, { ...base, dataScope: 'self' })).toEqual([user]);
+    expect(await resolveScopeUserIds(dataSource, org, { ...base, dataScope: 'department', departmentIds: [dept, 'dept-con'] })).toEqual([user, 'member-1']);
+    expect(repo.find).toHaveBeenCalledWith({ where: { organizationId: org, departmentId: In([dept, 'dept-con']) }, select: ['userId'] });
   });
 
   describe('scopeUserFilter - bo loc userId cua danh sach HRM', () => {
-    const manager = { userId: user, permissions: [PERMISSIONS.LEAVE_REQUEST_VIEW], departmentId: dept };
+    const manager = { userId: user, permissions: [PERMISSIONS.LEAVE_REQUEST_VIEW], departmentId: dept, dataScope: 'department' as const };
 
     it('khong co caller/Org Admin -> giu nguyen bo loc client (khong gioi han)', async () => {
       const { dataSource } = makeDataSource();
-      expect(await scopeUserFilter(dataSource, org, undefined, PERMISSIONS.LEAVE_REQUEST_VIEW)).toBeUndefined();
-      expect(await scopeUserFilter(dataSource, org, { ...manager, permissions: [PERMISSIONS.USER_MANAGE] }, PERMISSIONS.LEAVE_REQUEST_VIEW, 'x')).toBe('x');
+      expect(await scopeUserFilter(dataSource, org, undefined)).toBeUndefined();
+      expect(await scopeUserFilter(dataSource, org, { ...manager, dataScope: 'organization' as const }, 'x')).toBe('x');
     });
 
     it('Manager -> In(chinh minh + phong ban); tu loc 1 userId ngoai phong ban -> false (tra rong)', async () => {
       const { dataSource } = makeDataSource([{ userId: 'member-1' }]);
-      expect(await scopeUserFilter(dataSource, org, manager, PERMISSIONS.LEAVE_REQUEST_VIEW)).toEqual(In([user, 'member-1']));
-      expect(await scopeUserFilter(dataSource, org, manager, PERMISSIONS.LEAVE_REQUEST_VIEW, 'member-1')).toBe('member-1');
-      expect(await scopeUserFilter(dataSource, org, manager, PERMISSIONS.LEAVE_REQUEST_VIEW, 'outsider')).toBe(false);
+      expect(await scopeUserFilter(dataSource, org, manager)).toEqual(In([user, 'member-1']));
+      expect(await scopeUserFilter(dataSource, org, manager, 'member-1')).toBe('member-1');
+      expect(await scopeUserFilter(dataSource, org, manager, 'outsider')).toBe(false);
     });
   });
 
   describe('assertCanDecide - Manager duyet trong phong ban, khong tu duyet', () => {
-    const manager = { userId: user, permissions: [PERMISSIONS.LEAVE_REQUEST_APPROVE], departmentId: dept };
+    const manager = { userId: user, permissions: [PERMISSIONS.LEAVE_REQUEST_APPROVE], departmentId: dept, dataScope: 'department' as const };
 
     async function errorCodeOf(promise: Promise<void>): Promise<string | undefined> {
       try {
@@ -134,22 +136,22 @@ describe('user-directory', () => {
 
     it('cho phep duyet don cua thanh vien phong ban', async () => {
       const { dataSource } = makeDataSource([{ userId: 'member-1' }]);
-      await expect(assertCanDecide(dataSource, org, manager, PERMISSIONS.LEAVE_REQUEST_APPROVE, 'member-1')).resolves.toBeUndefined();
+      await expect(assertCanDecide(dataSource, org, manager, 'member-1')).resolves.toBeUndefined();
     });
 
     it('chan tu duyet (SELF_APPROVAL_FORBIDDEN) va don ngoai phong ban (DEPARTMENT_SCOPE_FORBIDDEN)', async () => {
       const { dataSource } = makeDataSource([{ userId: 'member-1' }, { userId: user }]);
-      expect(await errorCodeOf(assertCanDecide(dataSource, org, manager, PERMISSIONS.LEAVE_REQUEST_APPROVE, user))).toBe(ERROR_CODES.SELF_APPROVAL_FORBIDDEN);
-      expect(await errorCodeOf(assertCanDecide(dataSource, org, manager, PERMISSIONS.LEAVE_REQUEST_APPROVE, 'outsider'))).toBe(ERROR_CODES.DEPARTMENT_SCOPE_FORBIDDEN);
-      expect(await errorCodeOf(assertCanDecide(dataSource, org, { ...manager, departmentId: null }, PERMISSIONS.LEAVE_REQUEST_APPROVE, 'member-1'))).toBe(
+      expect(await errorCodeOf(assertCanDecide(dataSource, org, manager, user))).toBe(ERROR_CODES.SELF_APPROVAL_FORBIDDEN);
+      expect(await errorCodeOf(assertCanDecide(dataSource, org, manager, 'outsider'))).toBe(ERROR_CODES.DEPARTMENT_SCOPE_FORBIDDEN);
+      expect(await errorCodeOf(assertCanDecide(dataSource, org, { ...manager, departmentId: null }, 'member-1'))).toBe(
         ERROR_CODES.DEPARTMENT_SCOPE_FORBIDDEN,
       );
     });
 
     it('Org Admin va loi goi noi bo khong co caller -> khong gioi han', async () => {
       const { dataSource } = makeDataSource();
-      await expect(assertCanDecide(dataSource, org, { ...manager, permissions: [PERMISSIONS.USER_MANAGE] }, PERMISSIONS.LEAVE_REQUEST_APPROVE, user)).resolves.toBeUndefined();
-      await expect(assertCanDecide(dataSource, org, undefined, PERMISSIONS.LEAVE_REQUEST_APPROVE, user)).resolves.toBeUndefined();
+      await expect(assertCanDecide(dataSource, org, { ...manager, dataScope: 'organization' as const }, user)).resolves.toBeUndefined();
+      await expect(assertCanDecide(dataSource, org, undefined, user)).resolves.toBeUndefined();
     });
   });
 });

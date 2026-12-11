@@ -10,7 +10,7 @@
 //
 // Nguyen tac xuyen suot: KHONG tu doc `.env`/tu doan user-password - luon doc lai tu chinh bien moi
 // truong ma `docker compose` DA tiem san vao container dang chay (vd `$POSTGRES_USER` ben trong
-// container `postgres-iam`) - 1 nguon su that duy nhat, dung du user chay bang `.env` that hay
+// container `postgres`) - 1 nguon su that duy nhat, dung du user chay bang `.env` that hay
 // bang cach nao khac (export truc tiep, --env-file khac...).
 const { execFileSync } = require('child_process');
 const fs = require('fs');
@@ -21,16 +21,20 @@ const NETWORK = 'ecap-sme_internal-net';
 const MC_IMAGE = 'minio/mc:latest@sha256:a7fe349ef4bd8521fb8497f55c6042871b2ae640607cf99d9bede5e9bdf11727';
 
 // 26/10/2026: them 3 CSDL bi bo sot tu khi co ml-service (24/09), messaging-service (28/09), inventory-service (16/10).
-const POSTGRES_CONTAINERS = [
-  'postgres-iam',
-  'postgres-pt',
-  'postgres-doc',
-  'postgres-crm',
-  'postgres-hrm',
-  'postgres-ml',
-  'postgres-messaging',
-  'postgres-inventory',
-  'timescaledb',
+// 10/12/2026: gop CSDL - moi DB nam tren 1 container `postgres`, dump bang superuser. Giu ten file .sql theo ten
+// container cu de ban sao luu truoc day van phuc hoi duoc; them DB notification (truoc day la MongoDB).
+const POSTGRES_DATABASES = [
+  { file: 'postgres-iam', dbVar: 'POSTGRES_IAM_DB' },
+  { file: 'postgres-pt', dbVar: 'POSTGRES_PT_DB' },
+  { file: 'postgres-doc', dbVar: 'POSTGRES_DOC_DB' },
+  { file: 'postgres-crm', dbVar: 'POSTGRES_CRM_DB' },
+  { file: 'postgres-hrm', dbVar: 'POSTGRES_HRM_DB' },
+  { file: 'postgres-ml', dbVar: 'POSTGRES_ML_DB' },
+  { file: 'postgres-messaging', dbVar: 'POSTGRES_MESSAGING_DB' },
+  { file: 'postgres-inventory', dbVar: 'POSTGRES_INVENTORY_DB' },
+  { file: 'postgres-notification', dbVar: 'POSTGRES_NOTIFICATION_DB' },
+  { file: 'postgres-accounting', dbVar: 'POSTGRES_ACCOUNTING_DB' },
+  { file: 'timescaledb', dbVar: 'TIMESCALE_DB' },
 ];
 
 const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
@@ -47,30 +51,10 @@ function getContainerEnvVar(container, varName) {
     .trim();
 }
 
-function backupPostgres(container) {
-  console.log(`\n=== Postgres: ${container} ===`);
-  const output = run('docker', ['compose', 'exec', '-T', container, 'sh', '-c', 'pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB"']);
-  const file = path.join(backupDir, `${container}.sql`);
-  fs.writeFileSync(file, output);
-  console.log(`  -> ${path.relative(process.cwd(), file)} (${(output.length / 1024).toFixed(1)} KB)`);
-}
-
-function backupMongo() {
-  console.log('\n=== MongoDB ===');
-  const mongoDir = path.join(backupDir, 'mongo');
-  fs.mkdirSync(mongoDir, { recursive: true });
-  // --archive (khong co duong dan) = ghi ra STDOUT thay vi 1 file rieng ben trong container - tranh
-  // phai biet duong dan tam/copy file ra ngoai container bang lenh rieng.
-  const output = run('docker', [
-    'compose',
-    'exec',
-    '-T',
-    'mongodb',
-    'sh',
-    '-c',
-    'mongodump --username "$MONGO_INITDB_ROOT_USERNAME" --password "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --archive',
-  ]);
-  const file = path.join(mongoDir, 'mongodb.archive');
+function backupPostgres({ file: name, dbVar }) {
+  console.log(`\n=== Postgres: ${name} ===`);
+  const output = run('docker', ['compose', 'exec', '-T', 'postgres', 'sh', '-c', `pg_dump -U "$POSTGRES_USER" "$${dbVar}"`]);
+  const file = path.join(backupDir, `${name}.sql`);
   fs.writeFileSync(file, output);
   console.log(`  -> ${path.relative(process.cwd(), file)} (${(output.length / 1024).toFixed(1)} KB)`);
 }
@@ -173,8 +157,7 @@ function main() {
   console.log(`Sao luu vao: ${path.relative(process.cwd(), backupDir)}/\n`);
 
   const steps = [
-    ...POSTGRES_CONTAINERS.map((c) => ({ name: c, run: () => backupPostgres(c) })),
-    { name: 'mongodb', run: backupMongo },
+    ...POSTGRES_DATABASES.map((db) => ({ name: db.file, run: () => backupPostgres(db) })),
     { name: 'minio', run: backupMinio },
   ];
 

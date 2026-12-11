@@ -1,10 +1,9 @@
 # Nâng cấp dự án — theo dõi hạng mục review toàn diện
 
-> Trạng thái: **HỖN HỢP — TIER 1–2 VÀ TIER 5 ĐÃ TRIỂN KHAI, TIER 3–4 CHƯA TRIỂN KHAI** — Tier 1 (chi
-> phí thấp) và Tier 2 (testing/hạ tầng) đã hoàn tất, xác minh sống từ 22/08/2026; Tier 5 (Chatbot nội
-> bộ RAG + tool-calling) đã triển khai và xác minh sống 24/10/2026 (`Technical_Spec.md` §23); Tier 3,
-> Tier 4 (Analytics nâng cao) là các hạng mục cố ý để dành cho tương lai. Chi tiết lịch sử đầy đủ:
-> xem `RevisionHistory.md`.
+> Trạng thái: **HỖN HỢP** — Tier 1 (chi phí thấp) và Tier 2 (testing/hạ tầng) đã hoàn tất, xác minh sống
+> từ 22/08/2026; Tier 5 (Chatbot nội bộ RAG + tool-calling) đã triển khai (`Technical_Spec.md` §23); Tier 4
+> Layer 4 (dự báo) đã triển khai 11/12/2026 (`Technical_Spec.md` §36.6). Tier 3 và phần còn lại của Tier 4
+> là các hạng mục cố ý để dành cho tương lai. Chi tiết lịch sử đầy đủ: xem `RevisionHistory.md`.
 
 Nguồn gốc: 1 đợt review toàn dự án (vai trò giảng viên phản biện, theo `ClaudeRule.md` mục 6) thực hiện ngày 22/08/2026, chia thành 3 nhóm theo mức ưu tiên/chi phí. File này chỉ để **tra cứu nhanh trạng thái từng hạng mục** — chi tiết kỹ thuật đầy đủ (file:line, cách xác minh, số liệu trước/sau) nằm ở `Technical_Spec.md` → mục "Lịch sử thay đổi tài liệu", 2 đoạn ngày 22/08/2026.
 
@@ -57,7 +56,7 @@ Nguồn gốc: 1 đợt review toàn dự án (vai trò giảng viên phản bi�
 
 **⏳ Chưa triển khai — cố ý chưa làm, ghi nhận là phạm vi tương lai** (xem `Technical_Spec.md` §19 để biết phần ĐÃ triển khai cùng đợt: Diagnostic drill-down, Anomaly Detection, Recommendation Engine, nhập Excel hàng loạt)
 
-- [ ] **Layer 4 — Predictive/Forecasting:** dự báo xu hướng KPI (vd số công việc hoàn thành tuần tới) — không triển khai NeuralForecast/mô hình deep learning như định hướng ban đầu vì dữ liệu demo quá nhỏ để mô hình có ý nghĩa; nếu làm sau này nên bắt đầu bằng phương pháp thống kê nhẹ (vd trung bình trượt/hồi quy tuyến tính đơn giản) trước khi cân nhắc mô hình phức tạp hơn. *(25/10/2026: giao tuỳ chọn cho Thiều Quang Thành, mức P3 — `Script.md` §3.4 Gói 4.)*
+- [x] **Layer 4 — Predictive/Forecasting:** đã triển khai bằng mô hình nhẹ tự huấn luyện trên dữ liệu của từng doanh nghiệp trong `ml-service` (Ridge cho doanh thu, hồi quy logistic cho deal và việc trễ hạn), thiếu dữ liệu thì dùng trung bình hoặc quy tắc — `Technical_Spec.md` §36.6. Không dùng deep learning vì dữ liệu SME quá nhỏ.
 - [ ] **Layer 6 — What-if Simulation:** mô phỏng "nếu thay đổi X thì Y đổi thế nào" (vd thêm người vào phòng ban thì tỷ lệ hoàn thành đổi ra sao) — cần Layer 4 làm nền trước.
 - [ ] **Demo Data Scenario Generator:** tính năng cho Org Admin chọn 1 trong nhiều kịch bản demo dựng sẵn (vd "đội nhóm đang quá tải", "phòng ban hoạt động tốt") kèm 1 seed số để sinh dữ liệu tái lập được — hiện dữ liệu demo vẫn dựa vào `scripts/seed.js` cố định, không có giao diện chọn kịch bản.
 
@@ -74,14 +73,3 @@ khác kế hoạch ban đầu, §23.8 ghi kết quả kiểm thử chéo và gi�
 - [x] Trần 30 câu hỏi/người/ngày (GMT+7)
 - [x] Giới hạn tần suất tìm kiếm tài liệu theo người dùng (40 lần/10 phút, bổ sung sau rà soát cuối 24/10/2026)
 - [ ] Còn để ngỏ: ngưỡng liên quan tốt hơn 0,6, phân trang danh sách tin nhắn, bộ lọc "giao cho tôi" phía `project-task-service` cho `get_my_tasks`
-
----
-
-## Lịch sử thay đổi file này
-
-- **22/08/2026** — Khởi tạo file, ghi nhận trạng thái Tier 1 và Tier 2 (đã hoàn tất, xác minh sống) cùng Tier 3 (cố ý chưa làm, hướng phát triển) từ đợt review toàn dự án cùng ngày.
-- **24/09/2026** — Bổ sung Tier 4: phần cố ý chưa làm của đợt nâng cấp Analytics 24/09/2026 (Layer 4 Forecasting, Layer 6 What-if Simulation, Demo Data Scenario Generator) — xem `Technical_Spec.md` §19 cho phần đã triển khai cùng đợt.
-- **24/10/2026** — Bổ sung Tier 5: kế hoạch Chatbot nội bộ (RAG + tool-calling lai), chốt sau khi bàn bạc trực tiếp trước khi code — xem `Technical_Spec.md` §23 cho đặc tả kỹ thuật đầy đủ.
-- **24/10/2026 (tiếp)** — Tier 5 chuyển sang đã triển khai: đánh dấu hoàn thành từng hạng mục, ghi rõ các điểm khác kế hoạch (không service mới, không `pgvector`, job quét định kỳ) và các hạng mục còn để ngỏ.
-- **25/10/2026** — Tier 4 Layer 4 (Predictive/Forecasting) giao tuỳ chọn cho Thiều Quang Thành (P3, `Script.md` §3.4 Gói 4), trạng thái vẫn chưa triển khai. File này không liệt kê CDC Debezium nên không đổi phần khác; CDC đã triển khai dạng chế độ tuỳ chọn, xem `Technical_Spec.md` §26.
-- **26/10/2026** — Tier 3 thêm 1 dòng gom các giới hạn còn lại của đợt Tài liệu theo phạm vi dự án + phạm vi dữ liệu của Manager (`Technical_Spec.md` §28, đã triển khai) để theo dõi tiếp; không đổi trạng thái các Tier khác.

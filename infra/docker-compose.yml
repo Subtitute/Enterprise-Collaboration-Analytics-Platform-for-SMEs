@@ -2,281 +2,111 @@
 # Chay tu thu muc infra/:  docker compose --env-file .env up -d --build
 name: ecap-sme
 
+# 10/12/2026: ten DB/role/mat khau tung service - dung chung cho postgres (khoi tao lan dau) va postgres-provision.
+x-postgres-db-env: &postgres-db-env
+  POSTGRES_IAM_DB: ${POSTGRES_IAM_DB}
+  POSTGRES_IAM_USER: ${POSTGRES_IAM_USER}
+  POSTGRES_IAM_PASSWORD: ${POSTGRES_IAM_PASSWORD}
+  POSTGRES_PT_DB: ${POSTGRES_PT_DB}
+  POSTGRES_PT_USER: ${POSTGRES_PT_USER}
+  POSTGRES_PT_PASSWORD: ${POSTGRES_PT_PASSWORD}
+  POSTGRES_DOC_DB: ${POSTGRES_DOC_DB}
+  POSTGRES_DOC_USER: ${POSTGRES_DOC_USER}
+  POSTGRES_DOC_PASSWORD: ${POSTGRES_DOC_PASSWORD}
+  POSTGRES_CRM_DB: ${POSTGRES_CRM_DB}
+  POSTGRES_CRM_USER: ${POSTGRES_CRM_USER}
+  POSTGRES_CRM_PASSWORD: ${POSTGRES_CRM_PASSWORD}
+  POSTGRES_HRM_DB: ${POSTGRES_HRM_DB}
+  POSTGRES_HRM_USER: ${POSTGRES_HRM_USER}
+  POSTGRES_HRM_PASSWORD: ${POSTGRES_HRM_PASSWORD}
+  POSTGRES_ML_DB: ${POSTGRES_ML_DB}
+  POSTGRES_ML_USER: ${POSTGRES_ML_USER}
+  POSTGRES_ML_PASSWORD: ${POSTGRES_ML_PASSWORD}
+  POSTGRES_MESSAGING_DB: ${POSTGRES_MESSAGING_DB}
+  POSTGRES_MESSAGING_USER: ${POSTGRES_MESSAGING_USER}
+  POSTGRES_MESSAGING_PASSWORD: ${POSTGRES_MESSAGING_PASSWORD}
+  POSTGRES_INVENTORY_DB: ${POSTGRES_INVENTORY_DB}
+  POSTGRES_INVENTORY_USER: ${POSTGRES_INVENTORY_USER}
+  POSTGRES_INVENTORY_PASSWORD: ${POSTGRES_INVENTORY_PASSWORD}
+  POSTGRES_NOTIFICATION_DB: ${POSTGRES_NOTIFICATION_DB}
+  POSTGRES_NOTIFICATION_USER: ${POSTGRES_NOTIFICATION_USER}
+  POSTGRES_NOTIFICATION_PASSWORD: ${POSTGRES_NOTIFICATION_PASSWORD}
+  POSTGRES_ACCOUNTING_DB: ${POSTGRES_ACCOUNTING_DB}
+  POSTGRES_ACCOUNTING_USER: ${POSTGRES_ACCOUNTING_USER}
+  POSTGRES_ACCOUNTING_PASSWORD: ${POSTGRES_ACCOUNTING_PASSWORD}
+  TIMESCALE_DB: ${TIMESCALE_DB}
+  TIMESCALE_USER: ${TIMESCALE_USER}
+  TIMESCALE_PASSWORD: ${TIMESCALE_PASSWORD}
+
 networks:
   internal-net:
     driver: bridge
 
 volumes:
-  postgres-iam-data:
-  postgres-pt-data:
-  postgres-doc-data:
-  postgres-crm-data:
-  postgres-hrm-data:
-  postgres-ml-data:
-  postgres-messaging-data:
-  postgres-inventory-data:
-  timescale-data:
-  mongo-data:
+  # 10/12/2026: 1 volume cho server PostgreSQL chung (thay 8 volume Postgres + TimescaleDB + MongoDB + Redis).
+  postgres-data:
   kafka-data:
-  redis-data:
   minio-data:
   prometheus-data:
   grafana-data:
   alertmanager-data:
+  # 08/12/2026: dau "da seed demo" cua service demo-seed (profile demo).
+  demo-seed-state:
 
 services:
   # ---------------------------------------------------------------
   # Infrastructure
   # ---------------------------------------------------------------
-  postgres-iam:
-    image: postgres:16-alpine
-    container_name: postgres-iam
+  # 10/12/2026: gop CSDL - 1 server PostgreSQL thay 8 container Postgres + TimescaleDB + MongoDB, bo Redis.
+  # Muc tieu: may khach chi chay 1 loai CSDL, it RAM, sao luu/khoi phuc 1 cho. Van "database-per-service":
+  # moi service 1 database + 1 role rieng (postgres-init/10-create-databases.sh, chay 1 lan khi volume trong).
+  # Image TimescaleDB = PostgreSQL 16 + extension timescaledb (analytics can hypertable); DB khac dung nhu
+  # Postgres thuong. Pin digest tu 22/08/2026 (tranh tag troi). Cong host chi mo 127.0.0.1 (25/08/2026).
+  postgres:
+    image: timescale/timescaledb:latest-pg16@sha256:61f891691050da6032023c01ea885730eeeba06b7c17b403e7d0b9c49c37dfe9
+    container_name: postgres
     restart: unless-stopped
+    # wal_level=logical + slot/sender: cho profile CDC (Debezium doc WAL cua DB project-task), giu tu postgres-pt
+    # (25/10/2026); max_slot_wal_keep_size chan slot bi bo lai giu WAL vo han. max_connections=200: ~10 service x
+    # pool 10 ket noi cua TypeORM, cong script seed/sao luu.
+    command: ["postgres", "-c", "wal_level=logical", "-c", "max_wal_senders=4", "-c", "max_replication_slots=4", "-c", "max_slot_wal_keep_size=512MB", "-c", "max_connections=200"]
     environment:
-      POSTGRES_DB: ${POSTGRES_IAM_DB}
-      POSTGRES_USER: ${POSTGRES_IAM_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_IAM_PASSWORD}
+      POSTGRES_USER: ${POSTGRES_SUPERUSER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD}
+      <<: *postgres-db-env
     volumes:
-      - postgres-iam-data:/var/lib/postgresql/data
-    # 25/08/2026: fix ra soat bao mat - cong host cua toan bo tang du lieu/quan sat (5 Postgres +
-    # TimescaleDB + MongoDB + Redis + Kafka + Prometheus + Alertmanager + Grafana) truoc day mo ra
-    # TOAN BO mang (cu phap "HOST:CONTAINER" tran, Docker tu binding 0.0.0.0) du comment trong file
-    # nay tu lau da noi ro y dinh la CHI de debug/xem tu chinh may host (vd dong 621-622 cu, ban
-    # goc "khong phai thiet ke cho moi truong co the truy cap tu ben ngoai"). Gioi han ve 127.0.0.1
-    # cho DUNG voi cau chu dinh do - van dung binh thuong tu may host (vd `psql -h localhost -p
-    # 5433`), chi khong con lo ra mang neu may nay tung dat tren 1 mang co the dinh tuyen duoc
-    # (VD/cloud demo) ma khong co firewall. KHONG ap dung cho `web`/`gateway` (thiet ke de truy cap
-    # tu ben ngoai) hay cong S3 API cua MinIO (9010 - trinh duyet/dien thoai that su can goi thang
-    # qua LAN/Cloudflare Tunnel de tai presigned URL, xem MINIO_PUBLIC_ENDPOINT).
+      - postgres-data:/var/lib/postgresql/data
+      - ./postgres-init:/docker-entrypoint-initdb.d:ro
+      - ./timescale-init:/timescale-init:ro
     ports:
       - "127.0.0.1:5433:5432"
     networks: [internal-net]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_IAM_USER} -d ${POSTGRES_IAM_DB}"]
+      # Kiem tra qua TCP: trong luc chay script khoi tao, server tam chi nghe socket noi bo nen service khac
+      # khong ket noi som vao DB chua tao xong.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $${POSTGRES_USER} -d postgres"]
       interval: 5s
       timeout: 5s
-      retries: 10
+      retries: 20
+      start_period: 30s
 
-  postgres-pt:
-    image: postgres:16-alpine
-    container_name: postgres-pt
-    restart: unless-stopped
-    # 25/10/2026 (CDC Debezium, profile `cdc`): wal_level=logical de Debezium doc WAL qua
-    # replication slot (pgoutput). max_slot_wal_keep_size=512MB la tran an toan: neu slot bi bo
-    # lai (Debezium dung ma chua chay scripts/cdc-off.ps1) thi Postgres chi giu toi da 512MB WAL
-    # roi vo hieu slot, khong giu WAL vo han lam day dia. Khong bat CDC thi chi ton them it WAL.
-    # 25/10/2026 (fix ra soat CDC): 512MB la tran WAL giu lai RIENG cho slot, khong phai tran tong
-    # dung luong pg_wal (van cong them max_wal_size...). Slot vuot tran -> wal_status='lost', khong
-    # dung lai duoc: cdc-on.ps1 bao loi ngay, phai chay cdc-off.ps1 roi cdc-on.ps1.
-    command: ["postgres", "-c", "wal_level=logical", "-c", "max_wal_senders=4", "-c", "max_replication_slots=4", "-c", "max_slot_wal_keep_size=512MB"]
-    environment:
-      POSTGRES_DB: ${POSTGRES_PT_DB}
-      POSTGRES_USER: ${POSTGRES_PT_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PT_PASSWORD}
-    volumes:
-      - postgres-pt-data:/var/lib/postgresql/data
-    ports:
-      - "127.0.0.1:5434:5432"
-    networks: [internal-net]
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_PT_USER} -d ${POSTGRES_PT_DB}"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-
-  postgres-doc:
-    image: postgres:16-alpine
-    container_name: postgres-doc
-    restart: unless-stopped
-    environment:
-      POSTGRES_DB: ${POSTGRES_DOC_DB}
-      POSTGRES_USER: ${POSTGRES_DOC_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_DOC_PASSWORD}
-    volumes:
-      - postgres-doc-data:/var/lib/postgresql/data
-    ports:
-      - "127.0.0.1:5435:5432"
-    networks: [internal-net]
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_DOC_USER} -d ${POSTGRES_DOC_DB}"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-
-  # 04/08/2026: Postgres rieng cho CRM-lite Service (Technical_Spec.md muc 16) - dung quy uoc
-  # database-per-service nhu 3 Postgres nghiep vu hien co.
-  postgres-crm:
-    image: postgres:16-alpine
-    container_name: postgres-crm
-    restart: unless-stopped
-    environment:
-      POSTGRES_DB: ${POSTGRES_CRM_DB}
-      POSTGRES_USER: ${POSTGRES_CRM_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_CRM_PASSWORD}
-    volumes:
-      - postgres-crm-data:/var/lib/postgresql/data
-    ports:
-      - "127.0.0.1:5438:5432"
-    networks: [internal-net]
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_CRM_USER} -d ${POSTGRES_CRM_DB}"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-
-  # 05/08/2026: Postgres rieng cho HRM-lite Service (Technical_Spec.md muc 17) - dung quy uoc
-  # database-per-service nhu cac Postgres nghiep vu hien co.
-  postgres-hrm:
-    image: postgres:16-alpine
-    container_name: postgres-hrm
-    restart: unless-stopped
-    environment:
-      POSTGRES_DB: ${POSTGRES_HRM_DB}
-      POSTGRES_USER: ${POSTGRES_HRM_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_HRM_PASSWORD}
-    volumes:
-      - postgres-hrm-data:/var/lib/postgresql/data
-    ports:
-      - "127.0.0.1:5439:5432"
-    networks: [internal-net]
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_HRM_USER} -d ${POSTGRES_HRM_DB}"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-
-  # 24/09/2026: Postgres rieng cho ML Service (Layer 3 Anomaly Detection, Technical_Spec.md muc
-  # 19) - dung quy uoc database-per-service nhu cac Postgres nghiep vu hien co.
-  postgres-ml:
-    image: postgres:16-alpine
-    container_name: postgres-ml
-    restart: unless-stopped
-    environment:
-      POSTGRES_DB: ${POSTGRES_ML_DB}
-      POSTGRES_USER: ${POSTGRES_ML_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_ML_PASSWORD}
-    volumes:
-      - postgres-ml-data:/var/lib/postgresql/data
-    ports:
-      - "127.0.0.1:5440:5432"
-    networks: [internal-net]
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_ML_USER} -d ${POSTGRES_ML_DB}"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-
-  # 28/09/2026: Postgres rieng cho Messaging Service - dung quy uoc database-per-service nhu cac
-  # Postgres nghiep vu hien co. Cong host 5441 (tiep theo sau 5440 cua postgres-ml - gap 5437 trong
-  # day so da khong duoc dung tu truoc, khong backfill lai de tranh nham lan voi ban ghi cu).
-  postgres-messaging:
-    image: postgres:16-alpine
-    container_name: postgres-messaging
-    restart: unless-stopped
-    environment:
-      POSTGRES_DB: ${POSTGRES_MESSAGING_DB}
-      POSTGRES_USER: ${POSTGRES_MESSAGING_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_MESSAGING_PASSWORD}
-    volumes:
-      - postgres-messaging-data:/var/lib/postgresql/data
-    ports:
-      - "127.0.0.1:5441:5432"
-    networks: [internal-net]
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_MESSAGING_USER} -d ${POSTGRES_MESSAGING_DB}"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-
-  # 15/10/2026: Postgres rieng cho Inventory Service (Danh muc san pham + Kho, Technical_Spec.md
-  # muc 22) - dung quy uoc database-per-service nhu cac Postgres nghiep vu hien co.
-  postgres-inventory:
-    image: postgres:16-alpine
-    container_name: postgres-inventory
-    restart: unless-stopped
-    environment:
-      POSTGRES_DB: ${POSTGRES_INVENTORY_DB}
-      POSTGRES_USER: ${POSTGRES_INVENTORY_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_INVENTORY_PASSWORD}
-    volumes:
-      - postgres-inventory-data:/var/lib/postgresql/data
-    ports:
-      - "127.0.0.1:5442:5432"
-    networks: [internal-net]
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_INVENTORY_USER} -d ${POSTGRES_INVENTORY_DB}"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-
-  timescaledb:
-    # 22/08/2026: pin theo digest (thay vi tag "latest-pg16" troi) - phat hien qua audit ha tang:
-    # tag troi nghia la build lai vai thang sau co the am tham keo ban khac voi ban da kiem thu.
-    # Digest = dung chinh xac ban image dang chay/da kiem thu hom nay, khong bao gio doi y nghia.
+  # 10/12/2026: chay lai phan tao database/role (idempotent) moi lan `up` - service moi (vd accounting) co database
+  # ngay ca khi volume postgres-data da khoi tao tu truoc. Ket noi TCP bang superuser roi thoat.
+  postgres-provision:
     image: timescale/timescaledb:latest-pg16@sha256:61f891691050da6032023c01ea885730eeeba06b7c17b403e7d0b9c49c37dfe9
-    container_name: timescaledb
-    restart: unless-stopped
+    container_name: postgres-provision
+    restart: "no"
+    depends_on:
+      postgres: { condition: service_healthy }
+    entrypoint: ["bash", "/provision/10-create-databases.sh"]
     environment:
-      POSTGRES_DB: ${TIMESCALE_DB}
-      POSTGRES_USER: ${TIMESCALE_USER}
-      POSTGRES_PASSWORD: ${TIMESCALE_PASSWORD}
+      <<: *postgres-db-env
+      POSTGRES_USER: ${POSTGRES_SUPERUSER:-postgres}
+      PGHOST: postgres
+      PGPASSWORD: ${POSTGRES_SUPERUSER_PASSWORD}
     volumes:
-      - timescale-data:/var/lib/postgresql/data
-      - ./timescale-init:/docker-entrypoint-initdb.d
-    ports:
-      - "127.0.0.1:5436:5432"
+      - ./postgres-init:/provision:ro
     networks: [internal-net]
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${TIMESCALE_USER} -d ${TIMESCALE_DB}"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-
-  mongodb:
-    image: mongo:7
-    container_name: mongodb
-    restart: unless-stopped
-    # 24/10/2026 (giam tai RAM): WiredTiger mac dinh lay 50% (RAM - 1GB) ma container nhin thay -
-    # da do thuc te 3.3GB tren may dev, nguon tang RAM ngam lon nhat ca stack. Du lieu thong bao/DLQ
-    # cua do an rat nho, 0.25GB (muc toi thieu) la du.
-    command: ["--wiredTigerCacheSizeGB", "0.25"]
-    mem_limit: 640m
-    environment:
-      MONGO_INITDB_ROOT_USERNAME: ${MONGO_INITDB_ROOT_USERNAME}
-      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_INITDB_ROOT_PASSWORD}
-      MONGO_INITDB_DATABASE: ${MONGO_DATABASE}
-    volumes:
-      - mongo-data:/data/db
-    ports:
-      - "127.0.0.1:27017:27017"
-    networks: [internal-net]
-    healthcheck:
-      test: echo 'db.runCommand("ping").ok' | mongosh localhost:27017/test --quiet
-      interval: 5s
-      timeout: 5s
-      retries: 10
-
-  redis:
-    image: redis:7-alpine
-    container_name: redis
-    restart: unless-stopped
-    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD}"]
-    volumes:
-      - redis-data:/data
-    # Host port 6380 (khong phai 6379 mac dinh) - may host da co Redis khac dang chay o 6379
-    # (du an rieng cua nguoi dung). Giao tiep NOI BO giua cac container van dung dung cong
-    # 6379 qua ten service "redis" (khong bi anh huong boi viec doi cong host o day).
-    ports:
-      - "127.0.0.1:6380:6379"
-    networks: [internal-net]
-    healthcheck:
-      # $$ (shell-expand trong container) khong hoat dong vi container KHONG co bien moi
-      # truong REDIS_PASSWORD (chi duoc truyen qua `command:` o tren) - dung $ don de
-      # docker compose thay the truc tiep gia tri that tu .env luc parse file nay.
-      test: ["CMD-SHELL", "redis-cli -a ${REDIS_PASSWORD} ping | grep PONG"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
 
   # 15/09/2026: "Quen mat khau" (phan hoi GVHD, muc 4) - SMTP gia lap cho dev/demo, KHONG gui email
   # ra ngoai that su (an toan tuyet doi, khong the "gui nham" email demo toi nguoi dung that). Co
@@ -298,7 +128,7 @@ services:
       - "127.0.0.1:8025:8025"
 
   minio:
-    # 22/08/2026: pin theo digest - mirror ly do o timescaledb (tranh tag "latest" troi).
+    # 22/08/2026: pin theo digest - mirror ly do o postgres (tranh tag "latest" troi).
     image: minio/minio:latest@sha256:14cea493d9a34af32f524e538b8346cf79f3321eff8e708c1e2960462bd8936e
     container_name: minio
     restart: unless-stopped
@@ -333,7 +163,7 @@ services:
 
   # Tao bucket MinIO mac dinh khi khoi dong (chay 1 lan roi thoat)
   minio-init:
-    # 22/08/2026: pin theo digest - mirror ly do o timescaledb.
+    # 22/08/2026: pin theo digest - mirror ly do o postgres.
     image: minio/mc:latest@sha256:a7fe349ef4bd8521fb8497f55c6042871b2ae640607cf99d9bede5e9bdf11727
     container_name: minio-init
     depends_on:
@@ -404,18 +234,17 @@ services:
   # Core Platform - Microservices
   # ---------------------------------------------------------------
   iam-service:
+    # 08/12/2026: ten image co dinh (= ten mac dinh cua project ecap-sme) de ban demo (project ecap-demo,
+    # infra/.env.demo) dung lai image da build thay vi build lai toan bo.
+    image: ecap-sme-iam-service
     build:
       context: ..
       dockerfile: apps/iam-service/Dockerfile
     container_name: iam-service
     restart: unless-stopped
     depends_on:
-      postgres-iam: { condition: service_healthy }
+      postgres: { condition: service_healthy }
       kafka: { condition: service_healthy }
-      # 25/07/2026: khai bao phu thuoc Redis (dung cho token-blacklist) - truoc day thieu, gay
-      # race luc khoi dong lanh khi iam-service goi Redis truoc khi Redis healthy. Bo sung de
-      # phong thu theo lop (defense-in-depth) du code da co try/catch fail-open cho Redis.
-      redis: { condition: service_healthy }
       # 15/09/2026: "Quen mat khau" - khong dat condition: service_healthy (mailhog khong co
       # healthcheck, xem chu thich tai do) - chi dam bao mailhog duoc KHOI DONG truoc, iam-service
       # tu fail-open (ghi log link reset) neu goi SMTP that bai bat ke ly do gi.
@@ -435,15 +264,12 @@ services:
       MINIO_PUBLIC_PORT: ${MINIO_PUBLIC_PORT:-9010}
       MINIO_PUBLIC_USE_SSL: ${MINIO_PUBLIC_USE_SSL:-false}
       AVATAR_URL_TTL_SECONDS: ${AVATAR_URL_TTL_SECONDS:-3600}
-      DB_HOST: postgres-iam
+      DB_HOST: postgres
       DB_PORT: 5432
       DB_NAME: ${POSTGRES_IAM_DB}
       DB_USER: ${POSTGRES_IAM_USER}
       DB_PASSWORD: ${POSTGRES_IAM_PASSWORD}
       KAFKA_BROKER: kafka:29092
-      REDIS_HOST: redis
-      REDIS_PORT: 6379
-      REDIS_PASSWORD: ${REDIS_PASSWORD}
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET}
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
       JWT_ACCESS_EXPIRES_IN: ${JWT_ACCESS_EXPIRES_IN}
@@ -477,6 +303,7 @@ services:
       start_period: 15s
 
   gateway:
+    image: ecap-sme-gateway
     build:
       context: ..
       dockerfile: apps/gateway/Dockerfile
@@ -488,21 +315,18 @@ services:
       document-service: { condition: service_healthy }
       notification-service: { condition: service_healthy }
       analytics-service: { condition: service_healthy }
-      crm-service: { condition: service_healthy }
-      hrm-service: { condition: service_healthy }
       ml-service: { condition: service_healthy }
       messaging-service: { condition: service_healthy }
-      inventory-service: { condition: service_healthy }
-      # 25/07/2026: kiem tra vong 2 phat hien - gateway dung REDIS_HOST/PORT ben duoi (rate-limit,
-      # blacklist token) nhung truoc day khong khai bao phu thuoc "redis" nen co the khoi dong
-      # truoc khi Redis san sang, gay loi tam thoi luc "docker compose up" lan dau.
-      redis: { condition: service_healthy }
+      # 11/12/2026: 4 module tuy chon (profile) - required: false de Gateway van chay khi module tat.
+      crm-service: { condition: service_healthy, required: false }
+      hrm-service: { condition: service_healthy, required: false }
+      inventory-service: { condition: service_healthy, required: false }
+      accounting-service: { condition: service_healthy, required: false }
     environment:
       NODE_ENV: production
       PORT: 3000
-      REDIS_HOST: redis
-      REDIS_PORT: 6379
-      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      # 11/12/2026: module tuy chon dang bat - route cua module tat tra 503, web doc qua GET /api/v1/modules.
+      ECAP_MODULES: ${ECAP_MODULES:-}
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET}
       INTERNAL_SHARED_SECRET: ${INTERNAL_SHARED_SECRET}
       CORS_ORIGIN: ${CORS_ORIGIN}
@@ -516,6 +340,7 @@ services:
       ML_SERVICE_URL: http://ml-service:8000
       MESSAGING_SERVICE_URL: http://messaging-service:3009
       INVENTORY_SERVICE_URL: http://inventory-service:3010
+      ACCOUNTING_SERVICE_URL: http://accounting-service:3011
     # 24/10/2026: chi nghe IPv4 (van mo LAN cho app di dong) - ly do xem ghi chu cong 9010 cua minio.
     ports:
       - "0.0.0.0:3000:3000"
@@ -528,18 +353,19 @@ services:
       start_period: 15s
 
   project-task-service:
+    image: ecap-sme-project-task-service
     build:
       context: ..
       dockerfile: apps/project-task-service/Dockerfile
     container_name: project-task-service
     restart: unless-stopped
     depends_on:
-      postgres-pt: { condition: service_healthy }
+      postgres: { condition: service_healthy }
       kafka: { condition: service_healthy }
     environment:
       NODE_ENV: production
       PORT: 3002
-      DB_HOST: postgres-pt
+      DB_HOST: postgres
       DB_PORT: 5432
       DB_NAME: ${POSTGRES_PT_DB}
       DB_USER: ${POSTGRES_PT_USER}
@@ -562,13 +388,14 @@ services:
       start_period: 15s
 
   document-service:
+    image: ecap-sme-document-service
     build:
       context: ..
       dockerfile: apps/document-service/Dockerfile
     container_name: document-service
     restart: unless-stopped
     depends_on:
-      postgres-doc: { condition: service_healthy }
+      postgres: { condition: service_healthy }
       kafka: { condition: service_healthy }
       minio: { condition: service_healthy }
       # 25/07/2026: cho minio-init chay xong (tao bucket) truoc khi Document Service khoi dong -
@@ -578,7 +405,7 @@ services:
     environment:
       NODE_ENV: production
       PORT: 3003
-      DB_HOST: postgres-doc
+      DB_HOST: postgres
       DB_PORT: 5432
       DB_NAME: ${POSTGRES_DOC_DB}
       DB_USER: ${POSTGRES_DOC_USER}
@@ -605,11 +432,10 @@ services:
       # truoc MinIO hoac bat TLS native cua MinIO, ngoai pham vi sua doi nay.
       MINIO_PUBLIC_USE_SSL: ${MINIO_PUBLIC_USE_SSL:-false}
       INTERNAL_SHARED_SECRET: ${INTERNAL_SHARED_SECRET}
-      # 24/10/2026: RAG tai lieu cho Chat bot noi bo (Technical_Spec.md muc 23) - nhung van ban qua
-      # Gemini API, dung chung key voi "Nhan xet AI" (analytics-service). De trong = tat RAG (service
-      # van chay binh thuong, POST /files/search-chunks tra ket qua rong kem ragEnabled: false).
-      GEMINI_API_KEY: ${GEMINI_API_KEY}
-      GEMINI_EMBEDDING_MODEL: ${GEMINI_EMBEDDING_MODEL:-gemini-embedding-001}
+      # 11/12/2026: RAG tai lieu cho Chat bot noi bo (Technical_Spec.md muc 23) - nhung van ban bang model
+      # cuc bo multilingual-e5-small trong ml-service (POST /api/v1/internal/embeddings, x-internal-secret),
+      # thay Gemini API. ml-service tat -> index tam dung, tim kiem tra 503; cac chuc nang khac van chay.
+      ML_SERVICE_URL: http://ml-service:8000
     # ports: ["3003:3003"]  # go bo 21/07/2026 - khong expose ra host, chi Gateway/noi bo moi
     # goi duoc qua internal-net, tranh bypass Gateway/JWT/rate-limit (xem Technical_Spec.md muc 8).
     networks: [internal-net]
@@ -621,44 +447,27 @@ services:
       start_period: 15s
 
   notification-service:
+    image: ecap-sme-notification-service
     build:
       context: ..
       dockerfile: apps/notification-service/Dockerfile
     container_name: notification-service
     restart: unless-stopped
     depends_on:
-      mongodb: { condition: service_healthy }
+      postgres: { condition: service_healthy }
       kafka: { condition: service_healthy }
-      # 26/08/2026: fix ra soat - notification-service da dung Redis tu 25/08/2026
-      # (RedisService.isUserBlacklisted(), kiem tra tai khoan bi deactivate truoc khi cho ket noi
-      # WebSocket - xem apps/notification-service/src/redis/redis.service.ts) nhung truoc day
-      # THIEU khai bao phu thuoc "redis" o day, khac voi iam-service/gateway/analytics-service da
-      # co tu 25/07/2026 (xem 3 chu thich tuong ung ben tren/duoi) - phong thu theo lop (defense-
-      # in-depth, du code da co try/catch fail-open cho Redis) chong race luc "docker compose up"
-      # lan dau khi notification-service khoi dong truoc khi Redis san sang.
-      redis: { condition: service_healthy }
     environment:
       NODE_ENV: production
       PORT: 3004
-      # 26/08/2026 (fix audit - Major): doi tu 1 bien MONGO_URI ghep san bang noi chuoi truc tiep
-      # (`mongodb://${MONGO_INITDB_ROOT_USERNAME}:${MONGO_INITDB_ROOT_PASSWORD}@mongodb:27017/...`)
-      # sang 5 bien RIENG LE, dong bo mau Postgres cua cac service khac trong file nay (vd DB_HOST/
-      # DB_PORT/DB_USER/DB_PASSWORD/DB_NAME) - noi chuoi truc tiep KHONG encode khien 1 mat khau
-      # chua ky tu dac biet co y nghia cu phap URI (@ : / ? # [ ] %) pha vo ket noi (vd dau '@'
-      # trong mat khau bi nham la ranh gioi ket thuc credentials). configuration.ts (notification-
-      # service) gio tu xay dung URI tu 5 bien nay va encodeURIComponent() rieng MONGO_USER/
-      # MONGO_PASSWORD truoc khi noi chuoi. MONGO_INITDB_ROOT_USERNAME/PASSWORD/MONGO_DATABASE VAN
-      # GIU NGUYEN (dung chung cho ca env cua chinh container `mongodb` o tren LAN scripts/backup.js,
-      # restore.js) - chi doi CACH TRUYEN sang notification-service, khong doi ten/gia tri bien goc.
-      MONGO_HOST: mongodb
-      MONGO_PORT: 27017
-      MONGO_USER: ${MONGO_INITDB_ROOT_USERNAME}
-      MONGO_PASSWORD: ${MONGO_INITDB_ROOT_PASSWORD}
-      MONGO_DATABASE: ${MONGO_DATABASE}
+      # 10/12/2026: lam moi danh sach tai khoan bi thu hoi tu iam-service moi 5 giay (thay Redis blacklist).
+      IAM_SERVICE_URL: http://iam-service:3001
+      # 10/12/2026: MongoDB -> PostgreSQL (DB rieng tren server postgres chung).
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: ${POSTGRES_NOTIFICATION_DB}
+      DB_USER: ${POSTGRES_NOTIFICATION_USER}
+      DB_PASSWORD: ${POSTGRES_NOTIFICATION_PASSWORD}
       KAFKA_BROKER: kafka:29092
-      REDIS_HOST: redis
-      REDIS_PORT: 6379
-      REDIS_PASSWORD: ${REDIS_PASSWORD}
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET}
       INTERNAL_SHARED_SECRET: ${INTERNAL_SHARED_SECRET}
     # ports: ["3004:3004"]  # go bo 21/07/2026 - khong expose ra host, chi Gateway/noi bo moi
@@ -672,45 +481,51 @@ services:
       start_period: 15s
 
   analytics-service:
+    image: ecap-sme-analytics-service
     build:
       context: ..
       dockerfile: apps/analytics-service/Dockerfile
     container_name: analytics-service
     restart: unless-stopped
     depends_on:
-      timescaledb: { condition: service_healthy }
+      postgres: { condition: service_healthy }
       kafka: { condition: service_healthy }
-      # 25/07/2026: kiem tra vong 2 phat hien - cung mot lo hong nhu gateway (xem chu thich tren
-      # gateway), analytics-service cung dung REDIS_HOST/PORT (cache tong hop analytics) nhung
-      # khong khai bao phu thuoc "redis".
-      redis: { condition: service_healthy }
     environment:
       NODE_ENV: production
       PORT: 3005
-      DB_HOST: timescaledb
+      # 10/12/2026: lam moi danh sach tai khoan bi thu hoi tu iam-service moi 5 giay (thay Redis blacklist).
+      IAM_SERVICE_URL: http://iam-service:3001
+      DB_HOST: postgres
       DB_PORT: 5432
       DB_NAME: ${TIMESCALE_DB}
       DB_USER: ${TIMESCALE_USER}
       DB_PASSWORD: ${TIMESCALE_PASSWORD}
       KAFKA_BROKER: kafka:29092
-      REDIS_HOST: redis
-      REDIS_PORT: 6379
-      REDIS_PASSWORD: ${REDIS_PASSWORD}
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET}
       INTERNAL_SHARED_SECRET: ${INTERNAL_SHARED_SECRET}
-      # 28/07/2026: tinh nang "Nhan xet AI" (GET /analytics/ai-insights) - xem infra/.env.example
-      # de biet cach lay GEMINI_API_KEY mien phi. De trong van chay duoc, chi tinh nang nay tra loi
-      # loi ro rang (503) thay vi lam sap ca service.
+      # 28/07/2026: tinh nang "Nhan xet AI" - xem infra/.env.example de biet cach lay khoa.
+      # 11/12/2026: nguoi dung tu dua khoa Claude/Gemini/Groq/ChatGPT; khoa nao trong thi bo qua, trong het thi
+      # Chat bot tat va phan tich nen (live-analysis) dung nhan xet theo quy tac.
       GEMINI_API_KEY: ${GEMINI_API_KEY}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-flash-latest}
       # 20/08/2026: phuong an du phong TU DONG khi Gemini loi/qua tai (Technical_Spec.md muc cung
       # ngay) - de trong nghia la KHONG co du phong (van chay binh thuong, chi mat lop du phong).
       GROQ_API_KEY: ${GROQ_API_KEY}
       GROQ_MODEL: ${GROQ_MODEL:-openai/gpt-oss-120b}
+      # 11/12/2026: them Claude (SDK chinh thuc) va ChatGPT; LLM_PROVIDER_ORDER = thu tu thu, nha cung cap loi/het
+      # han ngach thi tu chuyen sang nha cung cap ke tiep. ANALYSIS_REFRESH_SECONDS: chu ky lam moi phan tich nen.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-opus-5-5}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-5-mini}
+      LLM_PROVIDER_ORDER: ${LLM_PROVIDER_ORDER:-claude,gemini,groq,openai}
+      ANALYSIS_REFRESH_SECONDS: ${ANALYSIS_REFRESH_SECONDS:-300}
       # 24/10/2026: Chat bot noi bo (Technical_Spec.md muc 23) - tool cua bot goi lai Gateway CONG KHAI
       # (khong goi thang service phia sau) bang chinh JWT cua nguoi hoi. Model rieng cho chat (mac
       # dinh ban "lite" - xem chatbot trong apps/analytics-service/src/config/configuration.ts).
       CHATBOT_GATEWAY_URL: http://gateway:3000
+      # 11/12/2026: Chat bot chi khai bao tool cua module dang bat (vd tat hrm thi bo tool nghi phep/cham cong).
+      ECAP_MODULES: ${ECAP_MODULES:-}
       CHATBOT_GEMINI_MODEL: ${CHATBOT_GEMINI_MODEL:-gemini-flash-lite-latest}
       CHATBOT_DAILY_QUESTION_LIMIT: ${CHATBOT_DAILY_QUESTION_LIMIT:-30}
     # ports: ["3005:3005"]  # go bo 21/07/2026 - khong expose ra host, chi Gateway/noi bo moi
@@ -724,18 +539,21 @@ services:
       start_period: 15s
 
   crm-service:
+    image: ecap-sme-crm-service
     build:
       context: ..
       dockerfile: apps/crm-service/Dockerfile
     container_name: crm-service
+    # 11/12/2026: module tuy chon - chi khoi dong khi "crm" co trong ECAP_MODULES (= COMPOSE_PROFILES, infra/.env).
+    profiles: ["crm"]
     restart: unless-stopped
     depends_on:
-      postgres-crm: { condition: service_healthy }
+      postgres: { condition: service_healthy }
       kafka: { condition: service_healthy }
     environment:
       NODE_ENV: production
       PORT: 3007
-      DB_HOST: postgres-crm
+      DB_HOST: postgres
       DB_PORT: 5432
       DB_NAME: ${POSTGRES_CRM_DB}
       DB_USER: ${POSTGRES_CRM_USER}
@@ -753,13 +571,16 @@ services:
       start_period: 15s
 
   hrm-service:
+    image: ecap-sme-hrm-service
     build:
       context: ..
       dockerfile: apps/hrm-service/Dockerfile
     container_name: hrm-service
+    # 11/12/2026: module tuy chon - chi khoi dong khi "hrm" co trong ECAP_MODULES (= COMPOSE_PROFILES, infra/.env).
+    profiles: ["hrm"]
     restart: unless-stopped
     depends_on:
-      postgres-hrm: { condition: service_healthy }
+      postgres: { condition: service_healthy }
       kafka: { condition: service_healthy }
       minio: { condition: service_healthy }
       # 05/08/2026: cho minio-init chay xong (tao bucket hrm-attendance) truoc khi HRM-lite Service
@@ -768,7 +589,7 @@ services:
     environment:
       NODE_ENV: production
       PORT: 3006
-      DB_HOST: postgres-hrm
+      DB_HOST: postgres
       DB_PORT: 5432
       DB_NAME: ${POSTGRES_HRM_DB}
       DB_USER: ${POSTGRES_HRM_USER}
@@ -809,9 +630,10 @@ services:
 
   # 24/09/2026: ML Service (Layer 3 Anomaly Detection, Python/FastAPI - service dau tien KHONG
   # phai Node/NestJS cua du an - Technical_Spec.md muc 19). Tu xay read-model rieng qua Kafka
-  # (iam.events/project-task.events/hrm.events) vao postgres-ml, KHONG doc truc tiep DB cua service
+  # (iam.events/project-task.events/hrm.events) vao DB ml rieng, KHONG doc truc tiep DB cua service
   # khac - cung quy uoc "database-per-service" nhu 6 service Node hien co.
   ml-service:
+    image: ecap-sme-ml-service
     build:
       context: ..
       dockerfile: apps/ml-service/Dockerfile
@@ -821,9 +643,10 @@ services:
     # khuon mat dau tien) - anh dau vao da duoc thu nho ve 640px (app/face.py) nen 1g la du rong.
     # 26/10/2026: model nay nap 1 LAN luc khoi dong (khong con lazy-load) + toi da 2 luot suy luan
     # dong thoi (Technical_Spec.md muc 27.12 GD 0) - RAM khong tang theo so request.
+    # 11/12/2026: them model embedding multilingual-e5-small int8 (~118MB, RAG tai lieu) - van trong 1g.
     mem_limit: 1g
     depends_on:
-      postgres-ml: { condition: service_healthy }
+      postgres: { condition: service_healthy }
       kafka: { condition: service_healthy }
       # 26/10/2026: kho anh nhan dien (bucket private ml-face-references, chi doc qua proxy cua ml-service).
       minio-init: { condition: service_completed_successfully }
@@ -834,13 +657,15 @@ services:
       MINIO_ACCESS_KEY: ${MINIO_ROOT_USER}
       MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
       MINIO_BUCKET: ${MINIO_ML_BUCKET:-ml-face-references}
-      DB_HOST: postgres-ml
+      DB_HOST: postgres
       DB_PORT: 5432
       DB_NAME: ${POSTGRES_ML_DB}
       DB_USER: ${POSTGRES_ML_USER}
       DB_PASSWORD: ${POSTGRES_ML_PASSWORD}
       KAFKA_BROKER: kafka:29092
       INTERNAL_SHARED_SECRET: ${INTERNAL_SHARED_SECRET}
+      # 11/12/2026: chu ky tu huan luyen/du bao lai (giay) cho to chuc co du lieu moi - xem app/predictions.py.
+      ML_PREDICTION_INTERVAL_SECONDS: ${ML_PREDICTION_INTERVAL_SECONDS:-300}
     # Khong map port ra host, chi Gateway/noi bo moi goi duoc qua internal-net - cung quy uoc voi
     # cac service nghiep vu con lai (Technical_Spec.md muc 8).
     networks: [internal-net]
@@ -857,28 +682,27 @@ services:
       start_period: 15s
 
   # 28/09/2026: Messaging Service (nhan tin noi bo 1:1 va nhom/kenh) - KHONG phu thuoc Kafka (khong
-  # phat/tieu thu event, xem chu thich apps/messaging-service/src/app.module.ts), nhung CO dung
-  # Redis (kiem tra blacklist token cho WebSocket handshake, mirror notification-service/analytics-service).
+  # phat/tieu thu event, xem chu thich apps/messaging-service/src/app.module.ts). 10/12/2026: kiem tra tai
+  # khoan bi thu hoi khi bat tay WebSocket qua danh sach lay tu iam-service (truoc day doc Redis).
   messaging-service:
+    image: ecap-sme-messaging-service
     build:
       context: ..
       dockerfile: apps/messaging-service/Dockerfile
     container_name: messaging-service
     restart: unless-stopped
     depends_on:
-      postgres-messaging: { condition: service_healthy }
-      redis: { condition: service_healthy }
+      postgres: { condition: service_healthy }
     environment:
       NODE_ENV: production
       PORT: 3009
-      DB_HOST: postgres-messaging
+      # 10/12/2026: lam moi danh sach tai khoan bi thu hoi tu iam-service moi 5 giay (thay Redis blacklist).
+      IAM_SERVICE_URL: http://iam-service:3001
+      DB_HOST: postgres
       DB_PORT: 5432
       DB_NAME: ${POSTGRES_MESSAGING_DB}
       DB_USER: ${POSTGRES_MESSAGING_USER}
       DB_PASSWORD: ${POSTGRES_MESSAGING_PASSWORD}
-      REDIS_HOST: redis
-      REDIS_PORT: 6379
-      REDIS_PASSWORD: ${REDIS_PASSWORD}
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET}
       INTERNAL_SHARED_SECRET: ${INTERNAL_SHARED_SECRET}
       CORS_ORIGIN: ${CORS_ORIGIN}
@@ -895,19 +719,22 @@ services:
   # 15/10/2026: Inventory Service (Danh muc san pham + Kho, gan giao dich khach hang de phan tich
   # xu huong thi truong - Technical_Spec.md muc 22).
   inventory-service:
+    image: ecap-sme-inventory-service
     build:
       context: ..
       dockerfile: apps/inventory-service/Dockerfile
     container_name: inventory-service
+    # 11/12/2026: module tuy chon - chi khoi dong khi "inventory" co trong ECAP_MODULES (= COMPOSE_PROFILES, infra/.env).
+    profiles: ["inventory"]
     restart: unless-stopped
     depends_on:
-      postgres-inventory: { condition: service_healthy }
+      postgres: { condition: service_healthy }
       kafka: { condition: service_healthy }
       minio-init: { condition: service_completed_successfully }
     environment:
       NODE_ENV: production
       PORT: 3010
-      DB_HOST: postgres-inventory
+      DB_HOST: postgres
       DB_PORT: 5432
       DB_NAME: ${POSTGRES_INVENTORY_DB}
       DB_USER: ${POSTGRES_INVENTORY_USER}
@@ -933,7 +760,43 @@ services:
       retries: 10
       start_period: 15s
 
+  # 10/12/2026: Accounting Service (ke toan - Technical_Spec.md muc 35): chung tu, so cai kep, hoa don, cong no, doi
+  # soat sao ke, khoa so/ket chuyen, bao cao B01a/B02-DNN; nhan su kien CRM/kho/luong de lap chung tu tu dong (cho duyet).
+  accounting-service:
+    image: ecap-sme-accounting-service
+    build:
+      context: ..
+      dockerfile: apps/accounting-service/Dockerfile
+    container_name: accounting-service
+    # 11/12/2026: module tuy chon - chi khoi dong khi "accounting" co trong ECAP_MODULES (= COMPOSE_PROFILES, infra/.env).
+    profiles: ["accounting"]
+    restart: unless-stopped
+    depends_on:
+      postgres: { condition: service_healthy }
+      # Database ke toan duoc tao boi postgres-provision tren ca volume cu.
+      postgres-provision: { condition: service_completed_successfully }
+      kafka: { condition: service_healthy }
+    environment:
+      NODE_ENV: production
+      PORT: 3011
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: ${POSTGRES_ACCOUNTING_DB}
+      DB_USER: ${POSTGRES_ACCOUNTING_USER}
+      DB_PASSWORD: ${POSTGRES_ACCOUNTING_PASSWORD}
+      KAFKA_BROKER: kafka:29092
+      INTERNAL_SHARED_SECRET: ${INTERNAL_SHARED_SECRET}
+    # Khong map port ra host, chi Gateway/noi bo moi goi duoc qua internal-net (Technical_Spec.md muc 8).
+    networks: [internal-net]
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://localhost:3011/api/v1/health', (r) => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
   web:
+    image: ecap-sme-web
     build:
       context: ..
       dockerfile: apps/web/Dockerfile
@@ -960,6 +823,40 @@ services:
       start_period: 10s
 
   # ---------------------------------------------------------------
+  # 08/12/2026: du lieu demo (to chuc Demo SME) - CHI chay khi bat profile `demo` qua infra/.env.demo:
+  #   docker compose --env-file .env --env-file .env.demo up -d --build
+  # .env.demo doi ten project thanh ecap-demo nen demo co bo volume rieng; `docker compose up -d` thong thuong
+  # la he thong trong (khong co to chuc nao ngoai Super Admin). Chay 1 lan roi thoat, dau "da seed" nam trong
+  # volume demo-seed-state. Mount docker.sock vi seed-attendance.js ghi cham cong qua `docker exec` - chi dung
+  # tren may demo, khong bat profile nay o moi truong that.
+  # ---------------------------------------------------------------
+  demo-seed:
+    image: ecap-sme-demo-seed
+    build:
+      context: ..
+      dockerfile: infra/demo-seed/Dockerfile
+    container_name: demo-seed
+    profiles: ["demo"]
+    restart: "no"
+    depends_on:
+      gateway: { condition: service_healthy }
+      postgres: { condition: service_healthy }
+    environment:
+      SEED_API_BASE_URL: http://gateway:3000/api/v1
+      # 11/12/2026: chi seed du lieu cua module dang bat (scripts/seed-modules.js).
+      ECAP_MODULES: ${ECAP_MODULES:-}
+      SEED_TIMESCALE_HOST: postgres
+      SEED_TIMESCALE_PORT: 5432
+      SEED_TIMESCALE_DB: ${TIMESCALE_DB}
+      SEED_TIMESCALE_USER: ${TIMESCALE_USER}
+      SEED_TIMESCALE_PASSWORD: ${TIMESCALE_PASSWORD}
+      MINIO_HRM_BUCKET: ${MINIO_HRM_BUCKET}
+    volumes:
+      - demo-seed-state:/state
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks: [internal-net]
+
+  # ---------------------------------------------------------------
   # 25/10/2026: CDC Debezium (Kafka Connect) cho bang outbox_events cua project-task-service -
   # ban thu nghiem thay the Outbox polling bang doc WAL (do tre thap hon chu ky 2.5s). Profile
   # TUY CHON `cdc`, chi dung cho demo ngan: `docker compose up -d` thong thuong KHONG bat. Bat/tat
@@ -972,7 +869,7 @@ services:
     restart: unless-stopped
     depends_on:
       kafka: { condition: service_healthy }
-      postgres-pt: { condition: service_healthy }
+      postgres: { condition: service_healthy }
     # REST API Kafka Connect chi mo cho may cuc bo (scripts dang ky/xoa connector).
     ports:
       - "127.0.0.1:8083:8083"
@@ -1037,7 +934,7 @@ services:
   # `docker compose --profile observability up -d`.
   # ---------------------------------------------------------------
   prometheus:
-    # 22/08/2026: pin theo digest - mirror ly do o timescaledb.
+    # 22/08/2026: pin theo digest - mirror ly do o postgres.
     image: prom/prometheus:latest@sha256:508729e0e2d18e11fd742a5a5ca70e557b940a93948c3c95fd0123a6fd538b69
     container_name: prometheus
     profiles: ["observability"]
@@ -1085,7 +982,7 @@ services:
   # muc 2026-07-28). Image build tu scratch (khong co shell/wget ben trong) nen KHONG khai bao
   # healthcheck - Prometheus tu retry scrape, khong service nao khac phu thuoc container nay.
   kafka-exporter:
-    # 22/08/2026: pin theo digest - mirror ly do o timescaledb.
+    # 22/08/2026: pin theo digest - mirror ly do o postgres.
     image: danielqsj/kafka-exporter:latest@sha256:a51b280b55a763deaa1bc5024310bc2954995d9160014d7445055dac6a090868
     container_name: kafka-exporter
     profiles: ["observability"]
@@ -1096,7 +993,7 @@ services:
     networks: [internal-net]
 
   grafana:
-    # 22/08/2026: pin theo digest - mirror ly do o timescaledb.
+    # 22/08/2026: pin theo digest - mirror ly do o postgres.
     image: grafana/grafana:latest@sha256:1c1bd67c54c5fcf6e759897852b5a584191bd6796e8d328a5ace457799801261
     container_name: grafana
     profiles: ["observability"]

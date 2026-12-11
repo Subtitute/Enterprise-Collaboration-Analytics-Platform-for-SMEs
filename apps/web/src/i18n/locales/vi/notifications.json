@@ -2,6 +2,7 @@
   "page": {
     "targets": {
       "leave_request": "Nghỉ phép",
+      "attendance": "Chấm công",
       "deal": "Bán hàng (Deal)",
       "task": "Công việc",
       "document": "Tài liệu",
@@ -14,7 +15,11 @@
       "dealWon": "Deal đã chốt thành công",
       "leaveApproved": "Yêu cầu nghỉ phép đã được duyệt",
       "leaveRejected": "Yêu cầu nghỉ phép đã bị từ chối",
-      "holidayAnnounced": "Thông báo ngày nghỉ lễ công ty"
+      "holidayAnnounced": "Thông báo ngày nghỉ lễ công ty",
+      "leaveSubmitted": "Có đơn nghỉ phép mới cần duyệt",
+      "leaveCancelled": "Đơn nghỉ phép đã được hủy",
+      "overtimeSubmitted": "Có đăng ký làm thêm giờ mới cần duyệt",
+      "adjustmentSubmitted": "Có giải trình chấm công mới cần duyệt"
     }
   },
   "bell": {

@@ -11,8 +11,8 @@ import {
   WebSocketServer,
 } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
+import { RevokedUsersService } from '@app/common-guard';
 import { JwtAccessPayload } from '@app/common-dto';
-import { RedisService } from '../redis/redis.service';
 import { ParticipantsService } from '../participants/participants.service';
 
 // Mirror apps/notification-service/src/realtime/notifications.gateway.ts:resolveWebSocketCorsOrigins().
@@ -45,7 +45,8 @@ export class MessagingGateway implements OnGatewayConnection, OnGatewayDisconnec
   constructor(
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
-    private readonly redisService: RedisService,
+    // 10/12/2026: thay RedisService - danh sach tai khoan bi thu hoi lay tu iam-service.
+    private readonly revokedUsers: RevokedUsersService,
     private readonly participantsService: ParticipantsService,
   ) {}
 
@@ -64,14 +65,8 @@ export class MessagingGateway implements OnGatewayConnection, OnGatewayDisconnec
 
       // Kiem tra blacklist (tai khoan vua bi deactivate) - mirror notifications.gateway.ts. Fail-open
       // neu Redis loi (tranh Redis tam thoi mat ket noi lam nghen toan bo WebSocket).
-      let blacklisted = false;
-      try {
-        blacklisted = await this.redisService.isUserBlacklisted(payload.sub);
-      } catch (err) {
-        this.logger.warn(
-          `Kiem tra blacklist that bai, cho qua ket noi: ${err instanceof Error ? err.message : String(err)}`,
-        );
-      }
+      // 10/12/2026: tra ban sao trong bo nho (RevokedUsersService), khong con goi Redis.
+      const blacklisted = this.revokedUsers.isRevoked(payload.sub);
       if (blacklisted) {
         this.logger.debug(`Socket ${socket.id} bi tu choi (tai khoan da bi vo hieu hoa)`);
         socket.disconnect(true);

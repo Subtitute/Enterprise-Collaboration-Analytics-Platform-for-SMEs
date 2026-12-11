@@ -1,4 +1,3 @@
-import { QueryFailedError } from 'typeorm';
 import { CalendarEventType, ERROR_CODES } from '@app/common-dto';
 import { WorkCalendarService } from './work-calendar.service';
 
@@ -14,16 +13,25 @@ describe('WorkCalendarService', () => {
     lateGraceMinutes: 0,
     earlyLeaveGraceMinutes: 0,
     breakMinutes: 60,
+    isDefault: true,
   });
 
   function setup(events: unknown[] = [], existing: unknown = stored()) {
+    // 11/12/2026: tao lich mac dinh trong giao dich co khoa tu van (manager.transaction).
+    const tx = {
+      query: jest.fn().mockResolvedValue(undefined),
+      findOne: jest.fn().mockResolvedValue(null),
+      create: jest.fn((_entity: unknown, data: unknown) => data),
+      save: jest.fn((entity: unknown) => Promise.resolve(entity)),
+    };
     const scheduleRepo = {
       findOne: jest.fn().mockResolvedValue(existing),
       create: jest.fn((data: unknown) => data),
       save: jest.fn((entity: unknown) => Promise.resolve(entity)),
+      manager: { transaction: jest.fn((work: any) => work(tx)) },
     };
     const calendarEventRepo = { find: jest.fn().mockResolvedValue(events) };
-    return { service: new WorkCalendarService(scheduleRepo as any, calendarEventRepo as any), scheduleRepo, calendarEventRepo };
+    return { service: new WorkCalendarService(scheduleRepo as any, calendarEventRepo as any), scheduleRepo, calendarEventRepo, tx };
   }
 
   async function errorOf(promise: Promise<unknown>): Promise<Record<string, unknown>> {
@@ -35,32 +43,37 @@ describe('WorkCalendarService', () => {
     throw new Error('Mong doi loi nhung khong co');
   }
 
+  // 11/12/2026: nhieu lich - lay lich mac dinh (isDefault), dong cu chua co co thi gan mac dinh.
   describe('getOrCreateSchedule', () => {
-    it('da co thi tra ve, khong tao moi', async () => {
+    it('da co lich mac dinh thi tra ve, khong tao moi', async () => {
       const { service, scheduleRepo } = setup();
       await service.getOrCreateSchedule(org);
       expect(scheduleRepo.save).not.toHaveBeenCalled();
+      expect(scheduleRepo.manager.transaction).not.toHaveBeenCalled();
     });
 
-    it('chua co thi tao theo to chuc', async () => {
-      const { service, scheduleRepo } = setup([], null);
-      await service.getOrCreateSchedule(org);
-      expect(scheduleRepo.create).toHaveBeenCalledWith({ organizationId: org });
+    it('dong cu chua danh dau mac dinh thi gan isDefault', async () => {
+      const { service, scheduleRepo } = setup();
+      const legacy = { ...stored(), isDefault: false };
+      scheduleRepo.findOne.mockResolvedValueOnce(null).mockResolvedValueOnce(legacy);
+      await expect(service.getOrCreateSchedule(org)).resolves.toMatchObject({ isDefault: true });
       expect(scheduleRepo.save).toHaveBeenCalledTimes(1);
     });
 
-    it('2 request dau tien dong thoi: 23505 thi doc lai dong vua duoc tao', async () => {
-      const { service, scheduleRepo } = setup([], null);
-      const raced = stored();
-      scheduleRepo.findOne.mockResolvedValueOnce(null).mockResolvedValueOnce(raced);
-      scheduleRepo.save.mockRejectedValueOnce(new QueryFailedError('INSERT', [], Object.assign(new Error('dup'), { code: '23505' })));
-      await expect(service.getOrCreateSchedule(org)).resolves.toBe(raced);
+    it('chua co thi tao trong giao dich co khoa tu van theo to chuc', async () => {
+      const { service, scheduleRepo, tx } = setup([], null);
+      await service.getOrCreateSchedule(org);
+      expect(tx.query).toHaveBeenCalledWith(expect.stringContaining('pg_advisory_xact_lock'), [`work-schedule:${org}`]);
+      expect(tx.save).toHaveBeenCalledWith({ organizationId: org, isDefault: true });
+      expect(scheduleRepo.save).not.toHaveBeenCalled();
     });
 
-    it('loi khac 23505 van nem ra', async () => {
-      const { service, scheduleRepo } = setup([], null);
-      scheduleRepo.save.mockRejectedValueOnce(new Error('db down'));
-      await expect(service.getOrCreateSchedule(org)).rejects.toThrow('db down');
+    it('request khac vua tao xong trong luc cho khoa thi dung lai dong do', async () => {
+      const { service, tx } = setup([], null);
+      const raced = stored();
+      tx.findOne.mockResolvedValueOnce(raced);
+      await expect(service.getOrCreateSchedule(org)).resolves.toBe(raced);
+      expect(tx.save).not.toHaveBeenCalled();
     });
   });
 

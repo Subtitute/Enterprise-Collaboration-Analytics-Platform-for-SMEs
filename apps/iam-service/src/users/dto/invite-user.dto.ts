@@ -38,4 +38,10 @@ export class InviteUserDto {
   @IsString()
   @MaxLength(32)
   employeeCode?: string;
+
+  // 08/12/2026: chuc danh (Ke toan truong, Thu kho...) - chi hien thi.
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  jobTitle?: string;
 }

@@ -26,18 +26,8 @@
     }
   },
   "aiInsight": {
-    "title": "Internal Analytical Assistant",
-    "badge": "Executive Analysis",
-    "generateButton": "Generate Executive Summary",
-    "summaryAllOrg": "Scanning the whole organization {{period}} · Finding what matters most",
-    "placeholder": "Click “Generate Executive Summary” to have AI scan the whole organization, every department and project, and surface what matters most.",
-    "periodAriaLabel": "Report period",
-    "periods": {
-      "week": "Weekly (Last 7 days)",
-      "month": "Monthly (Last 30 days)",
-      "quarter": "Quarterly (This quarter)",
-      "year": "Yearly (This year)"
-    },
+    "title": "Automatic analysis",
+    "badge": "Runs in background",
     "severity": {
       "critical": "Needs action now",
       "warning": "Needs monitoring",
@@ -62,7 +52,18 @@
         "medium": "Medium priority",
         "low": "Low priority"
       }
-    }
+    },
+    "subtitle": "The system scans the whole organization, every department and project over the last 30 days whenever new data arrives, and surfaces what matters most.",
+    "updatedAt": "Updated {{time}}",
+    "sourceLabel": "Written by: {{source}}",
+    "source": {
+      "rules": "statistical rules",
+      "claude": "Claude",
+      "gemini": "Gemini",
+      "groq": "Groq",
+      "openai": "ChatGPT"
+    },
+    "errorTitle": "Couldn't load the automatic analysis"
   },
   "drillDown": {
     "description": "Task detail for this scope (Layer 2 - Total → Not done → Overdue → Concentrated on one person).",
@@ -108,15 +109,11 @@
     }
   },
   "hooks": {
-    "aiInsightError": "Couldn't generate AI insight",
-    "drillDownError": "Couldn't load drill-down detail",
-    "anomalyError": "Couldn't run anomaly detection"
+    "drillDownError": "Couldn't load drill-down detail"
   },
   "anomaly": {
     "title": "Anomaly Detection",
-    "subtitle": "Scan every employee with an Isolation Forest model to find who's diverging sharply from the team baseline.",
-    "runButton": "Run anomaly detection",
-    "placeholder": "Click \"Run anomaly detection\" to scan every employee's task and attendance data and find cases that diverge sharply from the team baseline.",
+    "subtitle": "An Isolation Forest model scans task and attendance data in the background to find employees diverging sharply from the team baseline.",
     "noAnomalies": "No anomalies found among the {{count}} employees scanned.",
     "sampleSizeNote": "* Scanned {{count}} employees. At least 4 employees are needed for a meaningful comparison.",
     "teamAverageLabel": "vs team average {{value}}",
@@ -148,6 +145,46 @@
       "emptyTitle": "No top-selling product data yet",
       "tooltipUnitsSoldLabel": "Units sold:",
       "tooltipRevenueLabel": "Revenue:"
+    }
+  },
+  "prediction": {
+    "title": "Forecasts from self-trained models",
+    "subtitle": "Machine learning models run on the company's own data and retrain as new data arrives.",
+    "pending": "The models are computing their first forecast; results will appear in a few minutes.",
+    "generatedAt": "Models ran at {{time}}",
+    "method": {
+      "ridge": "Ridge regression · trained on {{count}} sales days",
+      "average": "Daily average · not enough history to train",
+      "none": "No sales data yet",
+      "logistic": "Logistic regression · trained on {{count}} samples",
+      "stage": "Stage probability · needs at least 10 closed deals to train",
+      "rule": "Due-date rule · needs at least 20 finished tasks to train"
+    },
+    "revenue": {
+      "title": "Revenue in the next 30 days",
+      "last30": "Last 30 days: {{value}}",
+      "wape": "backtest error {{value}}%",
+      "actual": "Actual",
+      "forecast": "Forecast"
+    },
+    "deals": {
+      "title": "Expected pipeline revenue",
+      "weighted": "Value × win probability, closing within 30 days",
+      "open": "{{count}} open deals · {{value}}",
+      "winRate": "win rate {{value}}%",
+      "empty": "No open deals yet.",
+      "untitled": "Untitled deal",
+      "stageProbability": "stage {{value}}%"
+    },
+    "tasks": {
+      "title": "Tasks at risk of running late",
+      "summary": "{{overdue}} overdue · {{upcoming}} due within 14 days",
+      "lateRate": "past late rate {{value}}%",
+      "empty": "No tasks at high risk of running late.",
+      "untitled": "Task in {{project}}",
+      "unknownProject": "unknown project",
+      "due": "due {{date}}",
+      "risk": "Risk {{value}}%"
     }
   }
 }

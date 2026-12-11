@@ -1,5 +1,5 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
-import { QueryFailedError } from 'typeorm';
+import { In, QueryFailedError } from 'typeorm';
 // 25/07/2026: them EVENT_TYPES - can cho assertion outbox trong test remove() bo sung ben duoi.
 // 17/09/2026: them PERMISSIONS - can cho cac test scoping findAll()/findById() theo TASK_DELETE
 // (xem describe "findAll/findById - scoping theo TASK_DELETE" o cuoi file).
@@ -9,6 +9,17 @@ import { TasksService } from './tasks.service';
 import { UpdateTaskStatusDto } from './dto/update-task-status.dto';
 // 26/10/2026: read-model thanh vien phong ban (pham vi xem cua Manager).
 import { DimUser } from '../entities/dim-user.entity';
+import type { ScopeCaller } from '../user-directory/user-directory';
+// 08/12/2026: pham vi du lieu gan vao vai tro - quy doi bo tham so cu cua test (userId, permissions,
+// departmentId) sang ScopeCaller: USER_MANAGE ~ vai tro toan doanh nghiep, co phong ban ~ truong phong.
+const asCaller = (userId: string, permissions: string[], departmentId: string | null = null): ScopeCaller => ({
+  userId,
+  permissions,
+  departmentId,
+  dataScope: permissions.includes(PERMISSIONS.USER_MANAGE) ? 'organization' : departmentId ? 'department' : 'self',
+  departmentIds: departmentId ? [departmentId] : [],
+});
+
 
 /**
  * Unit test cho 2 loi race-condition phat hien qua code review 21/07/2026
@@ -16,6 +27,9 @@ import { DimUser } from '../entities/dim-user.entity';
  * Mock thu cong DataSource/Repository (tuong tu apps/iam-service/src/roles/permissions.guard.spec.ts)
  * de test duoc logic service ma khong can boot NestJS module hay DB that.
  */
+// 10/12/2026: thung rac (TrashService) duoc mock.
+const trashMock = () => ({ record: jest.fn().mockResolvedValue(undefined), register: jest.fn() });
+
 describe('TasksService', () => {
   const organizationId = 'org-1';
   const taskId = 'task-1';
@@ -42,25 +56,18 @@ describe('TasksService', () => {
       ];
       const assigneeRepoMock = { find: jest.fn().mockResolvedValue(assigneeRows) };
 
-      const service = new TasksService(
-        {} as any,
+      const service = new TasksService({} as any,
         taskRepoMock as any,
         assigneeRepoMock as any,
         {} as any,
         {} as any,
-        {} as any,
-      );
+        {} as any, trashMock() as any);
 
       // 17/09/2026: truyen permissions co TASK_DELETE (Manager/Org Admin) de bo qua scoping moi them
       // - test nay chi khoa lai enrich assignees, khong lien quan scoping (xem describe rieng
       // "findAll/findById - scoping theo TASK_DELETE" o cuoi file).
       // 26/10/2026: chi Org Admin (USER_MANAGE) moi con bo qua scoping - Manager nay theo phong ban.
-      const result = await service.findAll(
-        organizationId,
-        { page: 1, limit: 20 } as any,
-        'admin-1',
-        [PERMISSIONS.USER_MANAGE, PERMISSIONS.TASK_DELETE],
-      );
+      const result = await service.findAll(organizationId, { page: 1, limit: 20 } as any, asCaller('admin-1', [PERMISSIONS.USER_MANAGE, PERMISSIONS.TASK_DELETE]));
 
       expect(result.data[0].assignees).toEqual([{ userId: 'user-1' }, { userId: 'user-2' }]);
       expect(result.data[1].assignees).toEqual([]);
@@ -72,20 +79,18 @@ describe('TasksService', () => {
       const taskRepoMock = { findAndCount: jest.fn().mockResolvedValue([[], 0]) };
       const assigneeRepoMock = { find: jest.fn() };
 
-      const service = new TasksService(
-        {} as any,
+      const service = new TasksService({} as any,
         taskRepoMock as any,
         assigneeRepoMock as any,
         {} as any,
         {} as any,
-        {} as any,
-      );
+        {} as any, trashMock() as any);
 
       // 26/10/2026: Org Admin (USER_MANAGE) - xem ghi chu o test tren.
-      const result = await service.findAll(organizationId, { page: 1, limit: 20 } as any, 'admin-1', [
+      const result = await service.findAll(organizationId, { page: 1, limit: 20 } as any, asCaller('admin-1', [
         PERMISSIONS.USER_MANAGE,
         PERMISSIONS.TASK_DELETE,
-      ]);
+      ]));
 
       expect(result.data).toEqual([]);
       expect(assigneeRepoMock.find).not.toHaveBeenCalled();
@@ -107,21 +112,19 @@ describe('TasksService', () => {
       };
       const commentRepoMock = { count: jest.fn().mockResolvedValue(3) };
 
-      const service = new TasksService(
-        {} as any,
+      const service = new TasksService({} as any,
         taskRepoMock as any,
         assigneeRepoMock as any,
         commentRepoMock as any,
         {} as any,
-        {} as any,
-      );
+        {} as any, trashMock() as any);
 
       // 17/09/2026: cung ly do voi findAll() o tren - truyen permissions co TASK_DELETE de bo qua scoping.
       // 26/10/2026: Org Admin (USER_MANAGE) moi bo qua scoping.
-      const result = await service.findById(organizationId, taskId, 'admin-1', [
+      const result = await service.findById(organizationId, taskId, asCaller('admin-1', [
         PERMISSIONS.USER_MANAGE,
         PERMISSIONS.TASK_DELETE,
-      ]);
+      ]));
 
       expect(result.assignees).toEqual([{ userId: 'user-1' }]);
       expect((result as any).assigneeIds).toBeUndefined();
@@ -150,14 +153,12 @@ describe('TasksService', () => {
       };
       const outboxServiceMock = { record: jest.fn().mockResolvedValue(undefined) };
 
-      const service = new TasksService(
-        dataSourceMock as any,
+      const service = new TasksService(dataSourceMock as any,
         taskRepoMock as any,
         {} as any,
         {} as any,
         {} as any,
-        outboxServiceMock as any,
-      );
+        outboxServiceMock as any, trashMock() as any);
 
       return { service, managerMock, outboxServiceMock };
     }
@@ -205,20 +206,23 @@ describe('TasksService', () => {
       const task = { id: taskId, organizationId, projectId: 'p1' };
       const managerMock = {
         findOne: jest.fn().mockResolvedValue(task),
-        remove: jest.fn().mockResolvedValue(undefined),
+        remove: jest.fn(async (entity: { id?: string }) => {
+          // 11/12/2026: giong TypeORM - remove() dat khoa chinh cua entity thanh undefined.
+          entity.id = undefined;
+        }),
+        // 10/12/2026: chup cong viec + du lieu con vao thung rac truoc khi xoa.
+        find: jest.fn().mockResolvedValue([]),
       };
       const dataSourceMock = { transaction: jest.fn((cb: any) => cb(managerMock)) };
       const taskRepoMock = { findOne: jest.fn().mockResolvedValue(task) };
       const outboxServiceMock = { record: jest.fn().mockResolvedValue(undefined) };
 
-      const service = new TasksService(
-        dataSourceMock as any,
+      const service = new TasksService(dataSourceMock as any,
         taskRepoMock as any,
         {} as any,
         {} as any,
         {} as any,
-        outboxServiceMock as any,
-      );
+        outboxServiceMock as any, trashMock() as any);
 
       await expect(service.remove(organizationId, actorId, taskId)).resolves.toBeUndefined();
 
@@ -249,14 +253,12 @@ describe('TasksService', () => {
       const taskRepoMock = { findOne: jest.fn().mockResolvedValue(task) };
       const outboxServiceMock = { record: jest.fn().mockResolvedValue(undefined) };
 
-      const service = new TasksService(
-        dataSourceMock as any,
+      const service = new TasksService(dataSourceMock as any,
         taskRepoMock as any,
         {} as any,
         {} as any,
         {} as any,
-        outboxServiceMock as any,
-      );
+        outboxServiceMock as any, trashMock() as any);
 
       await expect(service.remove(organizationId, actorId, taskId)).resolves.toBeUndefined();
 
@@ -281,14 +283,12 @@ describe('TasksService', () => {
       };
       const outboxServiceMock = { record: jest.fn().mockResolvedValue(undefined) };
 
-      const service = new TasksService(
-        dataSourceMock as any,
+      const service = new TasksService(dataSourceMock as any,
         taskRepoMock as any,
         { findOne: assigneeFindOneMock } as any,
         {} as any,
         {} as any,
-        outboxServiceMock as any,
-      );
+        outboxServiceMock as any, trashMock() as any);
 
       return { service, managerMock };
     }
@@ -347,14 +347,12 @@ describe('TasksService', () => {
         transaction: jest.fn((cb: (m: unknown) => unknown) => cb(managerMock)),
         getRepository: jest.fn().mockImplementation((entity) => (entity === DimUser ? dimUserRepo : undefined)),
       };
-      const service = new TasksService(
-        dataSource as any,
+      const service = new TasksService(dataSource as any,
         { findOne: jest.fn().mockResolvedValue({ id: taskId, organizationId, projectId: 'project-1' }) } as any,
         { findOne: jest.fn().mockResolvedValue(null) } as any,
         {} as any,
         {} as any,
-        { record: outboxRecord } as any,
-      );
+        { record: outboxRecord } as any, trashMock() as any);
       return { service, values, outboxRecord, dimUserRepo, dataSource };
     }
 
@@ -448,21 +446,14 @@ describe('TasksService', () => {
       };
       const dataSourceMock = { getRepository: jest.fn().mockReturnValue(projectOwnedRepoMock) };
 
-      const service = new TasksService(
-        dataSourceMock as any,
+      const service = new TasksService(dataSourceMock as any,
         taskRepoMock as any,
         assigneeRepoMock as any,
         {} as any,
         {} as any,
-        {} as any,
-      );
+        {} as any, trashMock() as any);
 
-      const result = await service.findAll(
-        organizationId,
-        { page: 1, limit: 20 } as any,
-        employeeId,
-        employeePermissions,
-      );
+      const result = await service.findAll(organizationId, { page: 1, limit: 20 } as any, asCaller(employeeId, employeePermissions));
 
       // Chi con 'task-1' (thuoc du an duoc giao viec) va 'task-3' (thuoc du an tu tao) -
       // 'task-2' bi loai vi employee khong lien quan gi den 'project-2'.
@@ -482,21 +473,14 @@ describe('TasksService', () => {
       };
       const dataSourceMock = { getRepository: jest.fn().mockReturnValue(projectOwnedRepoMock) };
 
-      const service = new TasksService(
-        dataSourceMock as any,
+      const service = new TasksService(dataSourceMock as any,
         taskRepoMock as any,
         assigneeRepoMock as any,
         {} as any,
         {} as any,
-        {} as any,
-      );
+        {} as any, trashMock() as any);
 
-      const result = await service.findAll(
-        organizationId,
-        { page: 1, limit: 20, projectId: 'project-2' } as any,
-        employeeId,
-        employeePermissions,
-      );
+      const result = await service.findAll(organizationId, { page: 1, limit: 20, projectId: 'project-2' } as any, asCaller(employeeId, employeePermissions));
 
       expect(result.data).toEqual([]);
       expect(result.meta.total).toBe(0);
@@ -515,21 +499,14 @@ describe('TasksService', () => {
       const assigneeRepoMock = { find: jest.fn().mockResolvedValue([]) };
       const dataSourceMock = { getRepository: jest.fn() };
 
-      const service = new TasksService(
-        dataSourceMock as any,
+      const service = new TasksService(dataSourceMock as any,
         taskRepoMock as any,
         assigneeRepoMock as any,
         {} as any,
         {} as any,
-        {} as any,
-      );
+        {} as any, trashMock() as any);
 
-      const result = await service.findAll(
-        organizationId,
-        { page: 1, limit: 20 } as any,
-        'admin-1',
-        [PERMISSIONS.USER_MANAGE, ...managerPermissions],
-      );
+      const result = await service.findAll(organizationId, { page: 1, limit: 20 } as any, asCaller('admin-1', [PERMISSIONS.USER_MANAGE, ...managerPermissions]));
 
       expect(result.data.map((t) => t.id)).toEqual(['task-1', 'task-2']);
       // Khong goi getVisibleProjectIds() (khong doc Project nao) - xac nhan hoan toan bo qua scoping cho Org Admin.
@@ -551,17 +528,15 @@ describe('TasksService', () => {
       };
       const dataSourceMock = { getRepository: jest.fn().mockReturnValue(projectOwnedRepoMock) };
 
-      const service = new TasksService(
-        dataSourceMock as any,
+      const service = new TasksService(dataSourceMock as any,
         taskRepoMock as any,
         assigneeRepoMock as any,
         {} as any,
         {} as any,
-        {} as any,
-      );
+        {} as any, trashMock() as any);
 
       await expect(
-        service.findById(organizationId, 'task-2', employeeId, employeePermissions),
+        service.findById(organizationId, 'task-2', asCaller(employeeId, employeePermissions)),
       ).rejects.toThrow(NotFoundException);
     });
 
@@ -582,21 +557,14 @@ describe('TasksService', () => {
       const commentRepoMock = { count: jest.fn().mockResolvedValue(0) };
       const dataSourceMock = { getRepository: jest.fn().mockReturnValue(projectOwnedRepoMock) };
 
-      const service = new TasksService(
-        dataSourceMock as any,
+      const service = new TasksService(dataSourceMock as any,
         taskRepoMock as any,
         assigneeRepoMock as any,
         commentRepoMock as any,
         {} as any,
-        {} as any,
-      );
+        {} as any, trashMock() as any);
 
-      const result = await service.findById(
-        organizationId,
-        'task-3',
-        employeeId,
-        employeePermissions,
-      );
+      const result = await service.findById(organizationId, 'task-3', asCaller(employeeId, employeePermissions));
 
       expect(result).toMatchObject({ id: 'task-3' });
     });
@@ -632,11 +600,11 @@ describe('TasksService', () => {
       const assigneeRepoMock = { createQueryBuilder: jest.fn(), find: jest.fn().mockResolvedValue([]) };
       const { dataSource, dimUserRepo, memberQb } = scopedDataSource(['dept-member-1'], [], ['project-dept']);
 
-      const service = new TasksService(dataSource as any, taskRepoMock as any, assigneeRepoMock as any, {} as any, {} as any, {} as any);
-      const result = await service.findAll(organizationId, { page: 1, limit: 20 } as any, 'manager-1', managerPermissions, 'dept-1');
+      const service = new TasksService(dataSource as any, taskRepoMock as any, assigneeRepoMock as any, {} as any, {} as any, {} as any, trashMock() as any);
+      const result = await service.findAll(organizationId, { page: 1, limit: 20 } as any, asCaller('manager-1', managerPermissions, 'dept-1'));
 
       expect(result.data.map((t) => t.id)).toEqual(['task-1']);
-      expect(dimUserRepo.find).toHaveBeenCalledWith(expect.objectContaining({ where: { organizationId, departmentId: 'dept-1' } }));
+      expect(dimUserRepo.find).toHaveBeenCalledWith(expect.objectContaining({ where: { organizationId, departmentId: In(['dept-1']) } }));
       expect(memberQb.where).toHaveBeenCalledWith('member.userId IN (:...userIds)', { userIds: ['manager-1', 'dept-member-1'] });
     });
 
@@ -645,8 +613,8 @@ describe('TasksService', () => {
       const assigneeRepoMock = { createQueryBuilder: jest.fn().mockReturnValue(makeQueryBuilder([])) };
       const { dataSource, dimUserRepo } = scopedDataSource(['dept-member-1'], []);
 
-      const service = new TasksService(dataSource as any, taskRepoMock as any, assigneeRepoMock as any, {} as any, {} as any, {} as any);
-      const result = await service.findAll(organizationId, { page: 1, limit: 20 } as any, 'manager-1', managerPermissions, null);
+      const service = new TasksService(dataSource as any, taskRepoMock as any, assigneeRepoMock as any, {} as any, {} as any, {} as any, trashMock() as any);
+      const result = await service.findAll(organizationId, { page: 1, limit: 20 } as any, asCaller('manager-1', managerPermissions, null));
 
       expect(result.data).toEqual([]);
       expect(dimUserRepo.find).not.toHaveBeenCalled();
@@ -659,7 +627,7 @@ describe('TasksService', () => {
       const statusHistoryRepoMock = { findAndCount: jest.fn() };
       const commentRepoMock = { findAndCount: jest.fn() };
 
-      const service = new TasksService(dataSource as any, taskRepoMock as any, assigneeRepoMock as any, commentRepoMock as any, statusHistoryRepoMock as any, {} as any);
+      const service = new TasksService(dataSource as any, taskRepoMock as any, assigneeRepoMock as any, commentRepoMock as any, statusHistoryRepoMock as any, {} as any, trashMock() as any);
       const caller = { userId: employeeId, permissions: employeePermissions, departmentId: 'dept-1' };
 
       await expect(service.findStatusHistory(organizationId, 'task-2', { page: 1, limit: 20 } as any, caller)).rejects.toThrow(NotFoundException);
@@ -676,7 +644,7 @@ describe('TasksService', () => {
       const commentRepoMock = { save: jest.fn(), create: jest.fn() };
       const { dataSource } = scopedDataSource([], []);
       const transaction = jest.fn();
-      const service = new TasksService({ ...dataSource, transaction } as any, taskRepoMock as any, assigneeRepoMock as any, commentRepoMock as any, {} as any, {} as any);
+      const service = new TasksService({ ...dataSource, transaction } as any, taskRepoMock as any, assigneeRepoMock as any, commentRepoMock as any, {} as any, {} as any, trashMock() as any);
       const caller = { userId: employeeId, permissions: employeePermissions, departmentId: 'dept-1' };
 
       await expect(service.create(organizationId, employeeId, { projectId: 'project-2', title: 'x' } as any, caller)).rejects.toThrow(NotFoundException);
@@ -694,7 +662,7 @@ describe('TasksService', () => {
       const taskRepoMock = { findOne: jest.fn().mockResolvedValue(task), save: jest.fn().mockImplementation((t) => Promise.resolve(t)) };
       const assigneeRepoMock = { createQueryBuilder: jest.fn() };
       const { dataSource } = scopedDataSource([], [], ['project-1']);
-      const service = new TasksService(dataSource as any, taskRepoMock as any, assigneeRepoMock as any, {} as any, {} as any, {} as any);
+      const service = new TasksService(dataSource as any, taskRepoMock as any, assigneeRepoMock as any, {} as any, {} as any, {} as any, trashMock() as any);
 
       await service.update(organizationId, 'task-1', { title: 'B' } as any, { userId: employeeId, permissions: employeePermissions, departmentId: null });
       expect(taskRepoMock.save).toHaveBeenCalledWith(expect.objectContaining({ title: 'B' }));

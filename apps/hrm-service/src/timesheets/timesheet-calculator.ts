@@ -1,5 +1,6 @@
 import { LeaveType, TIMESHEET_SYMBOL_VALUE, TimesheetSymbol } from '@app/common-dto';
-import { CalendarBook, WorkScheduleRules, addDays, computeHoursPerDay, hhmmToMinutes } from '../work-calendar/work-calendar.util';
+import { CalendarBook, WorkScheduleRules, addDays, computeHoursPerDay, hhmmToMinutes, hoursOfRule } from '../work-calendar/work-calendar.util';
+import { leaveHalvesOn } from '../leave-requests/leave-days.util';
 
 /**
  * 04/11/2026: phan thuan cua bang cong - khong dung toi DB, ket qua chi phu thuoc dau vao (ke ca `today`,
@@ -24,6 +25,8 @@ export interface TimesheetUser {
   userId: string;
   departmentId: string | null;
   joinedAt: string | null;
+  /** 10/12/2026: ngay lam viec cuoi (don nghi viec da duyet); sau ngay nay khong tinh cong, khong tinh vang. */
+  leftAt?: string | null;
 }
 
 export interface ComputeMonthInput {
@@ -34,10 +37,12 @@ export interface ComputeMonthInput {
   now: Date;
   /** Phai nap phu tron thang dang tinh. */
   book: CalendarBook;
+  /** 11/12/2026: lich rieng tung nguoi (lich duoc gan + bang xep ca); thieu thi dung `book`. */
+  bookFor?: (userId: string) => CalendarBook;
   users: TimesheetUser[];
   attendances: Array<{ userId: string; workDate: string; checkInAt: Date | string; checkOutAt?: Date | string | null }>;
-  /** Chi don da duyet. */
-  leaves: Array<{ userId: string; startDate: string; endDate: string; leaveType: LeaveType }>;
+  /** Chi don da duyet. 10/12/2026: kem co nghi nua ngay (xem leave-days.util.ts). */
+  leaves: Array<{ userId: string; startDate: string; endDate: string; leaveType: LeaveType; startAfternoon?: boolean | null; endMorning?: boolean | null }>;
   /** Chi lam them da duyet. */
   overtimes: Array<{ userId: string; workDate: string; otStart: string; otEnd: string; estimatedHours: number }>;
   entries: Array<{ userId: string; workDate: string; symbol: TimesheetSymbol; note: string }>;
@@ -57,6 +62,13 @@ export interface TimesheetDay {
   otHours: number;
   isManual: boolean;
   note: string | null;
+  /**
+   * 10/12/2026: ngay chia doi (nghi nua ngay): ky hieu tung buoi, `symbol` khi do la null va `workValue` la trung
+   * binh 2 buoi. null = ca ngay 1 ky hieu nhu truoc.
+   */
+  halves: { morning: TimesheetSymbol | null; afternoon: TimesheetSymbol | null } | null;
+  /** 11/12/2026: ca duoc xep trong ngay (ky hieu, ten), null = theo lich lam viec. */
+  shift: { code: string; name: string } | null;
 }
 
 export interface TimesheetRow extends TimesheetUser {
@@ -76,6 +88,8 @@ export interface TimesheetRow extends TimesheetUser {
   otHours: number;
   approvedOtHours: number;
   hasManual: boolean;
+  /** 11/12/2026: cong chuan ca thang theo lich/ca rieng cua nguoi nay (dung tinh luong). */
+  standardDays: number;
   isNewMember: boolean;
   status: 'sufficient' | 'insufficient' | 'notJoined';
 }
@@ -176,25 +190,30 @@ export function computeMonth(input: ComputeMonthInput): TimesheetMonthResult {
     const key = pairKey(overtime.userId, overtime.workDate);
     overtimesByKey.set(key, [...(overtimesByKey.get(key) ?? []), overtime]);
   }
-  // Don vat qua thang chi lay phan trong thang dang tinh.
-  const leaveByKey = new Map<string, LeaveType>();
+  // Don vat qua thang chi lay phan trong thang dang tinh. 10/12/2026: ghi theo tung buoi (nghi nua ngay); buoi da co
+  // don truoc thi giu don truoc.
+  const leaveByKey = new Map<string, { morning?: LeaveType; afternoon?: LeaveType }>();
   for (const leave of input.leaves) {
     const first = leave.startDate < start ? start : leave.startDate;
     const last = leave.endDate > end ? end : leave.endDate;
     for (let date = first; date <= last; date = addDays(date, 1)) {
       const key = pairKey(leave.userId, date);
-      if (!leaveByKey.has(key)) leaveByKey.set(key, leave.leaveType);
+      const parts = leaveByKey.get(key) ?? {};
+      const halves = leaveHalvesOn(leave, date);
+      if (halves.morning && !parts.morning) parts.morning = leave.leaveType;
+      if (halves.afternoon && !parts.afternoon) parts.afternoon = leave.leaveType;
+      leaveByKey.set(key, parts);
     }
   }
 
-  const { workStart, workEnd, lateGraceMinutes, earlyLeaveGraceMinutes, breakMinutes, workingWeekdays } = book.schedule;
-  const workStartMinute = hhmmToMinutes(workStart);
-  const workEndMinute = hhmmToMinutes(workEnd);
+  const { workStart, workEnd, lateGraceMinutes: defaultLateGrace, earlyLeaveGraceMinutes: defaultEarlyGrace, breakMinutes: defaultBreak, workingWeekdays } = book.schedule;
   const hoursPerDay = computeHoursPerDay(book.schedule);
   const todayMinute = minuteOfDay(now.getTime(), today);
 
   const users = input.users.map((user): TimesheetUserMonth => {
     const { userId, joinedAt } = user;
+    // 11/12/2026: lich rieng cua nguoi nay (lich duoc gan + bang xep ca).
+    const userBook = input.bookFor?.(userId) ?? book;
     const days: TimesheetDay[] = [];
     const exceptions: TimesheetException[] = [];
     const row: TimesheetRow = {
@@ -215,10 +234,12 @@ export function computeMonth(input: ComputeMonthInput): TimesheetMonthResult {
       otHours: 0,
       approvedOtHours: 0,
       hasManual: false,
+      standardDays: dates.filter((date) => userBook.isScheduledWorkday(date)).length,
       isNewMember: !!joinedAt && joinedAt > start && joinedAt <= end,
       status: 'insufficient',
     };
     let workedTotal = 0;
+    let expectedHours = 0;
     let otTotal = 0;
     let approvedOtTotal = 0;
 
@@ -227,8 +248,8 @@ export function computeMonth(input: ComputeMonthInput): TimesheetMonthResult {
         date,
         symbol: null,
         workValue: 0,
-        isWorkingDay: book.isWorkingDay(date),
-        holidayName: book.holidayOf(date)?.title ?? null,
+        isWorkingDay: userBook.isWorkingDay(date),
+        holidayName: userBook.holidayOf(date)?.title ?? null,
         checkInAt: null,
         checkOutAt: null,
         workedHours: 0,
@@ -237,20 +258,35 @@ export function computeMonth(input: ComputeMonthInput): TimesheetMonthResult {
         otHours: 0,
         isManual: false,
         note: null,
+        halves: null,
+        shift: null,
       };
       days.push(day);
       // Quy tac 1: truoc ngay vao lam khong co gi, ke ca du lieu con sot.
       if (joinedAt && date < joinedAt) continue;
-      if (book.isScheduledWorkday(date)) row.expectedDays += 1;
+      // 10/12/2026: tuong tu sau ngay lam viec cuoi - truoc day van bi danh V (vang) toi het thang.
+      if (user.leftAt && date > user.leftAt) continue;
+      // 11/12/2026: gio chuan cua ngay theo ca duoc xep hoac lich lam viec cua nguoi nay; ca qua nua dem co endMinute > 1440.
+      const rule = userBook.ruleOf(date);
+      const { startMinute: workStartMinute, endMinute: workEndMinute, lateGraceMinutes, earlyLeaveGraceMinutes, breakMinutes } = rule;
+      const morningEndMinute = workStartMinute + Math.round((workEndMinute - workStartMinute - breakMinutes) / 2);
+      const afternoonStartMinute = morningEndMinute + breakMinutes;
+      day.shift = rule.shift ? { code: rule.shift.code, name: rule.shift.name } : null;
+      if (userBook.isScheduledWorkday(date)) {
+        row.expectedDays += 1;
+        expectedHours += hoursOfRule(rule);
+      }
 
       const key = pairKey(userId, date);
       const attendance = attendanceByKey.get(key);
-      const leaveType = leaveByKey.get(key);
+      const leaveParts = leaveByKey.get(key);
+      // 10/12/2026: nghi ca ngay cung 1 loai thi xu ly nhu truoc; con lai (nua ngay, 2 buoi khac loai) chia doi ngay.
+      const leaveType = leaveParts?.morning && leaveParts.morning === leaveParts.afternoon ? leaveParts.morning : undefined;
       const entry = entryByKey.get(key);
       const overtimes = overtimesByKey.get(key) ?? [];
       const checkIn = attendance ? toMs(attendance.checkInAt) : null;
       const checkOut = attendance?.checkOutAt ? toMs(attendance.checkOutAt) : null;
-      const autoSymbol = resolveAutoSymbol(book, today, date, checkIn !== null, checkOut !== null, leaveType);
+      const autoSymbol = resolveAutoSymbol(userBook, today, date, checkIn !== null, checkOut !== null, leaveType);
 
       if (checkIn !== null && (autoSymbol === TimesheetSymbol.X || autoSymbol === TimesheetSymbol.Q)) {
         day.lateMinutes = Math.max(0, minuteOfDay(checkIn, date) - workStartMinute - lateGraceMinutes);
@@ -273,6 +309,35 @@ export function computeMonth(input: ComputeMonthInput): TimesheetMonthResult {
       day.checkInAt = checkIn !== null ? new Date(checkIn).toISOString() : null;
       day.checkOutAt = checkOut !== null ? new Date(checkOut).toISOString() : null;
 
+      // 10/12/2026: ngay chia doi - chi tren ngay lam viec khong phai le, khong sua tay; nghi ca 2 buoi (khac loai) ma
+      // co cham cong thi cham cong thang (quy tac chung) nen giu ca ngay.
+      const split =
+        leaveParts && !leaveType && !entry && userBook.isWorkingDay(date) && !(userBook.holidayOf(date) && userBook.isScheduledWorkday(date)) && !(leaveParts.morning && leaveParts.afternoon && checkIn !== null)
+          ? leaveParts
+          : null;
+      let workSymbol: TimesheetSymbol | null = null;
+      if (split) {
+        // Ca 2 buoi deu nghi (2 don khac loai) thi khong con buoi nao phai di lam.
+        const bothOnLeave = !!(split.morning && split.afternoon);
+        workSymbol = bothOnLeave ? null : checkIn !== null ? (checkOut === null && date < today ? TimesheetSymbol.Q : TimesheetSymbol.X) : date < today ? TimesheetSymbol.V : null;
+        const morning = split.morning ? LEAVE_SYMBOL[split.morning] : workSymbol;
+        const afternoon = split.afternoon ? LEAVE_SYMBOL[split.afternoon] : workSymbol;
+        day.symbol = null;
+        day.halves = { morning, afternoon };
+        day.workValue = ((morning ? TIMESHEET_SYMBOL_VALUE[morning] : 0) + (afternoon ? TIMESHEET_SYMBOL_VALUE[afternoon] : 0)) / 2;
+        day.lateMinutes = 0;
+        day.earlyLeaveMinutes = 0;
+        // Muon/som tinh theo buoi di lam: nghi sang thi vao luc dau buoi chieu, nghi chieu thi ra luc het buoi sang.
+        if (checkIn !== null && (workSymbol === TimesheetSymbol.X || workSymbol === TimesheetSymbol.Q) && !(split.morning && split.afternoon)) {
+          const expectedIn = split.morning ? afternoonStartMinute : workStartMinute;
+          day.lateMinutes = Math.max(0, minuteOfDay(checkIn, date) - expectedIn - lateGraceMinutes);
+          if (checkOut !== null && workSymbol === TimesheetSymbol.X) {
+            const expectedOut = split.afternoon ? morningEndMinute : workEndMinute;
+            day.earlyLeaveMinutes = Math.max(0, expectedOut - minuteOfDay(checkOut, date) - earlyLeaveGraceMinutes);
+          }
+        }
+      }
+
       const worked = workedHoursOf(checkIn, checkOut, breakMinutes);
       const ot = overtimeHoursOf(overtimes, date, checkIn, checkOut);
       day.workedHours = round1(worked);
@@ -282,22 +347,29 @@ export function computeMonth(input: ComputeMonthInput): TimesheetMonthResult {
       approvedOtTotal += overtimes.reduce((sum, overtime) => sum + overtime.estimatedHours, 0);
 
       row.paidDays += day.workValue;
-      if (day.symbol === TimesheetSymbol.X || day.symbol === TimesheetSymbol.Q) row.actualDays += 1;
-      if (day.symbol === TimesheetSymbol.LN) row.offDayWorkDays += 1;
-      if (day.symbol === TimesheetSymbol.P || day.symbol === TimesheetSymbol.OM) row.paidLeaveDays += 1;
-      if (day.symbol === TimesheetSymbol.KL) row.unpaidLeaveDays += 1;
-      if (day.symbol === TimesheetSymbol.L) row.paidHolidayDays += 1;
-      if (day.symbol === TimesheetSymbol.V) row.absentDays += 1;
-      if (day.symbol === TimesheetSymbol.Q) row.missingCheckOutCount += 1;
+      // 10/12/2026: dem theo buoi - ngay chia doi moi buoi tinh 0,5.
+      const parts: Array<[TimesheetSymbol | null, number]> = day.halves ? [[day.halves.morning, 0.5], [day.halves.afternoon, 0.5]] : [[day.symbol, 1]];
+      for (const [symbol, weight] of parts) {
+        if (symbol === TimesheetSymbol.X || symbol === TimesheetSymbol.Q) row.actualDays += weight;
+        if (symbol === TimesheetSymbol.LN) row.offDayWorkDays += weight;
+        if (symbol === TimesheetSymbol.P || symbol === TimesheetSymbol.OM) row.paidLeaveDays += weight;
+        if (symbol === TimesheetSymbol.KL) row.unpaidLeaveDays += weight;
+        if (symbol === TimesheetSymbol.L) row.paidHolidayDays += weight;
+        if (symbol === TimesheetSymbol.V) row.absentDays += weight;
+      }
+      const dayState = day.halves ? workSymbol : day.symbol;
+      if (dayState === TimesheetSymbol.Q) row.missingCheckOutCount += 1;
       if (day.lateMinutes > 0) row.lateCount += 1;
       if (day.earlyLeaveMinutes > 0) row.earlyLeaveCount += 1;
 
       const times = { checkInAt: day.checkInAt, checkOutAt: day.checkOutAt };
       if (day.lateMinutes > 0) exceptions.push({ type: 'LATE', userId, workDate: date, minutes: day.lateMinutes, ...times });
       if (day.earlyLeaveMinutes > 0) exceptions.push({ type: 'EARLY_LEAVE', userId, workDate: date, minutes: day.earlyLeaveMinutes, ...times });
-      if (day.symbol === TimesheetSymbol.V) exceptions.push({ type: 'ABSENT', userId, workDate: date });
-      if (day.symbol === TimesheetSymbol.Q) exceptions.push({ type: 'MISSING_CHECKOUT', userId, workDate: date, ...times });
-      if (date === today && day.isWorkingDay && checkIn === null && !leaveType && !entry && todayMinute > workStartMinute + lateGraceMinutes) {
+      if (dayState === TimesheetSymbol.V) exceptions.push({ type: 'ABSENT', userId, workDate: date });
+      if (dayState === TimesheetSymbol.Q) exceptions.push({ type: 'MISSING_CHECKOUT', userId, workDate: date, ...times });
+      // 10/12/2026: nghi sang thi moc "chua cham cong" la dau buoi chieu; nghi ca 2 buoi thi khong xet.
+      const expectedStart = split ? (split.morning && split.afternoon ? null : split.morning ? afternoonStartMinute : workStartMinute) : leaveType ? null : workStartMinute;
+      if (date === today && day.isWorkingDay && checkIn === null && expectedStart !== null && !entry && todayMinute > expectedStart + lateGraceMinutes) {
         exceptions.push({ type: 'NOT_CHECKED_IN', userId, workDate: date });
       }
       // Khung lam them chua ket thuc thi chua the coi la thieu cham cong.
@@ -310,7 +382,7 @@ export function computeMonth(input: ComputeMonthInput): TimesheetMonthResult {
     }
 
     row.totalActualHours = round1(workedTotal);
-    row.totalExpectedHours = round1(row.expectedDays * hoursPerDay);
+    row.totalExpectedHours = round1(expectedHours);
     row.otHours = round1(otTotal);
     row.approvedOtHours = round1(approvedOtTotal);
     if (joinedAt && joinedAt > end) row.status = 'notJoined';
@@ -320,7 +392,7 @@ export function computeMonth(input: ComputeMonthInput): TimesheetMonthResult {
 
   return {
     month,
-    schedule: { workingWeekdays, workStart, workEnd, lateGraceMinutes, earlyLeaveGraceMinutes, breakMinutes, hoursPerDay },
+    schedule: { workingWeekdays, workStart, workEnd, lateGraceMinutes: defaultLateGrace, earlyLeaveGraceMinutes: defaultEarlyGrace, breakMinutes: defaultBreak, hoursPerDay },
     standardDays: dates.filter((date) => book.isScheduledWorkday(date)).length,
     users,
   };

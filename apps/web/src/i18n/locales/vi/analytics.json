@@ -26,18 +26,8 @@
     }
   },
   "aiInsight": {
-    "title": "Trợ lý phân tích nội bộ",
-    "badge": "Phân tích điều hành",
-    "generateButton": "Tạo tóm tắt báo cáo",
-    "summaryAllOrg": "Quét toàn bộ tổ chức {{period}} · Tìm điểm đáng chú ý nhất",
-    "placeholder": "Bấm “Tạo tóm tắt báo cáo” để AI quét toàn tổ chức, từng phòng ban và dự án, rồi chọn ra những điểm đáng chú ý nhất.",
-    "periodAriaLabel": "Kỳ phân tích báo cáo",
-    "periods": {
-      "week": "Theo tuần (7 ngày qua)",
-      "month": "Theo tháng (30 ngày qua)",
-      "quarter": "Theo quý (Quý này)",
-      "year": "Theo năm (Năm nay)"
-    },
+    "title": "Phân tích tự động",
+    "badge": "Chạy nền",
     "severity": {
       "critical": "Cần xử lý ngay",
       "warning": "Cần theo dõi",
@@ -62,7 +52,18 @@
         "medium": "Ưu tiên vừa",
         "low": "Ưu tiên thấp"
       }
-    }
+    },
+    "subtitle": "Hệ thống tự quét toàn bộ tổ chức, từng phòng ban và dự án trong 30 ngày gần nhất mỗi khi có dữ liệu mới, rồi chọn ra những điểm đáng chú ý nhất.",
+    "updatedAt": "Cập nhật {{time}}",
+    "sourceLabel": "Viết bởi: {{source}}",
+    "source": {
+      "rules": "quy tắc thống kê",
+      "claude": "Claude",
+      "gemini": "Gemini",
+      "groq": "Groq",
+      "openai": "ChatGPT"
+    },
+    "errorTitle": "Không thể tải phân tích tự động"
   },
   "drillDown": {
     "description": "Chi tiết công việc trong phạm vi này (Layer 2 - phễu Tổng → Chưa xong → Quá hạn → Tập trung ở 1 người).",
@@ -108,15 +109,11 @@
     }
   },
   "hooks": {
-    "aiInsightError": "Không thể tạo nhận xét AI",
-    "drillDownError": "Không thể tải chi tiết drill-down",
-    "anomalyError": "Không thể chạy Phát hiện bất thường"
+    "drillDownError": "Không thể tải chi tiết drill-down"
   },
   "anomaly": {
     "title": "Phát hiện bất thường",
-    "subtitle": "Quét toàn bộ nhân viên bằng mô hình Isolation Forest, tìm ai đang lệch hẳn so với mặt bằng chung của đội nhóm.",
-    "runButton": "Chạy phát hiện bất thường",
-    "placeholder": "Bấm \"Chạy phát hiện bất thường\" để quét dữ liệu công việc và chấm công của toàn bộ nhân viên, tìm những trường hợp lệch hẳn so với mặt bằng chung.",
+    "subtitle": "Mô hình Isolation Forest tự quét nền dữ liệu công việc và chấm công, tìm nhân viên đang lệch hẳn so với mặt bằng chung.",
     "noAnomalies": "Không phát hiện bất thường nào trong {{count}} nhân viên đã quét.",
     "sampleSizeNote": "* Đã quét {{count}} nhân viên. Cần tối thiểu 4 nhân viên để mô hình so sánh có ý nghĩa.",
     "teamAverageLabel": "so với trung bình đội nhóm {{value}}",
@@ -148,6 +145,46 @@
       "emptyTitle": "Chưa có dữ liệu sản phẩm bán chạy",
       "tooltipUnitsSoldLabel": "Số lượng bán:",
       "tooltipRevenueLabel": "Doanh thu:"
+    }
+  },
+  "prediction": {
+    "title": "Dự báo từ mô hình tự huấn luyện",
+    "subtitle": "Các mô hình máy học chạy trên chính dữ liệu của doanh nghiệp, tự huấn luyện lại khi có dữ liệu mới.",
+    "pending": "Mô hình đang tính dự báo lần đầu, kết quả sẽ tự hiện sau ít phút.",
+    "generatedAt": "Mô hình chạy lúc {{time}}",
+    "method": {
+      "ridge": "Hồi quy Ridge · học từ {{count}} ngày bán hàng",
+      "average": "Trung bình theo ngày · chưa đủ lịch sử để huấn luyện",
+      "none": "Chưa có dữ liệu bán hàng",
+      "logistic": "Hồi quy logistic · học từ {{count}} mẫu",
+      "stage": "Theo xác suất của giai đoạn · cần ít nhất 10 cơ hội đã chốt để huấn luyện",
+      "rule": "Theo hạn chót · cần ít nhất 20 công việc đã xong để huấn luyện"
+    },
+    "revenue": {
+      "title": "Doanh thu 30 ngày tới",
+      "last30": "30 ngày qua: {{value}}",
+      "wape": "sai số kiểm tra {{value}}%",
+      "actual": "Thực tế",
+      "forecast": "Dự báo"
+    },
+    "deals": {
+      "title": "Doanh thu kỳ vọng từ pipeline",
+      "weighted": "Giá trị × xác suất thắng, chốt trong 30 ngày tới",
+      "open": "{{count}} cơ hội mở · {{value}}",
+      "winRate": "tỷ lệ thắng {{value}}%",
+      "empty": "Chưa có cơ hội đang mở.",
+      "untitled": "Cơ hội chưa đặt tên",
+      "stageProbability": "giai đoạn {{value}}%"
+    },
+    "tasks": {
+      "title": "Công việc có nguy cơ trễ hạn",
+      "summary": "{{overdue}} việc đã quá hạn · {{upcoming}} việc đến hạn trong 14 ngày",
+      "lateRate": "tỷ lệ trễ trước đây {{value}}%",
+      "empty": "Không có công việc nào có nguy cơ trễ hạn cao.",
+      "untitled": "Công việc trong {{project}}",
+      "unknownProject": "dự án không xác định",
+      "due": "hạn {{date}}",
+      "risk": "Nguy cơ {{value}}%"
     }
   }
 }

@@ -6,6 +6,7 @@ import { QueryState } from '@/components/ui/QueryState';
 import { LockIcon, ShieldIcon } from '@/components/ui/Icons';
 import { usePermissionsQuery, useRolesQuery, useUpdateRolePermissions } from './hooks';
 import type { Permission, RoleWithPermissions } from '@/types';
+import { OPTIONAL_MODULES, isModuleEnabled, useEnabledModules, type OptionalModule } from '@/hooks/useModules';
 
 import {
   PERMISSION_META,
@@ -16,6 +17,7 @@ import {
 import { PermissionRow } from './components/PermissionRow';
 import { PermissionModuleHeader } from './components/PermissionModuleHeader';
 import { MobileRolesView } from './components/MobileRolesView';
+import { RoleListPanel } from './components/RoleListPanel';
 
 export function RolesPermissionsPage() {
   const { t } = useTranslation();
@@ -25,6 +27,7 @@ export function RolesPermissionsPage() {
 
   const roles = rolesQuery.data ?? [];
   const permissions = permissionsQuery.data ?? [];
+  const enabledModules = useEnabledModules();
 
   // Nhóm danh sách quyền theo module nghiệp vụ và sắp xếp logic
   const groupedModules = useMemo(() => {
@@ -33,6 +36,10 @@ export function RolesPermissionsPage() {
     for (const p of permissions) {
       const meta = PERMISSION_META[p.key];
       const modKey = meta ? meta.moduleKey : 'other';
+      // 11/12/2026: an nhom quyen cua module dang tat (ECAP_MODULES); giao dich khach hang (nhom Kho) can them CRM.
+      const required: OptionalModule[] = (OPTIONAL_MODULES as readonly string[]).includes(modKey) ? [modKey as OptionalModule] : [];
+      if (p.key.startsWith('customer_purchase:')) required.push('crm');
+      if (!isModuleEnabled(enabledModules, required)) continue;
       (map[modKey] ??= []).push(p);
     }
 
@@ -66,7 +73,7 @@ export function RolesPermissionsPage() {
     }
 
     return ordered;
-  }, [permissions, t]);
+  }, [permissions, t, enabledModules]);
 
   // Bật/tắt 1 quyền đơn lẻ cho 1 vai trò
   const togglePermission = useCallback((role: RoleWithPermissions, permissionKey: string) => {
@@ -111,6 +118,9 @@ export function RolesPermissionsPage() {
         </div>
       ) : (
         <div className="space-y-4">
+          {/* 08/12/2026: danh sách vai trò (tạo/sửa/xoá vai trò tự tạo, phạm vi dữ liệu, số người giữ). */}
+          <RoleListPanel roles={roles} />
+
           {/* Banner mô tả: nền bg-subtle, radius 8, padding 12, font 13/400 text-secondary */}
           <div className="rounded-radius-md border border-border-subtle bg-bg-subtle p-3 text-[13px] leading-5 text-text-secondary">
             {t('admin:rolesPermissionsPage.hint')}

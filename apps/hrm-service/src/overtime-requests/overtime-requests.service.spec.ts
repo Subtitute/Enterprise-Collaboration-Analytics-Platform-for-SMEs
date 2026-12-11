@@ -37,12 +37,19 @@ describe('OvertimeRequestsService', () => {
 
   function createService(opts: {
     overtimeRepoMock?: { findOne: jest.Mock; find?: jest.Mock; create?: jest.Mock; save?: jest.Mock };
-    managerMock?: { findOne?: jest.Mock; save: jest.Mock };
+    managerMock?: { findOne?: jest.Mock; find?: jest.Mock; create?: jest.Mock; query?: jest.Mock; save: jest.Mock };
     assertOpen?: jest.Mock;
+    caps?: { overtimeMonthlyCapHours: number; overtimeYearlyCapHours: number };
   } = {}) {
+    // 10/12/2026: create() chay trong giao dich (khoa theo nguoi, doc gio da dang ky, luu + ghi outbox).
     const managerMock =
       opts.managerMock ??
-      ({ save: jest.fn((entity: unknown) => Promise.resolve(entity)) } as { save: jest.Mock });
+      ({
+        query: jest.fn().mockResolvedValue(undefined),
+        find: jest.fn().mockResolvedValue([]),
+        create: jest.fn((_entity: unknown, data: unknown) => data),
+        save: jest.fn((entity: unknown) => Promise.resolve({ id: overtimeId, ...(entity as object) })),
+      } as { query: jest.Mock; find: jest.Mock; create: jest.Mock; save: jest.Mock });
     const dataSourceMock = { transaction: jest.fn((cb: any) => cb(managerMock)) };
     const overtimeRepoMock = opts.overtimeRepoMock ?? {
       findOne: jest.fn(),
@@ -54,7 +61,10 @@ describe('OvertimeRequestsService', () => {
     // 04/11/2026: mac dinh ky cong dang mo.
     const periodLockServiceMock = { assertOpen: opts.assertOpen ?? jest.fn().mockResolvedValue(undefined) };
 
-    const service = new OvertimeRequestsService(dataSourceMock as any, overtimeRepoMock as any, outboxServiceMock as any, periodLockServiceMock as any);
+    // 10/12/2026: tran gio lam them lay tu chinh sach cua to chuc.
+    const leavePolicyServiceMock = { getOrCreate: jest.fn().mockResolvedValue(opts.caps ?? { overtimeMonthlyCapHours: 40, overtimeYearlyCapHours: 200 }) };
+
+    const service = new OvertimeRequestsService(dataSourceMock as any, overtimeRepoMock as any, outboxServiceMock as any, periodLockServiceMock as any, leavePolicyServiceMock as any);
 
     return { service, dataSourceMock, managerMock, overtimeRepoMock, outboxServiceMock, periodLockServiceMock };
   }
@@ -65,10 +75,10 @@ describe('OvertimeRequestsService', () => {
     const dto: CreateOvertimeRequestDto = { workDate, otStart: '18:00', otEnd: '20:00', multiplierType: OvertimeMultiplierType.WEEKDAY, reason: 'x' };
 
     it('create bi chan, khong luu', async () => {
-      const { service, overtimeRepoMock, periodLockServiceMock } = createService({ assertOpen: locked() });
+      const { service, dataSourceMock, periodLockServiceMock } = createService({ assertOpen: locked() });
       await expect(service.create(organizationId, userId, dto)).rejects.toMatchObject({ response: { errorCode: ERROR_CODES.TIMESHEET_PERIOD_LOCKED } });
       expect(periodLockServiceMock.assertOpen).toHaveBeenCalledWith(organizationId, [workDate]);
-      expect(overtimeRepoMock.save).not.toHaveBeenCalled();
+      expect(dataSourceMock.transaction).not.toHaveBeenCalled();
     });
 
     it.each(['approve', 'reject'] as const)('%s bi chan trong giao dich, khong luu, khong ghi outbox', async (action) => {
@@ -96,7 +106,7 @@ describe('OvertimeRequestsService', () => {
 
   describe('create', () => {
     it('tao yeu cau OT thanh cong, SERVER TU TINH multiplier tu multiplierType (khong nhan tu client)', async () => {
-      const { service } = createService();
+      const { service, managerMock, outboxServiceMock } = createService();
       const dto: CreateOvertimeRequestDto = {
         workDate,
         otStart: '18:00',
@@ -110,6 +120,15 @@ describe('OvertimeRequestsService', () => {
       expect(result.status).toBe(OvertimeRequestStatus.PENDING);
       expect((result as any).multiplier).toBe(3.0);
       expect((result as any).estimatedHours).toBe(2.5);
+      // 10/12/2026: khoa theo nguoi + su kien "co yeu cau moi" cho Quan ly.
+      expect(managerMock.query).toHaveBeenCalledWith('SELECT pg_advisory_xact_lock(hashtext($1))', [`overtime:${organizationId}:${userId}`]);
+      expect(outboxServiceMock.record).toHaveBeenCalledWith(
+        managerMock,
+        expect.objectContaining({
+          eventType: EVENT_TYPES.OVERTIME_REQUEST_CREATED,
+          payload: { overtimeRequestId: overtimeId, userId, workDate, estimatedHours: 2.5 },
+        }),
+      );
     });
 
     it('tu choi neu gio ket thuc khong sau gio bat dau', async () => {
@@ -128,16 +147,17 @@ describe('OvertimeRequestsService', () => {
     });
 
     it('tu choi neu vuot tran 40h OT/thang (cong don cac yeu cau CHUA bi tu choi trong thang)', async () => {
-      const overtimeRepoMock = {
-        findOne: jest.fn(),
+      const managerMock = {
+        query: jest.fn(),
         find: jest.fn().mockResolvedValue([
           pendingOvertime({ id: 'ot-existing-1', estimatedHours: 38, status: OvertimeRequestStatus.APPROVED }),
           pendingOvertime({ id: 'ot-existing-2', estimatedHours: 100, status: OvertimeRequestStatus.REJECTED }), // bi loai vi REJECTED
+          pendingOvertime({ id: 'ot-other-month', workDate: '2026-08-10', estimatedHours: 20, status: OvertimeRequestStatus.APPROVED }), // thang khac
         ]),
-        create: jest.fn((data: unknown) => data),
+        create: jest.fn(),
         save: jest.fn(),
       };
-      const { service } = createService({ overtimeRepoMock });
+      const { service } = createService({ managerMock });
       const dto: CreateOvertimeRequestDto = {
         workDate,
         otStart: '18:00',
@@ -147,9 +167,33 @@ describe('OvertimeRequestsService', () => {
       };
 
       await expect(service.create(organizationId, userId, dto)).rejects.toMatchObject({
-        response: expect.objectContaining({ errorCode: ERROR_CODES.OVERTIME_MONTHLY_CAP_EXCEEDED }),
+        response: expect.objectContaining({ errorCode: ERROR_CODES.OVERTIME_MONTHLY_CAP_EXCEEDED, errorParams: { hours: 40 } }),
       });
-      expect(overtimeRepoMock.save).not.toHaveBeenCalled();
+      expect(managerMock.save).not.toHaveBeenCalled();
+    });
+
+    // 10/12/2026: tran theo nam va tran do doanh nghiep tu dat.
+    it('tu choi neu vuot tran nam (cong ca cac thang khac trong nam)', async () => {
+      const managerMock = {
+        query: jest.fn(),
+        find: jest.fn().mockResolvedValue([pendingOvertime({ workDate: '2026-03-02', estimatedHours: 199, status: OvertimeRequestStatus.APPROVED })]),
+        create: jest.fn(),
+        save: jest.fn(),
+      };
+      const { service } = createService({ managerMock });
+      const dto: CreateOvertimeRequestDto = { workDate, otStart: '18:00', otEnd: '20:00', multiplierType: OvertimeMultiplierType.WEEKDAY, reason: 'x' };
+      await expect(service.create(organizationId, userId, dto)).rejects.toMatchObject({
+        response: expect.objectContaining({ errorCode: ERROR_CODES.OVERTIME_YEARLY_CAP_EXCEEDED, errorParams: { hours: 200 } }),
+      });
+      expect(managerMock.save).not.toHaveBeenCalled();
+    });
+
+    it('dung tran thang do doanh nghiep cau hinh', async () => {
+      const { service } = createService({ caps: { overtimeMonthlyCapHours: 2, overtimeYearlyCapHours: 200 } });
+      const dto: CreateOvertimeRequestDto = { workDate, otStart: '18:00', otEnd: '21:00', multiplierType: OvertimeMultiplierType.WEEKDAY, reason: 'x' };
+      await expect(service.create(organizationId, userId, dto)).rejects.toMatchObject({
+        response: expect.objectContaining({ errorCode: ERROR_CODES.OVERTIME_MONTHLY_CAP_EXCEEDED, errorParams: { hours: 2 } }),
+      });
     });
   });
 

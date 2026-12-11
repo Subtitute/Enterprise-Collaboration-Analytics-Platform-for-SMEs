@@ -1,10 +1,9 @@
+import { parseEnabledModules } from '@app/common-dto';
+
 export default () => ({
   port: parseInt(process.env.PORT ?? '3000', 10),
-  redis: {
-    host: process.env.REDIS_HOST ?? 'localhost',
-    port: parseInt(process.env.REDIS_PORT ?? '6379', 10),
-    password: process.env.REDIS_PASSWORD,
-  },
+  // 11/12/2026: module tuy chon dang bat (ECAP_MODULES = COMPOSE_PROFILES trong infra/.env).
+  modules: parseEnabledModules(process.env.ECAP_MODULES),
   jwt: {
     accessSecret: process.env.JWT_ACCESS_SECRET,
   },
@@ -26,6 +25,8 @@ export default () => ({
     messaging: process.env.MESSAGING_SERVICE_URL ?? 'http://localhost:3009',
     // 15/10/2026: Inventory Service (Danh muc san pham + Kho, Technical_Spec.md muc 22).
     inventory: process.env.INVENTORY_SERVICE_URL ?? 'http://localhost:3010',
+    // 10/12/2026: Accounting Service (ke toan - Technical_Spec.md muc 35).
+    accounting: process.env.ACCOUNTING_SERVICE_URL ?? 'http://localhost:3011',
   },
   rateLimit: {
     // 24/10/2026: `max` nay ap dung cho moi NGUOI DUNG da xac thuc (truoc la moi to chuc + IP, 100) -

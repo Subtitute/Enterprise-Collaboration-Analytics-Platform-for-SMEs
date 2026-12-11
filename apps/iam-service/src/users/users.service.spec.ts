@@ -23,7 +23,8 @@ describe('UsersService', () => {
   let roleRepo: { find: jest.Mock };
   let departmentRepo: { findOne: jest.Mock };
   let outboxService: { record: jest.Mock };
-  let redisService: { blacklistUser: jest.Mock; unblacklistUser: jest.Mock };
+  // 10/12/2026: thu hoi tai khoan ghi vao bang revoked_users (RevocationService) thay Redis blacklist.
+  let revocationService: { revokeUsers: jest.Mock; restoreUsers: jest.Mock };
   let configService: { get: jest.Mock };
   let managerMock: { find: jest.Mock; save: jest.Mock; create: jest.Mock; findOneOrFail: jest.Mock; delete: jest.Mock };
   let dataSource: { transaction: jest.Mock };
@@ -34,7 +35,7 @@ describe('UsersService', () => {
     roleRepo = { find: jest.fn() };
     departmentRepo = { findOne: jest.fn() };
     outboxService = { record: jest.fn().mockResolvedValue(undefined) };
-    redisService = { blacklistUser: jest.fn().mockResolvedValue(undefined), unblacklistUser: jest.fn().mockResolvedValue(undefined) };
+    revocationService = { revokeUsers: jest.fn().mockResolvedValue(undefined), restoreUsers: jest.fn().mockResolvedValue(undefined) };
     configService = { get: jest.fn().mockReturnValue('15m') };
 
     managerMock = {
@@ -56,7 +57,7 @@ describe('UsersService', () => {
       roleRepo as any,
       departmentRepo as any,
       outboxService as any,
-      redisService as any,
+      revocationService as any,
       configService as any,
     );
   });
@@ -163,7 +164,8 @@ describe('UsersService', () => {
     it('cho phep khi nguoi goi co user:manage va cap nhat dung roleIds', async () => {
       const existingUser = { id: 'user-1', organizationId: ORG_ID, roles: [], fullName: 'Cu' };
       userRepo.findOne.mockResolvedValue(existingUser);
-      const newRoles = [{ id: 'role-manager', name: 'Manager' }];
+      // 08/12/2026: muc vai tro suy tu pham vi cua vai tro.
+      const newRoles = [{ id: 'role-manager', name: 'Manager', dataScope: 'department' }];
       roleRepo.find.mockResolvedValue(newRoles);
       // 28/07/2026: update() gio boc save() vao dataSource.transaction() (xem users.service.ts) -
       // save() thuc te chay qua managerMock.save (khong con qua userRepo.save nhu truoc).
@@ -307,7 +309,7 @@ describe('UsersService', () => {
       expect(userRepo.findOne).not.toHaveBeenCalled();
     });
 
-    it('vo hieu hoa thanh cong 1 user khac va thu hoi access token qua Redis blacklist', async () => {
+    it('vo hieu hoa thanh cong 1 user khac va thu hoi access token trong cung giao dich', async () => {
       userRepo.findOne.mockResolvedValue({ id: 'user-2', organizationId: ORG_ID, isActive: true });
       managerMock.findOneOrFail.mockResolvedValue({
         id: 'user-2',
@@ -319,7 +321,7 @@ describe('UsersService', () => {
       const result = await service.deactivate(ORG_ID, 'user-2', 'actor-1');
 
       expect(result.isActive).toBe(false);
-      expect(redisService.blacklistUser).toHaveBeenCalledWith('user-2', expect.any(Number));
+      expect(revocationService.revokeUsers).toHaveBeenCalledWith(managerMock, ['user-2']);
     });
 
     it('tu choi (404) neu user khong ton tai trong to chuc', async () => {
@@ -346,7 +348,7 @@ describe('UsersService', () => {
 
       expect(result.isActive).toBe(true);
       expect(managerMock.save).toHaveBeenCalledWith(expect.objectContaining({ isActive: true }));
-      // 26/10/2026: phat event cho ml-service + go khoa blacklist Redis do deactivate() dat (truoc day
+      // 26/10/2026: phat event cho ml-service + go khoa thu hoi do deactivate() dat (truoc day
       // nguoi vua kich hoat lai dang nhap duoc nhung moi API deu 401 GATEWAY_ACCOUNT_DISABLED).
       expect(outboxService.record).toHaveBeenCalledWith(managerMock, {
         eventType: EVENT_TYPES.USER_REACTIVATED,
@@ -354,14 +356,7 @@ describe('UsersService', () => {
         producer: 'iam-service',
         payload: { userId: 'user-2', actorId: ACTOR_ID },
       });
-      expect(redisService.unblacklistUser).toHaveBeenCalledWith('user-2');
-    });
-
-    it('loi Redis khi go blacklist khong lam that bai viec kich hoat lai', async () => {
-      userRepo.findOne.mockResolvedValue({ id: 'user-2', organizationId: ORG_ID, isActive: false, roles: [] });
-      managerMock.save.mockImplementation(async (u: any) => u);
-      redisService.unblacklistUser.mockRejectedValueOnce(new Error('redis down'));
-      await expect(service.reactivate(ORG_ID, 'user-2', ACTOR_ID)).resolves.toMatchObject({ isActive: true });
+      expect(revocationService.restoreUsers).toHaveBeenCalledWith(managerMock, ['user-2']);
     });
   });
 
@@ -396,7 +391,7 @@ describe('UsersService', () => {
           payload: { userId: 'user-2', actorId: 'actor-1' },
         }),
       );
-      expect(redisService.blacklistUser).toHaveBeenCalledWith('user-2', expect.any(Number));
+      expect(revocationService.revokeUsers).toHaveBeenCalledWith(managerMock, ['user-2']);
     });
   });
 
@@ -414,28 +409,28 @@ describe('UsersService', () => {
     });
 
     it('Org Admin/khong co caller: ho so day du cho moi nguoi', async () => {
-      const res = await service.findAll(ORG_ID, { page: 1, limit: 50 } as any, { userId: 'me', permissions: [PERMISSIONS.USER_MANAGE], departmentId: null });
+      const res = await service.findAll(ORG_ID, { page: 1, limit: 50 } as any, { userId: 'me', dataScope: 'organization', departmentIds: [], departmentId: null });
       expect(res.data.every((u) => isFull(u as any))).toBe(true);
       expect((await service.findAll(ORG_ID, { page: 1, limit: 50 } as any)).data.every((u) => isFull(u as any))).toBe(true);
     });
 
     it('Manager: day du chinh minh + cung phong ban; phong ban khac chi con ten/phong ban/email', async () => {
-      const res = await service.findAll(ORG_ID, { page: 1, limit: 50 } as any, { userId: 'me', permissions: [PERMISSIONS.USER_INVITE], departmentId: 'dept-a' });
+      const res = await service.findAll(ORG_ID, { page: 1, limit: 50 } as any, { userId: 'me', dataScope: 'department', departmentIds: ['dept-a'], departmentId: 'dept-a' });
       const byId = Object.fromEntries(res.data.map((u) => [u.id, u as Record<string, unknown>]));
       expect(isFull(byId.me)).toBe(true);
       expect(isFull(byId.mate)).toBe(true);
-      expect(byId.other).toEqual({ id: 'other', email: 'other@x.vn', fullName: 'Phong khac', departmentId: 'dept-b', isActive: true, avatarUrl: null });
+      expect(byId.other).toEqual({ id: 'other', email: 'other@x.vn', fullName: 'Phong khac', departmentId: 'dept-b', isActive: true, avatarUrl: null, jobTitle: null });
     });
 
     it('Employee: chi ho so cua chinh minh la day du', async () => {
-      const res = await service.findAll(ORG_ID, { page: 1, limit: 50 } as any, { userId: 'me', permissions: [], departmentId: 'dept-a' });
+      const res = await service.findAll(ORG_ID, { page: 1, limit: 50 } as any, { userId: 'me', dataScope: 'self', departmentIds: ['dept-a'], departmentId: 'dept-a' });
       expect(res.data.filter((u) => isFull(u as any)).map((u) => u.id)).toEqual(['me']);
     });
 
     it('findByIdInDepartment: cung phong ban -> ho so day du, khac phong ban -> 403', async () => {
       userRepo.findOne.mockResolvedValueOnce(users[1]).mockResolvedValueOnce(users[2]);
-      await expect(service.findByIdInDepartment(ORG_ID, 'mate', 'dept-a')).resolves.toMatchObject({ id: 'mate', roles: [] });
-      await expect(service.findByIdInDepartment(ORG_ID, 'other', 'dept-a')).rejects.toThrow(ForbiddenException);
+      await expect(service.findByIdInDepartment(ORG_ID, 'mate', ['dept-a'])).resolves.toMatchObject({ id: 'mate', roles: [] });
+      await expect(service.findByIdInDepartment(ORG_ID, 'other', ['dept-a'])).rejects.toThrow(ForbiddenException);
     });
   });
 });

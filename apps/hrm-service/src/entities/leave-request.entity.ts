@@ -20,6 +20,13 @@ export class LeaveRequest extends AppBaseEntity {
   @Column({ name: 'end_date', type: 'date' })
   endDate: string;
 
+  // 10/12/2026: nghi nua ngay - ngay dau chi nghi buoi chieu / ngay cuoi chi nghi buoi sang (xem leave-days.util.ts).
+  @Column({ name: 'start_afternoon', type: 'boolean', default: false })
+  startAfternoon: boolean;
+
+  @Column({ name: 'end_morning', type: 'boolean', default: false })
+  endMorning: boolean;
+
   @Column({ type: 'text' })
   reason: string;
 
@@ -38,4 +45,8 @@ export class LeaveRequest extends AppBaseEntity {
 
   @Column({ name: 'decided_at', type: 'timestamptz', nullable: true })
   decidedAt?: Date | null;
+
+  // 10/12/2026: thoi diem nguoi nop tu huy (status CANCELLED) - tach rieng de khong ghi de thong tin duyet cu.
+  @Column({ name: 'cancelled_at', type: 'timestamptz', nullable: true })
+  cancelledAt?: Date | null;
 }

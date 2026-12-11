@@ -3,9 +3,9 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { Avatar } from '@/components/ui/Avatar';
 import { CheckIcon, XIcon } from '@/components/ui/Icons';
-import { formatDate } from '@/lib/utils';
+
 import type { LeaveRequest, User } from '@/types';
-import { LeaveTypeBadge, LeaveStatusBadge, getLeaveDisplay, getLeaveWorkingDays } from './leave-shared';
+import { formatLeaveRange, LeaveTypeBadge, LeaveStatusBadge, getLeaveDisplay, getLeaveWorkingDays } from './leave-shared';
 import { EmployeeHistoryPicker } from './EmployeeHistoryPicker';
 
 interface PendingLeaveItemProps {
@@ -51,7 +51,7 @@ const PendingLeaveItem = React.memo(function PendingLeaveItem({
       {/* Dòng 1: Dải ngày mono 13/500 text-primary + • + {n} ngày mono 12/400 text-secondary */}
       <div className="flex items-center gap-1.5 flex-wrap">
         <span className="font-mono text-[12px] font-medium text-text-primary tabular-nums">
-          {formatDate(request.startDate)} – {formatDate(request.endDate)}
+          {formatLeaveRange(request, t)}
         </span>
         {days > 0 && (
           <>

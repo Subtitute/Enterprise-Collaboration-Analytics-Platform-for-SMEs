@@ -5,6 +5,7 @@ import {
   ERROR_CODES,
   EVENT_TYPES,
   OvertimeRequestApprovedPayload,
+  OvertimeRequestCreatedPayload,
   OvertimeRequestRejectedPayload,
   PaginatedResponse,
   PERMISSIONS,
@@ -15,14 +16,12 @@ import { ScopeCaller, assertCanDecide, scopeUserFilter } from '../user-directory
 import { OvertimeMultiplierType, OvertimeRequest, OvertimeRequestStatus } from '../entities/overtime-request.entity';
 import { OutboxService } from '../outbox/outbox.service';
 import { PeriodLockService } from '../work-calendar/period-lock.service';
+import { LeavePolicyService } from '../leave-policy/leave-policy.service';
 import { CreateOvertimeRequestDto } from './dto/create-overtime-request.dto';
 import { DecideOvertimeRequestDto } from './dto/decide-overtime-request.dto';
 import { OvertimeRequestQueryDto } from './dto/overtime-request-query.dto';
 
 const PRODUCER = 'hrm-service';
-/** Tran toi da gio OT/thang/nguoi - mirror gioi han client cu (OvertimeRegistrationModal.tsx). */
-const MONTHLY_CAP_HOURS = 40;
-
 /** He so tang ca theo Luat LD VN, SERVER TU TINH tu multiplierType - khong nhan tu client (tranh gui sai he so lam sai gio tinh luong). */
 function computeMultiplier(type: OvertimeMultiplierType): number {
   switch (type) {
@@ -67,6 +66,7 @@ export class OvertimeRequestsService {
     @InjectRepository(OvertimeRequest) private readonly overtimeRepo: Repository<OvertimeRequest>,
     private readonly outboxService: OutboxService,
     private readonly periodLockService: PeriodLockService,
+    private readonly leavePolicyService: LeavePolicyService,
   ) {}
 
   async create(organizationId: string, userId: string, dto: CreateOvertimeRequestDto): Promise<OvertimeRequest> {
@@ -81,35 +81,59 @@ export class OvertimeRequestsService {
     // khoa toi luc luu - neu lot qua trong luc dang khoa thi buoc duyet van bi chan.
     await this.periodLockService.assertOpen(organizationId, [dto.workDate]);
 
-    // Tran 40h/thang: cong don gio cua cac yeu cau CHUA bi tu choi trong CUNG thang cua nguoi nay.
+    // 10/12/2026: tran thang/nam lay tu chinh sach cua to chuc (truoc la hang so 40 gio/thang). Cong don gio
+    // cac yeu cau chua bi tu choi; khoa theo nguoi de 2 yeu cau gui cung luc khong cung lot qua tran.
+    const policy = await this.leavePolicyService.getOrCreate(organizationId);
+    const year = dto.workDate.slice(0, 4);
     const [monthStart, monthEnd] = monthDateRange(dto.workDate.slice(0, 7));
-    const existingThisMonth = await this.overtimeRepo.find({
-      where: { organizationId, userId, workDate: Between(monthStart, monthEnd) },
-    });
-    const usedHours = existingThisMonth
-      .filter((ot) => ot.status !== OvertimeRequestStatus.REJECTED)
-      .reduce((sum, ot) => sum + ot.estimatedHours, 0);
-    if (usedHours + estimatedHours > MONTHLY_CAP_HOURS) {
-      throw new BadRequestException({
-        message: `Tổng giờ OT trong tháng không được vượt quá ${MONTHLY_CAP_HOURS} giờ`,
-        errorCode: ERROR_CODES.OVERTIME_MONTHLY_CAP_EXCEEDED,
-      });
-    }
 
-    return this.overtimeRepo.save(
-      this.overtimeRepo.create({
+    return this.dataSource.transaction(async (manager) => {
+      await manager.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`overtime:${organizationId}:${userId}`]);
+      const sameYear = await manager.find(OvertimeRequest, {
+        where: { organizationId, userId, workDate: Between(`${year}-01-01`, `${year}-12-31`) },
+      });
+      const counted = sameYear.filter((ot) => ot.status !== OvertimeRequestStatus.REJECTED);
+      const monthHours = counted.filter((ot) => ot.workDate >= monthStart && ot.workDate <= monthEnd).reduce((sum, ot) => sum + ot.estimatedHours, 0);
+      const yearHours = counted.reduce((sum, ot) => sum + ot.estimatedHours, 0);
+      if (monthHours + estimatedHours > policy.overtimeMonthlyCapHours) {
+        throw new BadRequestException({
+          message: `Tổng giờ OT trong tháng không được vượt quá ${policy.overtimeMonthlyCapHours} giờ`,
+          errorCode: ERROR_CODES.OVERTIME_MONTHLY_CAP_EXCEEDED,
+          errorParams: { hours: policy.overtimeMonthlyCapHours },
+        });
+      }
+      if (yearHours + estimatedHours > policy.overtimeYearlyCapHours) {
+        throw new BadRequestException({
+          message: `Tổng giờ OT trong năm không được vượt quá ${policy.overtimeYearlyCapHours} giờ`,
+          errorCode: ERROR_CODES.OVERTIME_YEARLY_CAP_EXCEEDED,
+          errorParams: { hours: policy.overtimeYearlyCapHours },
+        });
+      }
+
+      const saved = await manager.save(
+        manager.create(OvertimeRequest, {
+          organizationId,
+          userId,
+          workDate: dto.workDate,
+          otStart: dto.otStart,
+          otEnd: dto.otEnd,
+          multiplierType: dto.multiplierType,
+          multiplier: computeMultiplier(dto.multiplierType),
+          estimatedHours,
+          reason: dto.reason,
+          status: OvertimeRequestStatus.PENDING,
+        }),
+      );
+      // 10/12/2026: bao Quan ly truc tiep co yeu cau moi cho duyet (Notification Service tu tim nguoi nhan).
+      const payload: OvertimeRequestCreatedPayload = { overtimeRequestId: saved.id, userId, workDate: saved.workDate, estimatedHours };
+      await this.outboxService.record(manager, {
+        eventType: EVENT_TYPES.OVERTIME_REQUEST_CREATED,
         organizationId,
-        userId,
-        workDate: dto.workDate,
-        otStart: dto.otStart,
-        otEnd: dto.otEnd,
-        multiplierType: dto.multiplierType,
-        multiplier: computeMultiplier(dto.multiplierType),
-        estimatedHours,
-        reason: dto.reason,
-        status: OvertimeRequestStatus.PENDING,
-      }),
-    );
+        producer: PRODUCER,
+        payload: payload as unknown as Record<string, unknown>,
+      });
+      return saved;
+    });
   }
 
   async findMine(organizationId: string, userId: string, query: OvertimeRequestQueryDto): Promise<PaginatedResponse<OvertimeRequest>> {
@@ -130,7 +154,7 @@ export class OvertimeRequestsService {
   // 26/10/2026: `caller` (tuy chon) - Manager chi xem cua chinh minh + thanh vien phong ban (xem scopeUserFilter()).
   async findAll(organizationId: string, query: OvertimeRequestQueryDto, caller?: ScopeCaller): Promise<PaginatedResponse<OvertimeRequest>> {
     const where: FindOptionsWhere<OvertimeRequest> = { organizationId };
-    const userFilter = await scopeUserFilter(this.dataSource, organizationId, caller, PERMISSIONS.OVERTIME_REQUEST_VIEW, query.userId);
+    const userFilter = await scopeUserFilter(this.dataSource, organizationId, caller, query.userId);
     if (userFilter === false) return paginate([], 0, query.page, query.limit);
     if (userFilter) where.userId = userFilter;
     if (query.status) where.status = query.status;
@@ -169,7 +193,7 @@ export class OvertimeRequestsService {
       throw new NotFoundException({ message: 'Không tìm thấy yêu cầu tăng ca', errorCode: ERROR_CODES.OVERTIME_REQUEST_NOT_FOUND });
     }
     // 26/10/2026: chan Manager duyet don ngoai phong ban/don cua chinh minh.
-    await assertCanDecide(this.dataSource, organizationId, caller, PERMISSIONS.OVERTIME_REQUEST_APPROVE, existing.userId);
+    await assertCanDecide(this.dataSource, organizationId, caller, existing.userId);
     if (existing.status !== OvertimeRequestStatus.PENDING) {
       throw new BadRequestException({
         message: 'Yêu cầu tăng ca này đã được xử lý trước đó',

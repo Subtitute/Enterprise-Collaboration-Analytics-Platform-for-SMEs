@@ -73,11 +73,9 @@ describe('CalendarEventsService', () => {
     };
     const outboxServiceMock = { record: jest.fn().mockResolvedValue(undefined) };
 
-    const service = new CalendarEventsService(
-      dataSourceMock as any,
+    const service = new CalendarEventsService(dataSourceMock as any,
       calendarEventRepoMock as any,
-      outboxServiceMock as any,
-    );
+      outboxServiceMock as any, { record: jest.fn().mockResolvedValue(undefined), register: jest.fn() } as any);
 
     return { service, dataSourceMock, managerMock, calendarEventRepoMock, outboxServiceMock };
   }

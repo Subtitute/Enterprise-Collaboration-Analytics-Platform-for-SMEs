@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { PlusIcon } from '@/components/ui/Icons';
 import { useUserNameMap } from '@/hooks/useOrgUsers';
-import { useAuthStore, usePermissions } from '@/stores/auth.store';
+import { useAuthStore, usePermissions, useDataScope } from '@/stores/auth.store';
 import { PERMISSIONS } from '@/constants/permissions';
 import { NewLeaveRequestModal } from './components/NewLeaveRequestModal';
 import { LeavePolicyModal } from './components/LeavePolicyModal';
@@ -76,10 +76,14 @@ export function LeaveRequestsPage() {
 
   // 26/10/2026: Manager chi tra cuu/duyet trong phong ban cua minh va khong tu duyet don cua chinh
   // minh (backend HRM ep pham vi nay) - loc picker nhan vien + bo don cua minh khoi danh sach cho duyet.
-  const isOrgScope = permissions.includes(PERMISSIONS.USER_MANAGE);
-  const scopedOrgUsers = useMemo(
-    () => (isOrgScope ? orgUsers : orgUsers.filter((u) => u.departmentId && u.departmentId === currentUser?.departmentId)),
-    [isOrgScope, orgUsers, currentUser?.departmentId],
+  // 08/12/2026: pham vi lay tu vai tro (JWT) - truong phong thay ca nhan vien cac phong con trong pham vi.
+  const { dataScope, departmentIds: scopeDepartmentIds } = useDataScope();
+  const isOrgScope = dataScope === 'organization';
+  const scopedOrgUsers = useMemo(() => {
+    if (isOrgScope) return orgUsers;
+    const inScope = scopeDepartmentIds.length ? scopeDepartmentIds : currentUser?.departmentId ? [currentUser.departmentId] : [];
+    return orgUsers.filter((u) => u.departmentId && inScope.includes(u.departmentId));
+  }, [isOrgScope, orgUsers, scopeDepartmentIds, currentUser?.departmentId],
   );
   const pendingRequests = useMemo(
     () => (pendingQuery.data?.data ?? []).filter((r) => isOrgScope || r.userId !== currentUser?.id),

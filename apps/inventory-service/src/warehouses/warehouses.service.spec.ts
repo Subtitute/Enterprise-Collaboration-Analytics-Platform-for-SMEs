@@ -1,12 +1,15 @@
 import { ERROR_CODES } from '@app/common-dto';
 import { WarehousesService } from './warehouses.service';
 
+// 10/12/2026: thung rac (TrashService) duoc mock.
+const trashMock = () => ({ record: jest.fn().mockResolvedValue(undefined), register: jest.fn() });
+
 describe('WarehousesService', () => {
   const organizationId = 'org-1';
   const warehouseId = 'wh-1';
 
   function createService(opts: {
-    warehouseRepoMock?: Partial<Record<string, jest.Mock>>;
+    warehouseRepoMock?: Partial<Record<string, any>>;
     stockRepoMock?: Partial<Record<string, jest.Mock>>;
   } = {}) {
     const warehouseRepoMock = {
@@ -28,7 +31,7 @@ describe('WarehousesService', () => {
       })),
       ...opts.stockRepoMock,
     };
-    const service = new WarehousesService(warehouseRepoMock as any, stockRepoMock as any);
+    const service = new WarehousesService(warehouseRepoMock as any, stockRepoMock as any, trashMock() as any);
     return { service, warehouseRepoMock, stockRepoMock };
   }
 
@@ -45,25 +48,29 @@ describe('WarehousesService', () => {
     });
 
     it('xoa thanh cong khi khong con ton kho (quantity cao nhat = 0)', async () => {
-      const { service, warehouseRepoMock } = createService({
-        warehouseRepoMock: { findOne: jest.fn().mockResolvedValue({ id: warehouseId, organizationId, name: 'Kho A' }) },
+      const manager = { delete: jest.fn(), find: jest.fn().mockResolvedValue([]) };
+      const { service } = createService({
+        warehouseRepoMock: { findOne: jest.fn().mockResolvedValue({ id: warehouseId, organizationId, name: 'Kho A' }), manager: { transaction: jest.fn((cb: any) => cb(manager)) } },
         stockRepoMock: { findOne: jest.fn().mockResolvedValue({ warehouseId, quantity: 0 }) },
       });
 
       await service.remove(organizationId, warehouseId);
 
-      expect(warehouseRepoMock.delete).toHaveBeenCalledWith({ id: warehouseId, organizationId });
+      // 10/12/2026: xoa trong giao dich, chup vao thung rac truoc.
+      expect(manager.delete).toHaveBeenCalledWith(expect.anything(), { id: warehouseId, organizationId });
     });
 
     it('xoa thanh cong khi kho chua co san pham nao', async () => {
-      const { service, warehouseRepoMock } = createService({
-        warehouseRepoMock: { findOne: jest.fn().mockResolvedValue({ id: warehouseId, organizationId, name: 'Kho A' }) },
+      const manager = { delete: jest.fn(), find: jest.fn().mockResolvedValue([]) };
+      const { service } = createService({
+        warehouseRepoMock: { findOne: jest.fn().mockResolvedValue({ id: warehouseId, organizationId, name: 'Kho A' }), manager: { transaction: jest.fn((cb: any) => cb(manager)) } },
         stockRepoMock: { findOne: jest.fn().mockResolvedValue(null) },
       });
 
       await service.remove(organizationId, warehouseId);
 
-      expect(warehouseRepoMock.delete).toHaveBeenCalledWith({ id: warehouseId, organizationId });
+      // 10/12/2026: xoa trong giao dich, chup vao thung rac truoc.
+      expect(manager.delete).toHaveBeenCalledWith(expect.anything(), { id: warehouseId, organizationId });
     });
   });
 

@@ -1,13 +1,15 @@
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useEffect } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from '@/stores/toast.store';
 import { extractErrorMessage } from '@/lib/api-client';
+import { connectAnalyticsSocket, disconnectAnalyticsSocket } from '@/lib/socket';
+import { useAuthStore } from '@/stores/auth.store';
 import { t } from '@/i18n';
-import type { AnomalyItem, DateRangeOption, DrillDownScope } from '@/types';
+import type { DateRangeOption, DrillDownScope } from '@/types';
 import {
-  fetchAiInsights,
-  fetchAnomalies,
   fetchDocumentActivity,
   fetchDrillDown,
+  fetchLiveAnalysis,
   fetchProductSalesTrend,
   fetchProjectProgress,
   fetchTopProducts,
@@ -26,21 +28,34 @@ export function useDocumentActivityQuery(range: DateRangeOption) {
   return useQuery({ queryKey: ['analytics', 'document-activity', range], queryFn: () => fetchDocumentActivity(range) });
 }
 
-// 28/07/2026: tinh nang "Nhan xet AI" - dung useMutation (khong phai useQuery) vi day la hanh
-// dong THEO YEU CAU nguoi dung bam nut, khong tu dong goi khi vao trang (tranh ton han ngach
-// Gemini/Groq API mien phi - xem AnalyticsPage.tsx).
-// 24/09/2026: nhan them `anomalies` TUY CHON (Layer 5) - xem fetchAiInsights().
-export function useAiInsightsMutation() {
-  return useMutation({
-    mutationFn: ({ range, anomalies }: { range: DateRangeOption; anomalies?: AnomalyItem[] }) =>
-      fetchAiInsights(range, anomalies),
-    onError: (error) => toast.error(t('analytics:hooks.aiInsightError'), extractErrorMessage(error)),
-  });
+const LIVE_ANALYSIS_KEY = ['analytics', 'live-analysis'] as const;
+
+/**
+ * 11/12/2026: phan tich nen - doc ban moi nhat ngay khi vao trang (khong con nut bam). Backend bao
+ * 'analytics:analysis-updated' qua /ws/analytics moi khi lam moi -> tai lai; them tai lai moi 5 phut phong
+ * khi mat ket noi WebSocket.
+ */
+export function useLiveAnalysisQuery() {
+  const queryClient = useQueryClient();
+  const accessToken = useAuthStore((s) => s.accessToken);
+
+  useEffect(() => {
+    if (!accessToken) return;
+    const socket = connectAnalyticsSocket(accessToken);
+    const onUpdated = () => void queryClient.invalidateQueries({ queryKey: LIVE_ANALYSIS_KEY });
+    socket.on('analytics:analysis-updated', onUpdated);
+    return () => {
+      socket.off('analytics:analysis-updated', onUpdated);
+      disconnectAnalyticsSocket();
+    };
+  }, [accessToken, queryClient]);
+
+  return useQuery({ queryKey: LIVE_ANALYSIS_KEY, queryFn: fetchLiveAnalysis, refetchInterval: 5 * 60_000 });
 }
 
 // 24/09/2026: Layer 2 Diagnostic drill-down - cung dung useMutation (khong phai useQuery) mac du
-// la 1 GET, giu dung tinh than useAiInsightsMutation() o tren (hanh dong THEO YEU CAU nguoi dung
-// bam vao 1 thanh bieu do, khong phai 1 filter thuong truc can auto-refetch).
+// la 1 GET (hanh dong THEO YEU CAU nguoi dung bam vao 1 thanh bieu do, khong phai 1 filter thuong
+// truc can auto-refetch).
 export function useDrillDownMutation() {
   return useMutation({
     mutationFn: ({ scope, scopeId, range }: { scope: DrillDownScope; scopeId: string; range: DateRangeOption }) =>
@@ -49,18 +64,8 @@ export function useDrillDownMutation() {
   });
 }
 
-// 24/09/2026: Layer 3 Anomaly Detection - cung dung useMutation (hanh dong THEO YEU CAU bam nut),
-// mirror useAiInsightsMutation()/useDrillDownMutation() o tren.
-export function useAnomaliesMutation() {
-  return useMutation({
-    mutationFn: (range: DateRangeOption) => fetchAnomalies(range),
-    onError: (error) => toast.error(t('analytics:hooks.anomalyError'), extractErrorMessage(error)),
-  });
-}
-
 // 16/10/2026: khoi "Xu huong thi truong" moi tren trang Bao cao & Phan tich - dung useQuery (tu
-// dong goi lai, khong phai hanh dong theo yeu cau nhu useAiInsightsMutation()/useAnomaliesMutation()
-// o tren) vi day la 2 bieu do thuong, cung chung bo loc khoang thoi gian (range) co san cua trang,
+// dong goi lai) vi day la 2 bieu do thuong, cung chung bo loc khoang thoi gian (range) co san cua trang,
 // mirror dung useProjectProgressQuery()/useDocumentActivityQuery().
 export function useProductSalesTrendQuery(range: DateRangeOption = '30d') {
   return useQuery({ queryKey: ['analytics', 'product-sales-trend', range], queryFn: () => fetchProductSalesTrend(range) });

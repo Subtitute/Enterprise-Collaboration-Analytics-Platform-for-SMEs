@@ -10,8 +10,8 @@ import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
-import { JwtAccessPayload, PERMISSIONS } from '@app/common-dto';
-import { RedisService } from '../redis/redis.service';
+import { RevokedUsersService } from '@app/common-guard';
+import { JwtAccessPayload, PERMISSIONS, resolveDataScope } from '@app/common-dto';
 
 /**
  * 25/07/2026 (audit - MINOR): doc danh sach origin duoc phep mo WebSocket handshake tu bien moi
@@ -58,7 +58,8 @@ export class AnalyticsGateway implements OnGatewayConnection, OnGatewayDisconnec
   constructor(
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
-    private readonly redisService: RedisService,
+    // 10/12/2026: thay RedisService - danh sach tai khoan bi thu hoi lay tu iam-service.
+    private readonly revokedUsers: RevokedUsersService,
     // 26/10/2026: tra dim_user/dim_department_manager de chia phong WS theo pham vi (xem resolveRooms()).
     @InjectDataSource() private readonly dataSource: DataSource,
   ) {}
@@ -82,14 +83,8 @@ export class AnalyticsGateway implements OnGatewayConnection, OnGatewayDisconnec
       // sot - 1 token con han (toi 15 phut) van mo duoc ket noi WS moi va tiep tuc nhan du lieu
       // hoat dong real-time cua to chuc sau khi tai khoan da bi vo hieu hoa. Fail-open neu Redis
       // loi (cung triet ly voi REST) - khong de 1 su co Redis chan ca tinh nang real-time.
-      let blacklisted = false;
-      try {
-        blacklisted = await this.redisService.isUserBlacklisted(payload.sub);
-      } catch (err) {
-        this.logger.warn(
-          `Kiem tra blacklist that bai, cho qua ket noi: ${err instanceof Error ? err.message : String(err)}`,
-        );
-      }
+      // 10/12/2026: tra ban sao trong bo nho (RevokedUsersService), khong con goi Redis.
+      const blacklisted = this.revokedUsers.isRevoked(payload.sub);
       if (blacklisted) {
         this.logger.warn(`Tu choi ket noi (tai khoan da bi vo hieu hoa): ${client.id}`);
         client.disconnect(true);
@@ -129,8 +124,12 @@ export class AnalyticsGateway implements OnGatewayConnection, OnGatewayDisconnec
    * to chuc; Manager: phong `user:<chinh minh>` + `dept:<phong ban minh thuoc ve/phu trach>`. Loi tra
    * cuu phong ban phu trach -> chi con phong ban JWT (khong mo rong pham vi khi loi).
    */
+  // 08/12/2026: theo pham vi du lieu cua vai tro - toan doanh nghiep: phong to chuc; ca nhan: chi phong
+  // cua chinh minh; phong ban: them cac phong trong pham vi (JWT, gom phong con) + phong dang phu trach.
   private async resolveRooms(payload: JwtAccessPayload): Promise<string[]> {
-    if (payload.permissions?.includes(PERMISSIONS.USER_MANAGE)) return [`org:${payload.organizationId}`];
+    const scope = resolveDataScope(payload);
+    if (scope === 'organization') return [`org:${payload.organizationId}`];
+    if (scope === 'self') return [`user:${payload.sub}`];
     let managed: string[] = [];
     try {
       const rows = await this.dataSource.query<{ department_id: string }[]>(
@@ -141,7 +140,7 @@ export class AnalyticsGateway implements OnGatewayConnection, OnGatewayDisconnec
     } catch (err) {
       this.logger.warn(`Khong tra duoc phong ban phu trach cho WS: ${err instanceof Error ? err.message : String(err)}`);
     }
-    const departments = new Set([payload.departmentId, ...managed].filter((id): id is string => Boolean(id)));
+    const departments = new Set([payload.departmentId, ...(payload.departmentIds ?? []), ...managed].filter((id): id is string => Boolean(id)));
     return [`user:${payload.sub}`, ...Array.from(departments, (id) => `dept:${id}`)];
   }
 
@@ -163,6 +162,16 @@ export class AnalyticsGateway implements OnGatewayConnection, OnGatewayDisconnec
       if (departmentId) target = target.to(`dept:${departmentId}`);
       target.emit('analytics:activity', data);
     });
+  }
+
+  /**
+   * 11/12/2026: phan tich nen vua lam moi (live-analysis/) - bao trang Phan tich dang mo tai lai. 'org' toi phong
+   * to chuc, id phong ban toi phong cua phong do (Manager).
+   */
+  emitAnalysisUpdated(organizationId: string, scopeKeys: string[]): void {
+    if (!this.server) return;
+    const rooms = scopeKeys.map((key) => (key === 'org' ? `org:${organizationId}` : `dept:${key}`));
+    if (rooms.length > 0) this.server.to(rooms).emit('analytics:analysis-updated', { organizationId });
   }
 
   private async lookupActorDepartment(actorId: string | null): Promise<string | null> {

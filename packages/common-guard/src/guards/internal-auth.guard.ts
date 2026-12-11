@@ -2,9 +2,11 @@ import { CanActivate, ExecutionContext, Injectable, Logger, UnauthorizedExceptio
 import { Reflector } from '@nestjs/core';
 import {
   AuthContext,
+  DataScope,
   DEV_FALLBACK_INTERNAL_SHARED_SECRET,
   INTERNAL_AUTH_HEADERS,
   INTERNAL_SHARED_SECRET_HEADER,
+  isDataScope,
 } from '@app/common-dto';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
 
@@ -104,12 +106,18 @@ export class InternalAuthGuard implements CanActivate {
     const authContext: AuthContext = {
       userId,
       organizationId,
-      email: readHeader(req.headers[INTERNAL_AUTH_HEADERS.EMAIL]) ?? '',
-      roles: parseListHeader(req.headers[INTERNAL_AUTH_HEADERS.ROLES]),
+      // 09/12/2026: Gateway ma hoa phan ngoai ASCII cua email - giai ma lai.
+      email: decodeListItem(readHeader(req.headers[INTERNAL_AUTH_HEADERS.EMAIL]) ?? ''),
+      // 08/12/2026: Gateway ma hoa tung ten vai tro (ten tu tao co dau) - giai ma lai o day.
+      roles: parseListHeader(req.headers[INTERNAL_AUTH_HEADERS.ROLES]).map(decodeListItem),
       permissions: parseListHeader(req.headers[INTERNAL_AUTH_HEADERS.PERMISSIONS]),
       // 28/07/2026: xem ghi chu departmentId tai AuthContext (@app/common-dto) - `undefined`
       // (header vang mat, vd nguoi dung chua duoc gan phong ban) duoc chuan hoa ve `null`.
       departmentId: readHeader(req.headers[INTERNAL_AUTH_HEADERS.DEPARTMENT_ID]) ?? null,
+      // 08/12/2026: pham vi du lieu gan vao vai tro - header vang mat/sai gia tri (token phat hanh truoc
+      // nang cap) duoc coi la 'self' (hep nhat, an toan); nguoi dung lam moi token la co pham vi dung.
+      dataScope: parseScopeHeader(req.headers[INTERNAL_AUTH_HEADERS.DATA_SCOPE]),
+      departmentIds: parseListHeader(req.headers[INTERNAL_AUTH_HEADERS.DEPARTMENT_IDS]),
       // 16/09/2026: "Super Admin" - header vang mat (moi service/route KHONG di qua Gateway moi -
       // vd request test cu chua duoc cap nhat) duoc coi la false, giu nguyen hanh vi cu cho MOI
       // nguoi dung thuong.
@@ -123,6 +131,20 @@ export class InternalAuthGuard implements CanActivate {
 function readHeader(value: unknown): string | undefined {
   if (!value) return undefined;
   return Array.isArray(value) ? value[0] : String(value);
+}
+
+function parseScopeHeader(value: unknown): DataScope {
+  const raw = readHeader(value);
+  return isDataScope(raw) ? raw : 'self';
+}
+
+/** 08/12/2026: giai ma 1 phan tu da encodeURIComponent; chuoi hong giu nguyen thay vi nem loi. */
+function decodeListItem(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
 }
 
 function parseListHeader(value: unknown): string[] {

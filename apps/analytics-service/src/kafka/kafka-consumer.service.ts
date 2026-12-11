@@ -17,6 +17,8 @@ import {
 } from '@app/common-dto';
 import { FactWriterService } from '../analytics/fact-writer.service';
 import { AnalyticsGateway } from '../realtime/analytics.gateway';
+import { LiveAnalysisService } from '../live-analysis/live-analysis.service';
+import { MlPredictions } from '../live-analysis/live-analysis.types';
 // 28/07/2026: producer moi cua service nay - dung DUY NHAT de tu phat message vao DLQ.
 import { KafkaProducerService } from './kafka-producer.service';
 
@@ -72,6 +74,8 @@ export class KafkaConsumerService implements OnModuleInit, OnModuleDestroy {
     // 28/07/2026: can KafkaProducerService de tu phat message vao KAFKA_TOPICS.DLQ khi 1 trong 4
     // nhanh loi cua service nay xay ra (xem publishToDlq() ben duoi).
     private readonly kafkaProducer: KafkaProducerService,
+    // 11/12/2026: phan tich nen - luu du bao ml.events, danh dau can lam moi khi cong viec/du an thay doi.
+    private readonly liveAnalysis: LiveAnalysisService,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -99,7 +103,8 @@ export class KafkaConsumerService implements OnModuleInit, OnModuleDestroy {
     await this.consumer.subscribe({
       // 15/10/2026: them KAFKA_TOPICS.INVENTORY (Danh muc san pham + Kho, Technical_Spec.md muc
       // 22) - nguon du lieu CHINH cho phan tich xu huong thi truong (xem handleEvent() ben duoi).
-      topics: [KAFKA_TOPICS.IAM, KAFKA_TOPICS.PROJECT_TASK, KAFKA_TOPICS.DOCUMENT, KAFKA_TOPICS.INVENTORY],
+      // 11/12/2026: them KAFKA_TOPICS.ML - ket qua du bao cua ml-service cho phan tich nen.
+      topics: [KAFKA_TOPICS.IAM, KAFKA_TOPICS.PROJECT_TASK, KAFKA_TOPICS.DOCUMENT, KAFKA_TOPICS.INVENTORY, KAFKA_TOPICS.ML],
       // fromBeginning: dashboard/KPI can tong hop lai TOAN BO lich su su kien tu khi trien khai,
       // khong chi su kien phat sinh sau khi Analytics Service khoi dong lan dau.
       fromBeginning: true,
@@ -114,7 +119,7 @@ export class KafkaConsumerService implements OnModuleInit, OnModuleDestroy {
     });
 
     this.logger.log(
-      `Da ket noi Kafka consumer (group=${KAFKA_CONSUMER_GROUPS.ANALYTICS_SERVICE}, topics=${KAFKA_TOPICS.IAM},${KAFKA_TOPICS.PROJECT_TASK},${KAFKA_TOPICS.DOCUMENT},${KAFKA_TOPICS.INVENTORY})`,
+      `Da ket noi Kafka consumer (group=${KAFKA_CONSUMER_GROUPS.ANALYTICS_SERVICE}, topics=${KAFKA_TOPICS.IAM},${KAFKA_TOPICS.PROJECT_TASK},${KAFKA_TOPICS.DOCUMENT},${KAFKA_TOPICS.INVENTORY},${KAFKA_TOPICS.ML})`,
     );
   }
 
@@ -228,6 +233,12 @@ export class KafkaConsumerService implements OnModuleInit, OnModuleDestroy {
     }
 
     try {
+      // 11/12/2026: du bao ml-service khong phai hoat dong nguoi dung - chi luu (khong ghi fact_user_activity/feed).
+      if (event.eventType === EVENT_TYPES.ML_PREDICTIONS_UPDATED) {
+        await this.liveAnalysis.saveMlPredictions(event.organizationId, event.payload as unknown as MlPredictions);
+        return;
+      }
+
       // 25/07/2026 (Fix 2 - Major, audit): boc buoc 1 (ghi fact_user_activity) + buoc 2 (ghi bo
       // sung fact_task_events/fact_document_events) cua CUNG 1 event trong 1 transaction Postgres
       // DUY NHAT (khong con la 2 lenh INSERT doc lap). Truoc fix nay, neu recordUserActivity()
@@ -251,9 +262,11 @@ export class KafkaConsumerService implements OnModuleInit, OnModuleDestroy {
         isNewEvent = await this.factWriter.recordUserActivity(event, manager);
 
         // 2. Ghi bo sung theo loai su kien - CUNG transaction voi buoc 1 (xem ghi chu Fix 2 o tren).
+        // 10/12/2026: khoi phuc tu thung rac - bo dau "da xoa" truoc khi ghi su kien khoi phuc.
+        if (event.eventType.endsWith('.restored')) await this.factWriter.undoDeletion(event, manager);
         if (event.eventType.startsWith('task.') || event.eventType.startsWith('project.')) {
           await this.factWriter.recordTaskEvent(event, manager);
-        } else if (event.eventType.startsWith('document.')) {
+        } else if (event.eventType.startsWith('document.') || event.eventType.startsWith('folder.')) {
           await this.factWriter.recordDocumentEvent(event, manager);
         } else if (
           event.eventType === EVENT_TYPES.USER_REGISTERED ||
@@ -282,6 +295,11 @@ export class KafkaConsumerService implements OnModuleInit, OnModuleDestroy {
           await this.factWriter.recordProductSaleEvent(event, manager);
         }
       });
+
+      // 11/12/2026: nhan xet phan tich nen dua tren cong viec/du an - danh dau can lam moi (ke ca ban ghi trung, vo hai).
+      if (event.eventType.startsWith('task.') || event.eventType.startsWith('project.')) {
+        this.liveAnalysis.markDirty(event.organizationId);
+      }
 
       // 3. Day cap nhat real-time cho Dashboard cua dung to chuc - CHI sau khi transaction o
       // tren COMMIT thanh cong. 22/07/2026: CHI day khi day la lan xu ly DAU TIEN cua eventId

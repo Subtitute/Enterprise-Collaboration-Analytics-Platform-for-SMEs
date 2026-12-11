@@ -1,6 +1,9 @@
 import { ERROR_CODES } from '@app/common-dto';
 import { ProductsService } from './products.service';
 
+// 10/12/2026: thung rac (TrashService) duoc mock.
+const trashMock = () => ({ record: jest.fn().mockResolvedValue(undefined), register: jest.fn() });
+
 describe('ProductsService', () => {
   const organizationId = 'org-1';
   const actorId = 'user-1';
@@ -12,12 +15,14 @@ describe('ProductsService', () => {
     categoryRepoMock?: Partial<Record<string, jest.Mock>>;
     purchaseRepoMock?: Partial<Record<string, jest.Mock>>;
     minioServiceMock?: Partial<Record<string, jest.Mock>>;
-    managerMock?: Partial<Record<string, jest.Mock>>;
+    managerMock?: Partial<Record<string, any>>;
   } = {}) {
     const managerMock = {
       create: jest.fn((_entityClass: unknown, data: unknown) => data),
       save: jest.fn((entity: unknown) => Promise.resolve(entity)),
       delete: jest.fn().mockResolvedValue(undefined),
+      // 10/12/2026: chup ton kho/lich su nhap xuat vao thung rac khi xoa san pham.
+      find: jest.fn().mockResolvedValue([]),
       ...opts.managerMock,
     };
     const dataSourceMock = { transaction: jest.fn((cb: any) => cb(managerMock)) };
@@ -40,14 +45,12 @@ describe('ProductsService', () => {
     };
     const outboxServiceMock = { record: jest.fn().mockResolvedValue(undefined) };
 
-    const service = new ProductsService(
-      dataSourceMock as any,
+    const service = new ProductsService(dataSourceMock as any,
       productRepoMock as any,
       categoryRepoMock as any,
       purchaseRepoMock as any,
       minioServiceMock as any,
-      outboxServiceMock as any,
-    );
+      outboxServiceMock as any, trashMock() as any);
     return { service, dataSourceMock, managerMock, productRepoMock, categoryRepoMock, purchaseRepoMock, minioServiceMock, outboxServiceMock };
   }
 
@@ -99,7 +102,8 @@ describe('ProductsService', () => {
       });
     });
 
-    it('xoa thanh cong + xoa anh MinIO khi khong con giao dich nao', async () => {
+    // 10/12/2026: anh MinIO giu lai toi khi xoa han khoi thung rac (InventoryTrashHandlers.purge).
+    it('xoa thanh cong, chup vao thung rac, CHUA xoa anh MinIO', async () => {
       const { service, minioServiceMock, outboxServiceMock } = createService({
         productRepoMock: {
           findOne: jest.fn().mockResolvedValue({ id: productId, organizationId, imageObjectKey: 'org-1/prod-1/x.webp' }),
@@ -109,7 +113,7 @@ describe('ProductsService', () => {
 
       await service.remove(organizationId, actorId, productId);
 
-      expect(minioServiceMock.removeObject).toHaveBeenCalledWith('org-1/prod-1/x.webp');
+      expect(minioServiceMock.removeObject).not.toHaveBeenCalled();
       expect(outboxServiceMock.record).toHaveBeenCalledWith(
         expect.anything(),
         expect.objectContaining({ eventType: 'product.deleted' }),

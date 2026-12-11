@@ -26,7 +26,7 @@ async function bootstrap() {
   const config = new DocumentBuilder()
     .setTitle('Notification Service API')
     .setDescription(
-      'Tieu thu su kien Kafka (IAM/Project-Task/Document), sinh notification, luu MongoDB, ' +
+      'Tieu thu su kien Kafka (IAM/Project-Task/Document), sinh notification, luu PostgreSQL, ' +
         'day real-time qua WebSocket - Technical_Spec.md muc 3.5',
     )
     .setVersion('0.1.0')

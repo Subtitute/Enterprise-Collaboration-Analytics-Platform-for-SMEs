@@ -1,5 +1,5 @@
 import { DealStage, DomainEvent, EVENT_TYPES, TaskStatus } from '@app/common-dto';
-import { buildBroadcastNotificationTemplate, buildNotificationFromEvent } from './event-notification-builder';
+import { buildApproverNotificationTemplate, buildBroadcastNotificationTemplate, buildNotificationFromEvent } from './event-notification-builder';
 
 /**
  * Unit test cho ham anh xa event -> notification - Technical_Spec.md muc 10
@@ -361,6 +361,38 @@ describe('buildNotificationFromEvent', () => {
     expect(draft?.payload).toEqual({ overtimeRequestId: 'ot-1', actorId: 'user-manager' });
   });
 
+  // 10/12/2026: tinh luong, hop dong lao dong, nghi viec.
+  const hrmEvent = (eventType: string, payload: Record<string, unknown>): DomainEvent => ({
+    eventId: 'evt-payroll',
+    eventType,
+    occurredAt: '2026-12-10T01:00:00.000Z',
+    organizationId: 'org-1',
+    producer: 'hrm-service',
+    payload,
+  });
+
+  it('phieu luong phat hanh -> thong bao cho nhan vien', () => {
+    const draft = buildNotificationFromEvent(hrmEvent(EVENT_TYPES.PAYSLIP_ISSUED, { payslipId: 'ps-1', userId: 'u-1', month: '2026-11', actorId: 'acc' }));
+    expect(draft).toMatchObject({ userId: 'u-1', type: EVENT_TYPES.PAYSLIP_ISSUED, payload: { payslipId: 'ps-1', month: '2026-11' } });
+    expect(draft?.message).toContain('2026-11');
+  });
+
+  it('hop dong sap het han: loi nhan khac nhau cho nhan vien va nguoi lap hop dong', () => {
+    const base = { contractId: 'c-1', contractNumber: 'HD-01', employeeUserId: 'u-1', endDate: '2027-01-09', daysLeft: 30 };
+    const own = buildNotificationFromEvent(hrmEvent(EVENT_TYPES.CONTRACT_EXPIRING, { ...base, userId: 'u-1' }));
+    const hr = buildNotificationFromEvent(hrmEvent(EVENT_TYPES.CONTRACT_EXPIRING, { ...base, userId: 'hr-1' }));
+    expect(own?.message).toContain('của bạn');
+    expect(hr?.userId).toBe('hr-1');
+    expect(hr?.message).toContain('cần gia hạn');
+  });
+
+  it('don nghi viec duoc duyet/tu choi -> thong bao cho nguoi nop', () => {
+    const payload = { offboardingId: 'off-1', userId: 'u-1', actorId: 'mgr', lastWorkingDate: '2027-01-30' };
+    expect(buildNotificationFromEvent(hrmEvent(EVENT_TYPES.OFFBOARDING_APPROVED, payload))?.message).toContain('2027-01-30');
+    expect(buildNotificationFromEvent(hrmEvent(EVENT_TYPES.OFFBOARDING_REJECTED, payload))).toMatchObject({ userId: 'u-1', type: EVENT_TYPES.OFFBOARDING_REJECTED });
+    expect(buildNotificationFromEvent(hrmEvent(EVENT_TYPES.OFFBOARDING_APPROVED, { offboardingId: 'off-1' }))).toBeNull();
+  });
+
   it('tra ve null neu payload overtime_request.approved thieu userId', () => {
     const event: DomainEvent = {
       eventId: 'evt-20',
@@ -476,5 +508,35 @@ describe('buildBroadcastNotificationTemplate', () => {
     };
 
     expect(buildBroadcastNotificationTemplate(event)).toBeNull();
+  });
+});
+
+// 10/12/2026: mau thong bao cho nguoi duyet (nguoi nhan do KafkaConsumerService tim).
+describe('buildApproverNotificationTemplate', () => {
+  const event = (eventType: string, payload: Record<string, unknown>): DomainEvent =>
+    ({ eventId: 'e-1', eventType, occurredAt: '2026-12-10T00:00:00.000Z', organizationId: 'org-1', producer: 'hrm-service', payload }) as DomainEvent;
+
+  it.each([
+    [EVENT_TYPES.LEAVE_REQUEST_CANCELLED, { leaveRequestId: 'lr-1', userId: 'emp-1', actorId: 'emp-1', startDate: '2026-12-15', endDate: '2026-12-16', wasApproved: true }, 'được duyệt trước đó'],
+    [EVENT_TYPES.OVERTIME_REQUEST_CREATED, { overtimeRequestId: 'ot-1', userId: 'emp-1', workDate: '2026-12-12', estimatedHours: 2.5 }, '2.5 giờ ngày 12/12/2026'],
+    [EVENT_TYPES.ATTENDANCE_ADJUSTMENT_CREATED, { attendanceAdjustmentId: 'adj-1', userId: 'emp-1', workDate: '2026-12-09' }, 'ngày 09/12/2026'],
+  ])('%s: tra ve mau kem nguoi gui', (eventType, payload, text) => {
+    const built = buildApproverNotificationTemplate(event(eventType, payload));
+    expect(built?.requesterId).toBe('emp-1');
+    expect(built?.template).toMatchObject({ type: eventType, payload: expect.objectContaining({ requesterId: 'emp-1' }) });
+    expect(built?.template.message).toContain(text);
+  });
+
+  it('don nghi moi ghi ro buoi khi nghi nua ngay', () => {
+    const msg = (extra: Record<string, unknown>, end = '2026-12-16') =>
+      buildApproverNotificationTemplate(event(EVENT_TYPES.LEAVE_REQUEST_CREATED, { leaveRequestId: 'lr-1', userId: 'emp-1', startDate: '2026-12-14', endDate: end, ...extra }))?.template.message;
+    expect(msg({ startAfternoon: true, endMorning: true })).toContain('từ chiều 14/12/2026 đến sáng 16/12/2026');
+    expect(msg({ startAfternoon: true }, '2026-12-14')).toContain('buổi chiều 14/12/2026');
+    expect(msg({}, '2026-12-14')).toContain('ngày 14/12/2026');
+  });
+
+  it('thieu userId hoac su kien khac: null', () => {
+    expect(buildApproverNotificationTemplate(event(EVENT_TYPES.LEAVE_REQUEST_CREATED, {}))).toBeNull();
+    expect(buildApproverNotificationTemplate(event(EVENT_TYPES.TASK_ASSIGNED, { assigneeId: 'x' }))).toBeNull();
   });
 });

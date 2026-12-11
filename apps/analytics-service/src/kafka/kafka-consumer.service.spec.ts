@@ -6,6 +6,7 @@ import { FactWriterService } from '../analytics/fact-writer.service';
 import { AnalyticsGateway } from '../realtime/analytics.gateway';
 // 28/07/2026: mock moi cho producer DLQ (xem cac test RETRY_EXHAUSTED/MALFORMED_JSON/... ben duoi).
 import { KafkaProducerService } from './kafka-producer.service';
+import { LiveAnalysisService } from '../live-analysis/live-analysis.service';
 
 /**
  * Unit test cho diem review 21/07/2026 (Technical_Spec.md muc 14 - "Kafka consumer chua co
@@ -65,6 +66,8 @@ describe('KafkaConsumerService (Analytics Service) - handleEvent', () => {
   // 28/07/2026: mock KafkaProducerService - chi can `publish` vi day la method DUY NHAT service
   // nay goi tren KafkaProducerService (xem publishToDlq() trong kafka-consumer.service.ts).
   let kafkaProducerMock: { publish: jest.Mock };
+  // 11/12/2026: phan tich nen - luu du bao ml.events + danh dau can lam moi.
+  let liveAnalysisMock: { saveMlPredictions: jest.Mock; markDirty: jest.Mock };
   const managerStub = { query: jest.fn() };
   // 28/07/2026: topic Kafka GOC dung chung cho cac test ben duoi (chi can 1 gia tri co dinh de
   // thread qua handleEvent()/processMessage(), khong can khop chinh xac EVENT_TYPE_TOPIC_MAP).
@@ -100,6 +103,7 @@ describe('KafkaConsumerService (Analytics Service) - handleEvent', () => {
     // 28/07/2026: mac dinh publish() resolve thanh cong - cac test rieng ve loi publish DLQ (neu
     // can) se override bang mockRejectedValue.
     kafkaProducerMock = { publish: jest.fn().mockResolvedValue(undefined) };
+    liveAnalysisMock = { saveMlPredictions: jest.fn().mockResolvedValue(undefined), markDirty: jest.fn() };
 
     const configServiceMock = { get: jest.fn() } as unknown as ConfigService;
     service = new KafkaConsumerService(
@@ -110,6 +114,7 @@ describe('KafkaConsumerService (Analytics Service) - handleEvent', () => {
       // 28/07/2026: tham so moi thu 5 - KafkaProducerService (xem constructor trong
       // kafka-consumer.service.ts).
       kafkaProducerMock as unknown as KafkaProducerService,
+      liveAnalysisMock as unknown as LiveAnalysisService,
     );
   });
 
@@ -126,6 +131,28 @@ describe('KafkaConsumerService (Analytics Service) - handleEvent', () => {
     );
     // 28/07/2026: duong thanh cong khong duoc day gi vao DLQ.
     expect(kafkaProducerMock.publish).not.toHaveBeenCalled();
+  });
+
+  it('11/12/2026: su kien cong viec danh dau to chuc can lam moi phan tich nen', async () => {
+    await service['handleEvent'](baseEvent, TOPIC);
+
+    expect(liveAnalysisMock.markDirty).toHaveBeenCalledWith('org-1');
+  });
+
+  it('11/12/2026: ml.predictions_updated chi luu du bao - khong ghi fact/feed, khong day WS hoat dong', async () => {
+    const mlEvent: DomainEvent = {
+      ...baseEvent,
+      eventId: 'evt-ml',
+      eventType: EVENT_TYPES.ML_PREDICTIONS_UPDATED,
+      producer: 'ml-service',
+      payload: { generatedAt: '2026-12-11T03:00:00.000Z' },
+    };
+
+    await service['handleEvent'](mlEvent, KAFKA_TOPICS.ML);
+
+    expect(liveAnalysisMock.saveMlPredictions).toHaveBeenCalledWith('org-1', mlEvent.payload);
+    expect(dataSourceMock.transaction).not.toHaveBeenCalled();
+    expect(gatewayMock.emitActivity).not.toHaveBeenCalled();
   });
 
   it('RETHROW loi TAM THOI khi recordUserActivity that bai (vd TimescaleDB down)', async () => {

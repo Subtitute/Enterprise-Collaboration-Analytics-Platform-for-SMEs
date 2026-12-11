@@ -2,51 +2,41 @@ import React from 'react';
 import { Droppable } from '@hello-pangea/dnd';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
-import type { Deal, DealStage } from '@/types';
+import type { Deal, PipelineStage } from '@/types';
 import { DealCard } from './DealCard';
-
-// Dot màu theo spec §3.2:
-// NEW text-tertiary #8A8781
-// CONTACTED info #1E5A8A
-// PROPOSAL accent #0E5E5E
-// NEGOTIATION warning #B45309
-// WON success #2F6F44
-// LOST error #B3261E
-export const STAGE_DOT_COLOR: Record<DealStage, string> = {
-  NEW: 'bg-[#8A8781]',
-  CONTACTED: 'bg-[#1E5A8A]',
-  PROPOSAL: 'bg-[#0E5E5E]',
-  NEGOTIATION: 'bg-[#B45309]',
-  WON: 'bg-[#2F6F44]',
-  LOST: 'bg-[#B3261E]',
-};
+import { formatDealValue, stageTone } from '../utils';
 
 interface PipelineColumnProps {
-  stage: DealStage;
+  stage: PipelineStage;
   deals: Deal[];
   onDealClick: (deal: Deal) => void;
 }
 
-export const PipelineColumn = React.memo(function PipelineColumn({
-  stage,
-  deals,
-  onDealClick,
-}: PipelineColumnProps) {
+/**
+ * Cot Kanban cua 1 giai doan.
+ * 10/12/2026: giai doan tu cau hinh (ten, loai, xac suat chot) thay 6 giai doan co dinh; giai doan dang theo hien
+ * xac suat va tong gia tri du bao (gia tri x xac suat) cua cot.
+ */
+export const PipelineColumn = React.memo(function PipelineColumn({ stage, deals, onDealClick }: PipelineColumnProps) {
   const { t } = useTranslation();
+  const total = deals.reduce((sum, deal) => sum + Number(deal.value || 0), 0);
+  const weighted = Math.round((total * stage.probability) / 100);
 
   return (
     <div className="flex w-64 min-w-[240px] 2xl:w-full shrink-0 flex-col rounded-radius-lg rounded-xl bg-[#F7F6F3] p-3">
-      {/* Header: dot 8px + tên stage 13/600 text-primary + badge đếm mono 12/500 căn phải */}
-      <div className="flex items-center gap-2 pb-2.5">
-        <span className={cn('h-2 w-2 shrink-0 rounded-full', STAGE_DOT_COLOR[stage])} />
-        <p className="text-[13px] font-semibold text-text-primary truncate" title={t(`crm:enums.dealStage.${stage}`)}>
-          {t(`crm:enums.dealStage.${stage}`)}
+      <div className="flex items-center gap-2 pb-1">
+        <span className={cn('h-2 w-2 shrink-0 rounded-full', stageTone(stage).dot)} />
+        <p className="text-[13px] font-semibold text-text-primary truncate" title={stage.name}>
+          {stage.name}
         </p>
-        <span className="ml-auto font-mono text-[12px] font-medium text-text-tertiary tabular-nums shrink-0">
-          {deals.length}
-        </span>
+        <span className="ml-auto font-mono text-[12px] font-medium text-text-tertiary tabular-nums shrink-0">{deals.length}</span>
       </div>
-      <Droppable droppableId={stage}>
+      <p className="pb-2.5 text-[11px] text-text-tertiary">
+        {stage.kind === 'OPEN'
+          ? t('crm:kanban.columnForecast', { probability: stage.probability, weighted: formatDealValue(weighted) })
+          : formatDealValue(total)}
+      </p>
+      <Droppable droppableId={stage.id}>
         {(provided, snapshot) => (
           <div
             ref={provided.innerRef}
@@ -58,9 +48,7 @@ export const PipelineColumn = React.memo(function PipelineColumn({
                 {t('crm:kanban.emptyColumn')}
               </div>
             ) : (
-              deals.map((deal, index) => (
-                <DealCard key={deal.id} deal={deal} index={index} onClick={() => onDealClick(deal)} />
-              ))
+              deals.map((deal, index) => <DealCard key={deal.id} deal={deal} index={index} onClick={() => onDealClick(deal)} />)
             )}
             {provided.placeholder}
           </div>
@@ -69,4 +57,3 @@ export const PipelineColumn = React.memo(function PipelineColumn({
     </div>
   );
 });
-

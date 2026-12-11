@@ -3,6 +3,7 @@ import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { isUUID } from 'class-validator';
 import { DataSource, EntityManager, FindOperator, In, LessThanOrEqual, MoreThanOrEqual, Repository } from 'typeorm';
 import {
+  LeaveRequestCancelledPayload,
   ERROR_CODES,
   EVENT_TYPES,
   LEAVE_TYPE_RULES,
@@ -24,7 +25,8 @@ import { toGmt7DateString } from '../attendance/attendance-date.util';
 import { LeavePolicyService } from '../leave-policy/leave-policy.service';
 import { WorkCalendarService } from '../work-calendar/work-calendar.service';
 import { PeriodLockService } from '../work-calendar/period-lock.service';
-import { CalendarBook, countWorkingDays, countWorkingDaysInYear, monthProbes, yearsInRange } from '../work-calendar/work-calendar.util';
+import { CalendarBook, monthProbes, yearsInRange } from '../work-calendar/work-calendar.util';
+import { LeaveSpan, countLeaveDays, countLeaveDaysInYear, leaveSpansOverlap } from './leave-days.util';
 import { LeavePolicyRules, YearBalance, computeYearBalance } from './leave-balance.util';
 import { inferLeaveTypeFromReason } from './leave-type.util';
 import { CreateLeaveRequestDto } from './dto/create-leave-request.dto';
@@ -84,8 +86,13 @@ export class LeaveRequestsService {
     const startDate = dto.startDate.slice(0, 10);
     const endDate = dto.endDate.slice(0, 10);
     const leaveType = dto.leaveType ?? inferLeaveTypeFromReason(dto.reason);
-    const book = await this.loadBookForYears(organizationId, startDate, endDate);
-    if (countWorkingDays(book, startDate, endDate) === 0) {
+    const book = await this.loadBookForYears(organizationId, userId, startDate, endDate);
+    // 10/12/2026: nghi nua ngay - chi chon nua ngay tren ngay lam viec; don 1 ngay khong chon ca 2 buoi la nua.
+    const span: LeaveSpan = { startDate, endDate, startAfternoon: dto.startAfternoon === true, endMorning: dto.endMorning === true };
+    if ((span.startAfternoon && !book.isWorkingDay(startDate)) || (span.endMorning && !book.isWorkingDay(endDate))) {
+      throw new BadRequestException({ message: 'Chỉ chọn nghỉ nửa ngày vào ngày làm việc', errorCode: ERROR_CODES.LEAVE_HALF_DAY_INVALID });
+    }
+    if (countLeaveDays(book, span) === 0) {
       throw new BadRequestException({ message: 'Khoảng ngày đã chọn không có ngày làm việc nào', errorCode: ERROR_CODES.LEAVE_NO_WORKING_DAYS });
     }
     const policy = LEAVE_TYPE_RULES[leaveType].deductsBalance ? await this.leavePolicyService.getOrCreate(organizationId) : null;
@@ -93,7 +100,8 @@ export class LeaveRequestsService {
     return this.dataSource.transaction(async (manager) => {
       await this.lockUserLeave(manager, organizationId, userId);
 
-      const overlapping = await manager.findOne(LeaveRequest, {
+      // 10/12/2026: xet trung theo nua ngay - don nghi sang va don nghi chieu cung 1 ngay khong trung.
+      const sameDays = await manager.find(LeaveRequest, {
         where: {
           organizationId,
           userId,
@@ -102,10 +110,10 @@ export class LeaveRequestsService {
           endDate: MoreThanOrEqual(startDate),
         },
       });
-      if (overlapping) {
+      if (sameDays.some((other) => leaveSpansOverlap(other, span))) {
         throw new ConflictException({ message: 'Khoảng ngày này trùng với một đơn nghỉ đang chờ duyệt hoặc đã duyệt của bạn', errorCode: ERROR_CODES.LEAVE_OVERLAP });
       }
-      if (policy) await this.assertWithinBalance(manager, organizationId, userId, { startDate, endDate }, book, policy);
+      if (policy) await this.assertWithinBalance(manager, organizationId, userId, span, book, policy);
 
       const leaveRequest = await manager.save(
         manager.create(LeaveRequest, {
@@ -113,6 +121,8 @@ export class LeaveRequestsService {
           userId,
           startDate,
           endDate,
+          startAfternoon: span.startAfternoon === true,
+          endMorning: span.endMorning === true,
           reason: dto.reason,
           leaveType,
           status: LeaveRequestStatus.PENDING,
@@ -124,6 +134,8 @@ export class LeaveRequestsService {
         userId,
         startDate,
         endDate,
+        startAfternoon: leaveRequest.startAfternoon,
+        endMorning: leaveRequest.endMorning,
       };
       await this.outboxService.record(manager, {
         eventType: EVENT_TYPES.LEAVE_REQUEST_CREATED,
@@ -156,7 +168,7 @@ export class LeaveRequestsService {
    */
   async findAll(organizationId: string, query: LeaveRequestQueryDto, caller?: ScopeCaller): Promise<PaginatedResponse<LeaveRequestWithDays>> {
     const where: { organizationId: string; userId?: string | FindOperator<string>; status?: LeaveRequestStatus } = { organizationId };
-    const userFilter = await scopeUserFilter(this.dataSource, organizationId, caller, PERMISSIONS.LEAVE_REQUEST_VIEW, query.userId);
+    const userFilter = await scopeUserFilter(this.dataSource, organizationId, caller, query.userId);
     if (userFilter === false) return paginate([], 0, query.page, query.limit);
     if (userFilter) where.userId = userFilter;
     if (query.status) where.status = query.status;
@@ -181,7 +193,7 @@ export class LeaveRequestsService {
   async getMyBalance(organizationId: string, userId: string): Promise<LeaveBalance> {
     const policy = await this.leavePolicyService.getOrCreate(organizationId);
     const year = Number(toGmt7DateString(new Date()).slice(0, 4));
-    const book = await this.workCalendarService.loadBook(organizationId, `${year}-01-01`, `${year}-12-31`);
+    const book = await this.workCalendarService.loadUserBook(organizationId, userId, `${year}-01-01`, `${year}-12-31`);
     const [balance] = await this.loadYearBalances(this.dataSource.manager, organizationId, userId, [year], book, policy);
     return { ...balance, baseDaysPerYear: policy.baseDaysPerYear, seniorityYearsPerBonusDay: policy.seniorityYearsPerBonusDay };
   }
@@ -255,7 +267,7 @@ export class LeaveRequestsService {
     const existing = await this.leaveRequestRepo.findOne({ where: { id, organizationId } });
     if (!existing) throw new NotFoundException({ message: 'Không tìm thấy yêu cầu nghỉ phép', errorCode: ERROR_CODES.LEAVE_REQUEST_NOT_FOUND });
     // 26/10/2026: chan Manager duyet don ngoai phong ban/don cua chinh minh (userId cua don khong doi nen kiem tra 1 lan o day la du).
-    await assertCanDecide(this.dataSource, organizationId, caller, PERMISSIONS.LEAVE_REQUEST_APPROVE, existing.userId);
+    await assertCanDecide(this.dataSource, organizationId, caller, existing.userId);
     if (existing.status !== LeaveRequestStatus.PENDING) {
       throw new BadRequestException({
         message: 'Yêu cầu nghỉ phép này đã được xử lý trước đó',
@@ -266,7 +278,7 @@ export class LeaveRequestsService {
     // 04/11/2026: nap ngoai giao dich, ly do nhu trong create().
     const isApproving = toStatus === LeaveRequestStatus.APPROVED;
     const needsBalanceCheck = isApproving && LEAVE_TYPE_RULES[existing.leaveType].deductsBalance;
-    const book = needsBalanceCheck ? await this.loadBookForYears(organizationId, existing.startDate, existing.endDate) : null;
+    const book = needsBalanceCheck ? await this.loadBookForYears(organizationId, existing.userId, existing.startDate, existing.endDate) : null;
     const policy = needsBalanceCheck ? await this.leavePolicyService.getOrCreate(organizationId) : null;
 
     return this.dataSource.transaction(async (manager) => {
@@ -312,20 +324,16 @@ export class LeaveRequestsService {
   }
 
   /**
-   * Nguoi nop tu huy don nghi phep PENDING cua chinh minh. Chuyen status sang REJECTED kem decisionNote
-   * de giu nguyen Postgres enum hien co, phong tranh loi lech migration enum DB.
+   * Nguoi nop tu huy don cua chinh minh.
+   * 10/12/2026: luu trang thai CANCELLED rieng (truoc day luu REJECTED kem ghi chu nen hien "Tu choi"); cho huy ca
+   * don da duyet khi chua toi ngay nghi - so du phep tu tra lai vi chi don PENDING/APPROVED moi bi tru. Phat
+   * LEAVE_REQUEST_CANCELLED de Quan ly truc tiep biet.
    */
   async cancel(organizationId: string, id: string, userId: string): Promise<LeaveRequest> {
     const existing = await this.leaveRequestRepo.findOne({ where: { id, organizationId } });
     if (!existing) throw new NotFoundException({ message: 'Không tìm thấy yêu cầu nghỉ phép', errorCode: ERROR_CODES.LEAVE_REQUEST_NOT_FOUND });
     if (existing.userId !== userId) {
       throw new ForbiddenException({ message: 'Bạn không có quyền hủy yêu cầu nghỉ phép này' });
-    }
-    if (existing.status !== LeaveRequestStatus.PENDING) {
-      throw new BadRequestException({
-        message: 'Chỉ có thể hủy yêu cầu nghỉ phép đang chờ duyệt',
-        errorCode: ERROR_CODES.LEAVE_REQUEST_ALREADY_DECIDED,
-      });
     }
 
     return this.dataSource.transaction(async (manager) => {
@@ -334,25 +342,36 @@ export class LeaveRequestsService {
         lock: { mode: 'pessimistic_write' },
       });
       if (!leaveRequest) throw new NotFoundException({ message: 'Không tìm thấy yêu cầu nghỉ phép', errorCode: ERROR_CODES.LEAVE_REQUEST_NOT_FOUND });
-      if (leaveRequest.status !== LeaveRequestStatus.PENDING) {
+      const wasApproved = leaveRequest.status === LeaveRequestStatus.APPROVED;
+      if (wasApproved) {
+        if (leaveRequest.startDate <= toGmt7DateString(new Date())) {
+          throw new BadRequestException({
+            message: 'Đơn đã duyệt chỉ hủy được trước ngày bắt đầu nghỉ',
+            errorCode: ERROR_CODES.LEAVE_REQUEST_NOT_CANCELLABLE,
+          });
+        }
+        await this.periodLockService.assertOpen(organizationId, monthProbes(leaveRequest.startDate, leaveRequest.endDate), manager);
+      } else if (leaveRequest.status !== LeaveRequestStatus.PENDING) {
         throw new BadRequestException({
-          message: 'Chỉ có thể hủy yêu cầu nghỉ phép đang chờ duyệt',
+          message: 'Chỉ có thể hủy yêu cầu đang chờ duyệt hoặc đã duyệt nhưng chưa tới ngày nghỉ',
           errorCode: ERROR_CODES.LEAVE_REQUEST_ALREADY_DECIDED,
         });
       }
 
-      leaveRequest.status = LeaveRequestStatus.REJECTED;
-      leaveRequest.decisionNote = 'Đã hủy bởi người nộp';
-      leaveRequest.decidedAt = new Date();
+      leaveRequest.status = LeaveRequestStatus.CANCELLED;
+      leaveRequest.cancelledAt = new Date();
       const updated = await manager.save(leaveRequest);
 
-      const payload: LeaveRequestRejectedPayload = {
+      const payload: LeaveRequestCancelledPayload = {
         leaveRequestId: updated.id,
         userId: updated.userId,
         actorId: userId,
+        startDate: updated.startDate,
+        endDate: updated.endDate,
+        wasApproved,
       };
       await this.outboxService.record(manager, {
-        eventType: EVENT_TYPES.LEAVE_REQUEST_REJECTED,
+        eventType: EVENT_TYPES.LEAVE_REQUEST_CANCELLED,
         organizationId,
         producer: PRODUCER,
         payload: payload as unknown as Record<string, unknown>,
@@ -368,8 +387,9 @@ export class LeaveRequestsService {
   }
 
   /** 04/11/2026: lich cua tron cac nam ma don cham toi - du de dem ca don khac cua nguoi do trong nhung nam ay. */
-  private loadBookForYears(organizationId: string, startDate: string, endDate: string): Promise<CalendarBook> {
-    return this.workCalendarService.loadBook(organizationId, `${startDate.slice(0, 4)}-01-01`, `${endDate.slice(0, 4)}-12-31`);
+  // 11/12/2026: lich rieng cua nguoi xin nghi (lich duoc gan + bang xep ca) - ngay nghi tinh theo ngay ho phai lam.
+  private loadBookForYears(organizationId: string, userId: string, startDate: string, endDate: string): Promise<CalendarBook> {
+    return this.workCalendarService.loadUserBook(organizationId, userId, `${startDate.slice(0, 4)}-01-01`, `${endDate.slice(0, 4)}-12-31`);
   }
 
   /** 04/11/2026: `book` phai phu tron cac nam trong `years`. `excludeRequestId` xem computeYearBalance(). */
@@ -417,14 +437,14 @@ export class LeaveRequestsService {
     manager: EntityManager,
     organizationId: string,
     userId: string,
-    request: { id?: string; startDate: string; endDate: string },
+    request: LeaveSpan & { id?: string },
     book: CalendarBook,
     policy: LeavePolicyRules,
   ): Promise<void> {
     const years = yearsInRange(request.startDate, request.endDate);
     const balances = await this.loadYearBalances(manager, organizationId, userId, years, book, policy, request.id);
     for (const balance of balances) {
-      const requestedDays = countWorkingDaysInYear(book, request.startDate, request.endDate, balance.year);
+      const requestedDays = countLeaveDaysInYear(book, request, balance.year);
       if (requestedDays > 0 && requestedDays > balance.remainingDays) {
         const remainingDays = Math.max(0, balance.remainingDays);
         throw new BadRequestException({
@@ -441,7 +461,8 @@ export class LeaveRequestsService {
     if (rows.length === 0) return [];
     const from = rows.reduce((min, row) => (row.startDate < min ? row.startDate : min), rows[0].startDate);
     const to = rows.reduce((max, row) => (row.endDate > max ? row.endDate : max), rows[0].endDate);
-    const book = await this.workCalendarService.loadBook(organizationId, from, to);
-    return rows.map((row) => ({ ...row, workingDays: countWorkingDays(book, row.startDate, row.endDate) }));
+    // 11/12/2026: moi don dem theo lich rieng cua nguoi xin nghi.
+    const books = await this.workCalendarService.loadUserBooks(organizationId, rows.map((row) => row.userId), from, to);
+    return rows.map((row) => ({ ...row, workingDays: countLeaveDays(books.get(row.userId)!, row) }));
   }
 }

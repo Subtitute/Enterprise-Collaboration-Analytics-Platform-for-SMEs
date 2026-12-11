@@ -54,7 +54,9 @@ def post_anomalies(
     session = SessionLocal()
     try:
         department_ids: list[str] | None = None
-        if not ctx.is_org_admin:
+        # 08/12/2026: pham vi theo vai tro - toan doanh nghiep khong loc; pham vi phong ban = cac phong
+        # trong JWT (gom phong con) + phong dang phu trach; vai tro ca nhan khong co gi de so sanh -> 403.
+        if ctx.data_scope != "organization":
             # 24/09/2026: Manager CHI xem duoc nhan vien thuoc (cac) phong ban minh phu trach -
             # mirror dung pham vi hien thi cua AnalyticsService.getDrillDown()/getRecentActivity().
             rows = session.execute(
@@ -64,7 +66,9 @@ def post_anomalies(
                 ),
                 {"org_id": ctx.organization_id, "manager_id": ctx.user_id},
             ).fetchall()
-            department_ids = [str(r[0]) for r in rows if r[0] is not None]
+            managed = [str(r[0]) for r in rows if r[0] is not None]
+            in_scope = ctx.scope_department_ids if ctx.data_scope == "department" else []
+            department_ids = list(dict.fromkeys([*in_scope, *managed])) if in_scope else []
             if not department_ids:
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,

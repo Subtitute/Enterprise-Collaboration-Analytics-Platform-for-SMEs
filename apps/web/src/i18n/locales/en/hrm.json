@@ -3,7 +3,8 @@
     "leaveRequestStatus": {
       "PENDING": "Pending",
       "APPROVED": "Approved",
-      "REJECTED": "Rejected"
+      "REJECTED": "Rejected",
+      "CANCELLED": "Cancelled"
     }
   },
   "attendancePage": {
@@ -149,6 +150,9 @@
       "policyModalTitle": "Configure leave policy",
       "baseDaysLabel": "Base days per year",
       "seniorityYearsLabel": "Years of service per bonus day",
+      "otMonthlyCapLabel": "Overtime cap / month (hours)",
+      "otYearlyCapLabel": "Overtime cap / year (hours)",
+      "otCapHint": "The 2019 Labour Code allows at most 40 hours per month and 200 hours per year (300 for some industries).",
       "saveButton": "Save",
       "cancelButton": "Cancel",
       "policyUpdateSuccess": "Leave policy updated",
@@ -252,7 +256,19 @@
     "delete": "Delete",
     "makeupHint": "A weekly day off on which the whole company works; it counts as a normal working day (holidays still take precedence)."
   },
+  "leaveRange": {
+    "morningOf": "Morning of {{date}}",
+    "afternoonOf": "Afternoon of {{date}}"
+  },
   "newLeaveRequestModal": {
+    "halfDay": {
+      "label": "Leave duration",
+      "full": "Full day",
+      "morning": "Morning",
+      "afternoon": "Afternoon",
+      "startAfternoon": "First day: afternoon only (work in the morning)",
+      "endMorning": "Last day: morning only (back in the afternoon)"
+    },
     "title": "Create leave request",
     "typeLabel": "Leave type",
     "typePlaceholder": "Please select a leave type",
@@ -451,7 +467,8 @@
         "log": "Attendance Logs",
         "adjustments": "Adjustments",
         "overtime": "Overtime (OT)",
-        "exceptions": "Exceptions"
+        "exceptions": "Exceptions",
+        "roster": "Roster"
       }
     }
   },
@@ -487,7 +504,7 @@
     "unknownActor": "An administrator"
   },
   "workSchedule": {
-    "title": "Company work schedule",
+    "title": "Work schedules & shifts",
     "openButton": "Work schedule",
     "loadError": "Could not load the work schedule",
     "weekdaysLabel": "Working days of the week",
@@ -496,16 +513,54 @@
     "lateGraceLabel": "Late grace (minutes)",
     "earlyGraceLabel": "Early-leave grace (minutes)",
     "breakLabel": "Lunch break (minutes)",
-    "hint": "Changes apply to working days, late/early-leave and standard hours of months that are still open.",
+    "hint": "The schedule applies to the departments (including sub-departments) or employees assigned below; changes recalculate open months.",
     "errors": {
-      "noWeekday": "Select at least one working day.",
-      "timeRange": "End time must be after start time.",
-      "minutes": "Minutes must be a whole number from 0 to 240."
+      "name": "The schedule needs a name."
     },
     "saveSuccess": "Work schedule saved",
-    "saveError": "Could not save the work schedule"
+    "saveError": "Could not save the work schedule",
+    "tabs": {
+      "schedules": "Schedules",
+      "shifts": "Shifts"
+    },
+    "default": "default",
+    "newSchedule": "+ New schedule",
+    "nameLabel": "Schedule name",
+    "defaultHint": "The default schedule applies to everyone without another schedule; changes recalculate open months.",
+    "defaultAppliesHint": "Everyone without another schedule follows this one.",
+    "makeDefault": "Set as default",
+    "delete": "Delete",
+    "deleted": "Schedule deleted",
+    "confirmDelete": "Delete this schedule? Assigned departments/employees fall back to the default schedule.",
+    "appliesTo": "Applies to",
+    "target": {
+      "DEPARTMENT": "Department",
+      "USER": "Employee"
+    },
+    "targetType": "Target type",
+    "chooseTarget": "Choose target",
+    "assign": "Assign",
+    "unassign": "Unassign",
+    "assigned": "Assignment updated",
+    "shiftsHint": "Shifts are used in the daily roster. An end time earlier than the start time means an overnight shift. Shifts already rostered cannot be deleted - turn them off instead.",
+    "shift": {
+      "code": "Code",
+      "name": "Shift name",
+      "startTime": "Start",
+      "endTime": "End",
+      "breakMinutes": "Break (min)",
+      "lateGraceMinutes": "Late grace",
+      "earlyLeaveGraceMinutes": "Early grace",
+      "isActive": "Active"
+    },
+    "overnight": "overnight",
+    "addShift": "Add shift",
+    "shiftSaved": "Shift saved",
+    "shiftDeleted": "Shift deleted",
+    "confirmDeleteShift": "Delete this shift?"
   },
   "timesheet": {
+    "halfDayTitle": "Split day: morning / afternoon",
     "symbols": {
       "X": "Worked",
       "Q": "Missing punch",
@@ -592,5 +647,23 @@
       "type": "Type",
       "detail": "Detail"
     }
+  },
+  "roster": {
+    "saved": "Roster saved",
+    "actionFailed": "Could not save",
+    "off": "Off",
+    "prevWeek": "Previous week",
+    "nextWeek": "Next week",
+    "thisWeek": "This week",
+    "allDepartments": "All departments",
+    "reset": "Discard changes",
+    "save": "Save ({{count}})",
+    "employee": "Employee",
+    "hint": "Each cell: \"—\" follows the assigned schedule, a shift uses that shift's hours, \"Off\" is a day off. Employees rostered on a holiday can still check in.",
+    "noShifts": "No shifts yet. An organization admin creates shifts under \"Work schedule\".",
+    "bySchedule": "by schedule",
+    "shiftNote": "Shift {{code}} · {{name}}",
+    "todayShift": "Today's shift: {{code}} · {{name}} ({{start}}–{{end}})",
+    "todayOff": "You are rostered off today"
   }
 }

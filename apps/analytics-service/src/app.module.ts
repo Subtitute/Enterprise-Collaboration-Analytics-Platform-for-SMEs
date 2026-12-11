@@ -13,18 +13,21 @@ import { HttpMetricsInterceptor, MetricsController, MetricsService } from '@app/
 import {
   bootstrapChatbotSchema,
   bootstrapDepartmentKpiSchema,
+  bootstrapLiveAnalysisSchema,
   bootstrapProductSalesSchema,
   refreshContinuousAggregates,
 } from './database/schema-bootstrap';
-import { AllExceptionsFilter, InternalAuthGuard, PermissionsGuard } from '@app/common-guard';
+import { AllExceptionsFilter, InternalAuthGuard, PermissionsGuard, RevokedUsersModule } from '@app/common-guard';
 import configuration from './config/configuration';
-import { RedisModule } from './redis/redis.module';
+import { CacheModule } from './cache/cache.module';
 import { AnalyticsModule } from './analytics/analytics.module';
 import { KafkaModule } from './kafka/kafka.module';
 import { HealthController } from './health/health.controller';
 // 28/07/2026: tinh nang "Nhan xet AI" (GET /analytics/ai-insights) - hang muc dau tien trong
 // loat nang cap AI, xem ai-insights/ai-insights.service.ts.
 import { AiInsightsModule } from './ai-insights/ai-insights.module';
+// 11/12/2026: phan tich nen (thay nut "Tao nhan xet AI").
+import { LiveAnalysisModule } from './live-analysis/live-analysis.module';
 // 24/10/2026: Chat bot noi bo (RAG tai lieu + tool-calling) - xem chatbot/chatbot.service.ts.
 import { ChatbotModule } from './chatbot/chatbot.module';
 
@@ -67,15 +70,20 @@ import { ChatbotModule } from './chatbot/chatbot.module';
         await bootstrapProductSalesSchema(dataSource);
         // 24/10/2026: bang hoi thoai Chat bot noi bo - xem schema-bootstrap.ts.
         await bootstrapChatbotSchema(dataSource);
+        // 11/12/2026: bang phan tich nen (live-analysis/) - xem schema-bootstrap.ts.
+        await bootstrapLiveAnalysisSchema(dataSource);
         // 29/11/2026: lap cho hut cua continuous aggregate (ngay stack tat > 3 ngay, su kien ghi lui ngay) - xem schema-bootstrap.ts.
         await refreshContinuousAggregates(dataSource);
         return dataSource;
       },
     }),
-    RedisModule,
+    // 10/12/2026: bo Redis - cache trong bo nho, danh sach tai khoan bi thu hoi lay tu iam-service.
+    CacheModule,
+    RevokedUsersModule,
     AnalyticsModule,
     KafkaModule,
     AiInsightsModule,
+    LiveAnalysisModule,
     ChatbotModule,
     // 22/08/2026: fix audit "/health liveness-only" - cung cap HealthCheckService/
     // TypeOrmHealthIndicator cho HealthController (xem health/health.controller.ts).

@@ -44,7 +44,8 @@ export class ProductCategoriesController {
 
   @Delete(':id')
   @RequirePermissions(PERMISSIONS.PRODUCT_MANAGE)
-  remove(@CurrentUser('organizationId') organizationId: string, @Param('id') id: string) {
-    return this.categoriesService.remove(organizationId, id);
+  // 10/12/2026: ghi nguoi xoa vao thung rac/nhat ky xoa.
+  remove(@CurrentUser('organizationId') organizationId: string, @CurrentUser('userId') actorId: string, @Param('id') id: string) {
+    return this.categoriesService.remove(organizationId, id, actorId);
   }
 }

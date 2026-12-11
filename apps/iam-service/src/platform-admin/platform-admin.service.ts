@@ -1,12 +1,10 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ERROR_CODES, PaginatedResponse, PaginationQueryDto, paginate } from '@app/common-dto';
 import { Organization } from '../entities/organization.entity';
 import { User } from '../entities/user.entity';
-import { RedisService } from '../redis/redis.service';
-import { parseDurationMs } from '../auth/auth.service';
+import { RevocationService } from '../revocation/revocation.service';
 import { RolesService } from '../roles/roles.service';
 
 export interface PlatformOrganizationSummary {
@@ -34,13 +32,11 @@ export interface PlatformStats {
  */
 @Injectable()
 export class PlatformAdminService {
-  private readonly logger = new Logger(PlatformAdminService.name);
-
   constructor(
     @InjectRepository(Organization) private readonly organizationRepo: Repository<Organization>,
     @InjectRepository(User) private readonly userRepo: Repository<User>,
-    private readonly redisService: RedisService,
-    private readonly configService: ConfigService,
+    // 10/12/2026: thay RedisService - thu hoi tai khoan ghi vao bang revoked_users.
+    private readonly revocationService: RevocationService,
     private readonly rolesService: RolesService,
   ) {}
 
@@ -75,14 +71,23 @@ export class PlatformAdminService {
   async setOrganizationActive(id: string, isActive: boolean): Promise<PlatformOrganizationSummary> {
     const org = await this.findManagedOrganization(id);
     org.isActive = isActive;
-    const saved = await this.organizationRepo.save(org);
-
-    if (!isActive) {
-      await this.blacklistAllUsersSafe(id);
-    }
+    // 10/12/2026: khoa to chuc -> thu hoi moi tai khoan trong CUNG giao dich (thay Redis blacklist ghi sau
+    // commit, fail-open); mo khoa -> go thu hoi cua cac tai khoan dang hoat dong de dung duoc ngay.
+    const saved = await this.organizationRepo.manager.transaction(async (manager) => {
+      const updated = await manager.save(org);
+      const users = await manager.find(User, {
+        where: isActive ? { organizationId: id, isActive: true } : { organizationId: id },
+        select: { id: true },
+      });
+      const userIds = users.map((user) => user.id);
+      if (isActive) await this.revocationService.restoreUsers(manager, userIds);
+      else await this.revocationService.revokeUsers(manager, userIds);
+      return updated;
+    });
 
     return this.toSummary(saved);
   }
+
 
   /**
    * 25/09/2026: gian thoat hop le cho tinh huong "chi co 1 Org Admin duy nhat trong to chuc, can
@@ -98,9 +103,11 @@ export class PlatformAdminService {
    * callerRoleNames=[] - guard tu nang quyen tu nhien khong kich hoat (Super Admin dung la "1 quan
    * tri vien khac" ma thong bao loi cua guard do de cap), khong can nhan ban/bo qua logic nao.
    */
+  // 08/12/2026: RolesService kiem tra "dang giu vai tro" theo user_roles - Super Admin khong giu vai tro nao
+  // trong to chuc nghiep vu nen van sua duoc (vai tro Quan tri vien thi luon du quyen, khoa sua).
   async updateOrgRolePermissions(organizationId: string, roleId: string, permissionKeys: string[], callerId: string) {
     await this.findManagedOrganization(organizationId);
-    return this.rolesService.updateRolePermissions(organizationId, roleId, permissionKeys, callerId, []);
+    return this.rolesService.updateRolePermissions(organizationId, roleId, permissionKeys, callerId);
   }
 
   async getPlatformStats(): Promise<PlatformStats> {
@@ -132,30 +139,5 @@ export class PlatformAdminService {
       userCount,
       createdAt: org.createdAt,
     };
-  }
-
-  /**
-   * Fail-open (log-and-swallow) giong het UsersService.deactivate() - to chuc DA bi khoa thanh
-   * cong trong Postgres (nguon su that chinh) truoc khi ham nay chay; Redis blacklist chi la lop
-   * thu hoi SOM (defense in depth), loi Redis khong duoc phep bien thao tac khoa to chuc thanh
-   * "that bai" trong khi DB da doi thanh cong.
-   */
-  private async blacklistAllUsersSafe(organizationId: string): Promise<void> {
-    const users = await this.userRepo.find({ where: { organizationId }, select: ['id'] });
-    const accessExpiresIn = this.configService.get<string>('jwt.accessExpiresIn') ?? '15m';
-    const ttlSeconds = Math.floor(parseDurationMs(accessExpiresIn) / 1000);
-
-    for (const user of users) {
-      try {
-        await this.redisService.blacklistUser(user.id, ttlSeconds);
-      } catch (err) {
-        this.logger.warn(
-          `Ghi Redis blacklist that bai cho user ${user.id} sau khi khoa to chuc ${organizationId} ` +
-            `(bo qua, to chuc van DA bi khoa trong DB, token se tu het han trong toi da ${accessExpiresIn}): ${
-              err instanceof Error ? err.message : String(err)
-            }`,
-        );
-      }
-    }
   }
 }

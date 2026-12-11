@@ -1,8 +1,11 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { FilterQuery, Model, Types } from 'mongoose';
-import { ERROR_CODES, PaginatedResponse, PERMISSIONS, paginate } from '@app/common-dto';
-import { Notification, NotificationDocument } from './schemas/notification.schema';
+import { InjectRepository } from '@nestjs/typeorm';
+import { FindOptionsWhere, ILike, In, Repository } from 'typeorm';
+import { isUUID } from 'class-validator';
+import { ERROR_CODES, PaginatedResponse, ScopeSubject, paginate, resolveDataScope, scopeDepartmentIds } from '@app/common-dto';
+// 10/12/2026: chuyen tu MongoDB sang PostgreSQL (TypeORM) - he thong chi con 1 loai CSDL.
+import { Notification } from './notification.entity';
+import { isPermanentDataError, isUniqueViolation } from '../common/pg-errors';
 import { ListNotificationsQueryDto } from './dto/list-notifications-query.dto';
 import { NotificationsGateway } from '../realtime/notifications.gateway';
 import { NotificationDraft } from './interfaces/notification-draft.interface';
@@ -19,7 +22,7 @@ export class NotificationsService {
   private readonly logger = new Logger(NotificationsService.name);
 
   constructor(
-    @InjectModel(Notification.name) private readonly notificationModel: Model<NotificationDocument>,
+    @InjectRepository(Notification) private readonly repo: Repository<Notification>,
     private readonly gateway: NotificationsGateway,
     private readonly orgMembersService: OrgMembersService,
     private readonly departmentManagersService: DepartmentManagersService,
@@ -30,40 +33,40 @@ export class NotificationsService {
    * real-time toi client qua WebSocket (notification:new + notification:unread-count).
    *
    * Idempotent theo `eventId` (Technical_Spec.md muc 3.5, muc 4.1): OutboxPublisherJob phia
-   * producer co the publish trung 1 su kien neu worker crash giua luc publish. Neu Mongo bao
-   * loi trung khoa (`code === 11000`, vi pham unique index tren `eventId`), coi day la 1
+   * producer co the publish trung 1 su kien neu worker crash giua luc publish. Neu Postgres bao
+   * vi pham unique (eventId, userId) - SQLSTATE 23505, truoc day ma 11000 cua Mongo - coi day la 1
    * no-op thanh cong - KHONG tao notification/day WS lan 2, KHONG rethrow.
    */
   async createFromEvent(
     organizationId: string,
     eventId: string,
     draft: NotificationDraft,
-  ): Promise<NotificationDocument | null> {
-    let created: NotificationDocument;
+  ): Promise<Notification | null> {
+    let created: Notification;
     try {
-      created = await this.notificationModel.create({
+      created = await this.repo.save(this.repo.create({
         eventId,
         organizationId,
         userId: draft.userId,
         type: draft.type,
         title: draft.title,
         message: draft.message,
-        payload: draft.payload,
-      });
+        payload: draft.payload ?? {},
+      }));
     } catch (err) {
-      if (isDuplicateKeyError(err)) {
+      if (isUniqueViolation(err)) {
         this.logger.debug(
           `Bo qua notification trung (eventId=${eventId}) - Outbox co the da publish lai cung 1 su kien.`,
         );
         return null;
       }
-      // 22/07/2026: bo sung nhanh loi DU LIEU vinh vien (Mongoose ValidationError/CastError -
+      // 22/07/2026: bo sung nhanh loi DU LIEU vinh vien (10/12/2026: loi Postgres sai dinh dang/thieu truong -
       // vd thieu truong bat buoc hoac sai kieu du lieu tren `draft`) - Technical_Spec.md muc 14
       // ("loi payload khong hop le bi bo qua va chi log lai"). Truoc fix nay CHI co nhanh
       // duplicate-key o tren duoc xu ly rieng, moi loi khac (ke ca loi khong the phuc hoi nay)
       // deu bi rethrow GIONG loi ha tang tam thoi, khien KafkaConsumerService.handleMessage()
       // rethrow tiep va kafkajs redeliver MAI MAI cung 1 message hong, wedge ca partition.
-      if (isPermanentValidationError(err)) {
+      if (isPermanentDataError(err)) {
         this.logger.error(
           `Bo qua notification LOI DU LIEU vinh vien (eventId=${eventId}, loai loi=${(err as Error).name}): ${(err as Error).message}`,
         );
@@ -92,72 +95,67 @@ export class NotificationsService {
    *    chinh minh (hanh vi cu, khong doi).
    * Tra ve ca `scope` de controller/frontend the hien ro rang dang xem pham vi nao (yeu cau ro
    * rang tu nguoi dung - tranh nguoi dung hieu nham "danh sach ngan" la thong bao bi thieu).
+   *
+   * 08/12/2026: pham vi lay tu VAI TRO (dataScope trong JWT) thay vi suy tu USER_MANAGE/"dang phu
+   * trach phong ban". Pham vi phong ban = cac phong trong JWT (phong minh + phong quan ly + phong con)
+   * gop voi phong dang phu trach theo read-model (cap nhat ngay khi doi truong phong, khong doi token moi).
    */
   private async resolveVisibleUserIds(
     organizationId: string,
     callerId: string,
-    callerPermissions: string[],
+    caller: ScopeSubject,
   ): Promise<{ userIds: string[] | null; scope: NotificationVisibilityScope }> {
-    if (callerPermissions.includes(PERMISSIONS.USER_MANAGE)) {
-      return { userIds: null, scope: 'organization' };
-    }
+    const scope = resolveDataScope(caller);
+    if (scope === 'organization') return { userIds: null, scope };
+    if (scope === 'self') return { userIds: [callerId], scope };
 
-    const managedDepartmentIds = await this.departmentManagersService.listDepartmentIdsManagedBy(
-      organizationId,
-      callerId,
-    );
-    if (managedDepartmentIds.length === 0) {
-      return { userIds: [callerId], scope: 'self' };
-    }
-
-    const memberIds = await this.orgMembersService.listActiveUserIdsInDepartments(organizationId, managedDepartmentIds);
-    return { userIds: [...new Set([callerId, ...memberIds])], scope: 'department' };
+    const managedDepartmentIds = await this.departmentManagersService.listDepartmentIdsManagedBy(organizationId, callerId);
+    const departmentIds = [...new Set([...scopeDepartmentIds(caller), ...managedDepartmentIds])];
+    const memberIds = await this.orgMembersService.listActiveUserIdsInDepartments(organizationId, departmentIds);
+    return { userIds: [...new Set([callerId, ...memberIds])], scope };
   }
 
   async findForUser(
     organizationId: string,
     callerId: string,
-    callerPermissions: string[],
+    caller: ScopeSubject,
     query: ListNotificationsQueryDto,
-  ): Promise<PaginatedResponse<NotificationDocument> & { scope: NotificationVisibilityScope }> {
-    const { userIds, scope } = await this.resolveVisibleUserIds(organizationId, callerId, callerPermissions);
-    const filter: FilterQuery<NotificationDocument> = { organizationId };
-    if (userIds !== null) filter.userId = { $in: userIds };
+  ): Promise<PaginatedResponse<Notification> & { scope: NotificationVisibilityScope }> {
+    const { userIds, scope } = await this.resolveVisibleUserIds(organizationId, callerId, caller);
+    const where: FindOptionsWhere<Notification> = { organizationId };
+    if (userIds !== null) where.userId = In(userIds);
     if (query.isRead !== undefined) {
-      filter.isRead = query.isRead;
+      where.isRead = query.isRead;
     }
     if (query.type !== undefined) {
-      // Hỗ trợ lọc theo tiền tố loại (vd 'leave_request' khớp 'leave_request.approved', 'leave_request.rejected'...)
-      filter.type = new RegExp(`^${query.type.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'i') as unknown as string;
+      // Ho tro loc theo tien to loai (vd 'leave_request' khop 'leave_request.approved', 'leave_request.rejected'...).
+      // Escape \ % _ (ky tu dac biet cua LIKE, escape mac dinh cua Postgres la \).
+      where.type = ILike(`${query.type.replace(/[\\%_]/g, '\\$&')}%`);
     }
 
-    const skip = (query.page - 1) * query.limit;
-    const [data, total] = await Promise.all([
-      this.notificationModel
-        .find(filter)
-        .sort({ createdAt: -1 })
-        .skip(skip)
-        .limit(query.limit)
-        .exec(),
-      this.notificationModel.countDocuments(filter).exec(),
-    ]);
+    const [data, total] = await this.repo.findAndCount({
+      where,
+      order: { createdAt: 'DESC' },
+      skip: (query.page - 1) * query.limit,
+      take: query.limit,
+    });
 
     return { ...paginate(data, total, query.page, query.limit), scope };
   }
 
-  async markAsRead(organizationId: string, userId: string, id: string): Promise<NotificationDocument> {
-    if (!Types.ObjectId.isValid(id)) {
+  async markAsRead(organizationId: string, userId: string, id: string): Promise<Notification> {
+    if (!isUUID(id)) {
       throw new NotFoundException({ message: 'Khong tim thay thong bao', errorCode: ERROR_CODES.NOTIFICATION_NOT_FOUND });
     }
 
-    const notification = await this.notificationModel.findOne({ _id: id, organizationId, userId });
+    const notification = await this.repo.findOne({ where: { id, organizationId, userId } });
     if (!notification) {
       throw new NotFoundException({ message: 'Khong tim thay thong bao', errorCode: ERROR_CODES.NOTIFICATION_NOT_FOUND });
     }
 
     if (!notification.isRead) {
       notification.isRead = true;
-      await notification.save();
+      await this.repo.save(notification);
       const unreadCount = await this.countUnread(organizationId, userId);
       this.gateway.emitUnreadCount(userId, unreadCount);
     }
@@ -166,35 +164,13 @@ export class NotificationsService {
   }
 
   async markAllAsRead(organizationId: string, userId: string): Promise<{ modifiedCount: number }> {
-    const result = await this.notificationModel.updateMany(
-      { organizationId, userId, isRead: false },
-      { $set: { isRead: true } },
-    );
+    const result = await this.repo.update({ organizationId, userId, isRead: false }, { isRead: true });
 
     this.gateway.emitUnreadCount(userId, 0);
-    return { modifiedCount: result.modifiedCount };
+    return { modifiedCount: result.affected ?? 0 };
   }
 
   private countUnread(organizationId: string, userId: string): Promise<number> {
-    return this.notificationModel.countDocuments({ organizationId, userId, isRead: false }).exec();
+    return this.repo.count({ where: { organizationId, userId, isRead: false } });
   }
-}
-
-/** Mongo/MongoDB driver bao loi trung khoa (unique index vi pham) qua ma loi `11000`. */
-function isDuplicateKeyError(err: unknown): boolean {
-  return typeof err === 'object' && err !== null && (err as { code?: number }).code === 11000;
-}
-
-/**
- * 22/07/2026: nhan dien loi Mongoose THUOC VE DU LIEU (khong the phuc hoi bang retry) qua
- * thuoc tinh `name` - `ValidationError` (thieu truong bat buoc/sai schema) va `CastError`
- * (sai kieu du lieu, vd 1 truong ObjectId nhan gia tri khong phai ObjectId hop le). Kiem tra
- * qua `name` (duck typing) thay vi `instanceof mongoose.Error.ValidationError` de nhat quan
- * voi cach `isDuplicateKeyError()` o tren da kiem tra loi Mongo - khong phu thuoc viec loi co
- * dung 1 instance mongoose voi module nay hay khong.
- */
-function isPermanentValidationError(err: unknown): boolean {
-  if (typeof err !== 'object' || err === null) return false;
-  const name = (err as { name?: string }).name;
-  return name === 'ValidationError' || name === 'CastError';
 }

@@ -25,6 +25,8 @@ import { ProjectMember } from '../entities/project-member.entity';
 import { Task } from '../entities/task.entity';
 import { TaskAssignee } from '../entities/task-assignee.entity';
 import { OutboxService } from '../outbox/outbox.service';
+import { TrashService } from '@app/common-guard';
+import { snapshotTasks } from '../trash/project-trash';
 // 26/10/2026: pham vi xem 3 cap (Org Admin/Manager theo phong ban/Employee) - xem resolveScopeUserIds().
 // 29/11/2026: assertOrganizationUser() - thanh vien/nguoi phu trach phai thuoc to chuc (dim_user).
 import { ScopeCaller, assertOrganizationUser, resolveScopeUserIds } from '../user-directory/user-directory';
@@ -57,6 +59,7 @@ export class ProjectsService {
     @InjectRepository(Task) private readonly taskRepo: Repository<Task>,
     @InjectRepository(TaskAssignee) private readonly assigneeRepo: Repository<TaskAssignee>,
     private readonly outboxService: OutboxService,
+    private readonly trashService: TrashService,
   ) {}
 
   /**
@@ -82,22 +85,13 @@ export class ProjectsService {
   async findAll(
     organizationId: string,
     query: ProjectQueryDto,
-    userId: string,
-    permissions: string[],
-    departmentId: string | null = null,
+    caller: ScopeCaller,
   ): Promise<PaginatedResponse<ProjectListItem>> {
     const where: FindOptionsWhere<Project> = { organizationId };
     if (query.status) where.status = query.status;
     if (query.search) where.name = ILike(`%${query.search}%`);
 
-    const scopeUserIds = await resolveScopeUserIds(
-      this.dataSource,
-      organizationId,
-      userId,
-      permissions ?? [],
-      PERMISSIONS.PROJECT_CREATE,
-      departmentId,
-    );
+    const scopeUserIds = await resolveScopeUserIds(this.dataSource, organizationId, caller);
     if (scopeUserIds) {
       const visibleIds = await this.getVisibleProjectIds(organizationId, scopeUserIds);
       if (visibleIds.length === 0) return paginate([], 0, query.page, query.limit);
@@ -138,14 +132,12 @@ export class ProjectsService {
   async findById(
     organizationId: string,
     id: string,
-    userId: string,
-    permissions: string[],
-    departmentId: string | null = null,
+    caller: ScopeCaller,
   ): Promise<ProjectListItem> {
     const project = await this.projectRepo.findOne({ where: { id, organizationId } });
     if (!project) throw new NotFoundException({ message: 'Khong tim thay du an', errorCode: ERROR_CODES.PROJECT_NOT_FOUND });
 
-    await this.assertProjectVisible(organizationId, id, userId, permissions, departmentId);
+    await this.assertProjectVisible(organizationId, id, caller);
 
     const stats = await this.computeProjectStats([id]);
     const stat = stats.get(id) ?? { completionRate: 0, memberCount: 0 };
@@ -384,10 +376,22 @@ export class ProjectsService {
         await manager.find(Task, { where: { projectId: id }, select: ['id'] })
       ).map((task) => task.id);
 
+      // 10/12/2026: chup du an kem thanh vien va toan bo cong viec vao thung rac truoc khi xoa.
+      const members = await manager.find(ProjectMember, { where: { projectId: id } });
+      await this.trashService.record(manager, {
+        organizationId,
+        entityType: 'project',
+        entityId: project.id,
+        title: project.name,
+        snapshot: { project, members, ...(await snapshotTasks(manager, orphanedTaskIds)) },
+        deletedBy: actorId,
+      });
+
       // Cascade xoa toan bo Task/TaskAssignee/TaskComment/TaskStatusHistory cua du an nay qua FK onDelete: CASCADE.
       await manager.remove(project);
 
-      const payload: ProjectDeletedPayload = { projectId: project.id, actorId };
+      // 11/12/2026: dung `id` cua tham so - manager.remove() cua TypeORM dat lai khoa chinh cua entity thanh undefined, payload mat id.
+      const payload: ProjectDeletedPayload = { projectId: id, actorId };
       await this.outboxService.record(manager, {
         eventType: EVENT_TYPES.PROJECT_DELETED,
         organizationId,
@@ -473,18 +477,9 @@ export class ProjectsService {
   private async assertProjectVisible(
     organizationId: string,
     projectId: string,
-    userId: string,
-    permissions: string[],
-    departmentId: string | null,
+    caller: ScopeCaller,
   ): Promise<void> {
-    const scopeUserIds = await resolveScopeUserIds(
-      this.dataSource,
-      organizationId,
-      userId,
-      permissions ?? [],
-      PERMISSIONS.PROJECT_CREATE,
-      departmentId,
-    );
+    const scopeUserIds = await resolveScopeUserIds(this.dataSource, organizationId, caller);
     if (!scopeUserIds) return;
     const visibleIds = await this.getVisibleProjectIds(organizationId, scopeUserIds, [projectId]);
     if (!visibleIds.includes(projectId)) {
@@ -499,7 +494,7 @@ export class ProjectsService {
    * lieu du an ben Document Service. `caller` undefined = goi noi bo, khong kiem tra.
    */
   private async assertCallerScope(organizationId: string, projectId: string, caller?: ScopeCaller): Promise<void> {
-    if (caller) await this.assertProjectVisible(organizationId, projectId, caller.userId, caller.permissions, caller.departmentId);
+    if (caller) await this.assertProjectVisible(organizationId, projectId, caller);
   }
 
   /**

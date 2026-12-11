@@ -1,6 +1,9 @@
 import { ERROR_CODES, PERMISSIONS, StockMovementType } from '@app/common-dto';
 import { CustomerPurchasesService } from './customer-purchases.service';
 
+// 10/12/2026: thung rac (TrashService) duoc mock.
+const trashMock = () => ({ record: jest.fn().mockResolvedValue(undefined), register: jest.fn() });
+
 describe('CustomerPurchasesService', () => {
   const organizationId = 'org-1';
   const actorId = 'employee-1';
@@ -34,14 +37,12 @@ describe('CustomerPurchasesService', () => {
     const stockServiceMock = { recordMovementInTransaction: jest.fn().mockResolvedValue(undefined), ...opts.stockServiceMock };
     const outboxServiceMock = { record: jest.fn().mockResolvedValue(undefined) };
 
-    const service = new CustomerPurchasesService(
-      dataSourceMock as any,
+    const service = new CustomerPurchasesService(dataSourceMock as any,
       purchaseRepoMock as any,
       productRepoMock as any,
       warehouseRepoMock as any,
       stockServiceMock as any,
-      outboxServiceMock as any,
-    );
+      outboxServiceMock as any, trashMock() as any);
     return { service, dataSourceMock, managerMock, purchaseRepoMock, productRepoMock, warehouseRepoMock, stockServiceMock, outboxServiceMock };
   }
 

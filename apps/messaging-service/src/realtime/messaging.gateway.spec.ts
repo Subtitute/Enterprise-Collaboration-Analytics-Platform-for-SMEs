@@ -2,7 +2,7 @@ import type { ConfigService } from '@nestjs/config';
 import type { JwtService } from '@nestjs/jwt';
 import type { Socket } from 'socket.io';
 import type { JwtAccessPayload } from '@app/common-dto';
-import type { RedisService } from '../redis/redis.service';
+import type { RevokedUsersService } from '@app/common-guard';
 import type { ParticipantsService } from '../participants/participants.service';
 import { MessagingGateway } from './messaging.gateway';
 
@@ -13,6 +13,9 @@ describe('MessagingGateway.handleConnection', () => {
     sub: 'user-1',
     organizationId: 'org-1',
     departmentId: null,
+    // 08/12/2026: pham vi du lieu gan vao vai tro - truong bat buoc moi cua JwtAccessPayload.
+    dataScope: 'self',
+    departmentIds: [],
     isSuperAdmin: false,
     email: 'user@example.com',
     roles: ['member'],
@@ -31,7 +34,7 @@ describe('MessagingGateway.handleConnection', () => {
   }
 
   function createGateway(options: {
-    blacklisted?: boolean | Error;
+    blacklisted?: boolean;
     verifyError?: boolean;
     isParticipant?: boolean;
   } = {}) {
@@ -43,15 +46,12 @@ describe('MessagingGateway.handleConnection', () => {
         : jest.fn().mockReturnValue(PAYLOAD),
     } as unknown as JwtService;
     const configService = { get: jest.fn().mockReturnValue('test-secret') } as unknown as ConfigService;
-    const isUserBlacklisted =
-      options.blacklisted instanceof Error
-        ? jest.fn().mockRejectedValue(options.blacklisted)
-        : jest.fn().mockResolvedValue(options.blacklisted ?? false);
-    const redisService = { isUserBlacklisted } as unknown as RedisService;
+    // 10/12/2026: thay RedisService - danh sach thu hoi trong bo nho (RevokedUsersService).
+    const revokedUsers = { isRevoked: jest.fn().mockReturnValue(options.blacklisted ?? false) } as unknown as RevokedUsersService;
     const participantsService = {
       isParticipant: jest.fn().mockResolvedValue(options.isParticipant ?? true),
     } as unknown as ParticipantsService;
-    const gateway = new MessagingGateway(jwtService, configService, redisService, participantsService);
+    const gateway = new MessagingGateway(jwtService, configService, revokedUsers, participantsService);
     return { gateway, participantsService };
   }
 
@@ -93,16 +93,6 @@ describe('MessagingGateway.handleConnection', () => {
 
     expect(socket.disconnect).toHaveBeenCalledWith(true);
     expect(socket.join).not.toHaveBeenCalled();
-  });
-
-  it('fail-open (van join room) khi Redis loi luc kiem tra blacklist', async () => {
-    const { gateway } = createGateway({ blacklisted: new Error('Redis timeout') });
-    const socket = createSocket('valid.token');
-
-    await gateway.handleConnection(socket);
-
-    expect(socket.join).toHaveBeenCalledWith('user:user-1');
-    expect(socket.disconnect).not.toHaveBeenCalled();
   });
 
   describe('joinConversation', () => {

@@ -21,7 +21,7 @@ import { PasswordResetToken } from '../entities/password-reset-token.entity';
 import { UserProfileChangeLog } from '../entities/user-profile-change-log.entity';
 import { RefreshToken } from '../entities/refresh-token.entity';
 import { OutboxService } from '../outbox/outbox.service';
-import { RedisService } from '../redis/redis.service';
+import { RevocationService } from '../revocation/revocation.service';
 import { MinioService } from '../minio/minio.service';
 import { EmailService } from '../email/email.service';
 import { parseDurationMs } from '../auth/auth.service';
@@ -48,7 +48,11 @@ import {
   paginate,
   // 26/10/2026: danh ba 3 cap (xem findAll()).
   resolveDataScope,
-  resolveRoleLevel,
+  // 08/12/2026: pham vi gan vao vai tro - muc vai tro suy tu pham vi, phong ban trong pham vi tu JWT.
+  DataScope,
+  roleLevelFromScope,
+  scopeDepartmentIds,
+  widestDataScope,
 } from '@app/common-dto';
 import { InviteUserDto } from './dto/invite-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
@@ -67,10 +71,12 @@ export interface PublicUser {
   createdAt: Date;
   // 26/10/2026: presigned GET TTL ngan (bucket iam-avatars) - null = chua co avatar (client hien chu viet tat).
   avatarUrl: string | null;
+  // 08/12/2026: chuc danh - thong tin cong viec, hien ca o the danh ba.
+  jobTitle: string | null;
 }
 
 /** 26/10/2026: "the danh ba" - ten/phong ban (+ email lien lac) cua nguoi ngoai pham vi xem ho so day du. */
-export type DirectoryCard = Pick<PublicUser, 'id' | 'email' | 'fullName' | 'departmentId' | 'isActive' | 'avatarUrl'>;
+export type DirectoryCard = Pick<PublicUser, 'id' | 'email' | 'fullName' | 'departmentId' | 'isActive' | 'avatarUrl' | 'jobTitle'>;
 
 /**
  * 26/10/2026: ho so DAY DU (Technical_Spec.md muc 27.6) - CHI tra qua GET /users/directory va GET
@@ -87,6 +93,9 @@ export interface ProfileCaller {
   userId: string;
   permissions: string[];
   departmentId: string | null;
+  // 08/12/2026: pham vi du lieu cua vai tro + phong ban trong pham vi (ca phong con) - tu JWT.
+  dataScope?: DataScope;
+  departmentIds?: string[];
   isSuperAdmin?: boolean;
 }
 
@@ -100,8 +109,9 @@ function isEmployeeCodeViolation(error: unknown): boolean {
   return isPostgresUniqueViolation(error) && (error as { constraint?: string }).constraint === EMPLOYEE_CODE_CONSTRAINT;
 }
 
+// 08/12/2026: muc vai tro suy tu pham vi rong nhat trong cac vai tro (khong con suy tu ten).
 function roleLevelOf(user: Pick<User, 'roles'>): RoleLevel {
-  return resolveRoleLevel((user.roles ?? []).map((r) => r.name));
+  return roleLevelFromScope(widestDataScope((user.roles ?? []).map((r) => r.dataScope)));
 }
 
 @Injectable()
@@ -117,7 +127,8 @@ export class UsersService {
     // roleIds da duoc kiem tra qua roleRepo.find({ where: { id: In(...), organizationId } }).
     @InjectRepository(Department) private readonly departmentRepo: Repository<Department>,
     private readonly outboxService: OutboxService,
-    private readonly redisService: RedisService,
+    // 10/12/2026: thay RedisService - thu hoi tai khoan ghi vao bang revoked_users.
+    private readonly revocationService: RevocationService,
     private readonly configService: ConfigService,
     // 26/10/2026: avatar + email kich hoat (Technical_Spec.md muc 27) - de cuoi va optional de cac unit
     // test cu (khoi tao 7 tham so) van dung; Nest van inject day du theo kieu.
@@ -138,7 +149,7 @@ export class UsersService {
   async findAll(
     organizationId: string,
     query: PaginationQueryDto,
-    caller?: { userId: string; permissions: string[]; departmentId: string | null },
+    caller?: Pick<ProfileCaller, 'userId' | 'departmentId' | 'dataScope' | 'departmentIds'>,
   ): Promise<PaginatedResponse<PublicUser | DirectoryCard>> {
     const [data, total] = await this.userRepo.findAndCount({
       where: { organizationId },
@@ -146,11 +157,13 @@ export class UsersService {
       skip: (query.page - 1) * query.limit,
       take: query.limit,
     });
-    const scope = caller ? resolveDataScope(caller.permissions, PERMISSIONS.USER_INVITE, caller.departmentId) : 'organization';
+    // 08/12/2026: pham vi theo vai tro; phong ban trong pham vi gom ca phong con.
+    const scope = caller ? resolveDataScope(caller) : 'organization';
+    const deptIds = caller ? scopeDepartmentIds(caller) : [];
     const isFullProfile = (u: User) =>
       scope === 'organization' ||
       u.id === caller?.userId ||
-      (scope === 'department' && (u.departmentId ?? null) === caller?.departmentId);
+      (scope === 'department' && deptIds.includes(u.departmentId ?? ''));
     return paginate(
       await Promise.all(data.map((u) => (isFullProfile(u) ? this.toPublicUser(u) : this.toDirectoryCard(u)))),
       total,
@@ -169,9 +182,10 @@ export class UsersService {
    * So dien thoai/ma nhan vien CHI kem theo khi muc tieu la Employee (muc 27.7) - Manager khac cung
    * phong van xem duoc ho so day du nhu truoc, nhung khong co 2 truong lien lac.
    */
-  async findByIdInDepartment(organizationId: string, id: string, departmentId: string): Promise<PublicUser | UserProfile> {
+  async findByIdInDepartment(organizationId: string, id: string, departmentIds: string[]): Promise<PublicUser | UserProfile> {
     const user = await this.loadUserOrThrow(organizationId, id);
-    if ((user.departmentId ?? null) !== departmentId) {
+    // 08/12/2026: nhan danh sach phong ban trong pham vi (ca phong con) thay vi 1 phong.
+    if (!departmentIds.includes(user.departmentId ?? '')) {
       throw new ForbiddenException({
         message: 'Ban chi xem duoc ho so day du cua thanh vien phong ban minh',
         errorCode: ERROR_CODES.DEPARTMENT_SCOPE_FORBIDDEN,
@@ -186,7 +200,7 @@ export class UsersService {
    * Org Admin, khong chinh minh); con lai (Employee, Manager chua co phong ban, Super Admin): 403.
    */
   async directory(organizationId: string, caller: ProfileCaller, query: DirectoryQueryDto): Promise<PaginatedResponse<UserProfile>> {
-    const scope = caller.isSuperAdmin ? 'self' : resolveDataScope(caller.permissions, PERMISSIONS.USER_INVITE, caller.departmentId);
+    const scope = caller.isSuperAdmin ? 'self' : resolveDataScope(caller);
     if (scope === 'self') {
       throw new ForbiddenException({ message: 'Ban khong co quyen xem danh sach nhan vien', errorCode: ERROR_CODES.DIRECTORY_FORBIDDEN });
     }
@@ -196,12 +210,16 @@ export class UsersService {
       .where('u.organizationId = :organizationId', { organizationId })
       .andWhere('u.isSuperAdmin = false');
     if (scope === 'department') {
-      qb.andWhere('u.departmentId = :callerDept', { callerDept: caller.departmentId })
+      // 08/12/2026: cac phong trong pham vi (ca phong con); chi nguoi giu toan vai tro pham vi ca nhan
+      // (khong lo ho so lanh dao/truong phong khac) - truoc day loc theo ten 'org admin'/'manager'.
+      const deptIds = scopeDepartmentIds(caller);
+      qb.andWhere('u.departmentId IN (:...deptIds)', { deptIds })
         .andWhere('u.id <> :callerId', { callerId: caller.userId })
         .andWhere(
           `NOT EXISTS (SELECT 1 FROM user_roles ur INNER JOIN roles rr ON rr.id = ur.role_id
-            WHERE ur.user_id = u.id AND lower(rr.name) IN ('org admin', 'manager'))`,
+            WHERE ur.user_id = u.id AND rr.data_scope <> 'self')`,
         );
+      if (query.departmentId) qb.andWhere('u.departmentId = :departmentId', { departmentId: query.departmentId });
     } else if (query.departmentId) {
       qb.andWhere('u.departmentId = :departmentId', { departmentId: query.departmentId });
     }
@@ -341,6 +359,8 @@ export class UsersService {
     callerPermissions: string[],
     // 26/10/2026: phong ban cua nguoi goi (JWT) - Manager moi thi phong ban bi ep ve phong minh.
     callerDepartmentId: string | null = null,
+    // 08/12/2026: phong ban trong pham vi nguoi goi (ca phong con) - truong phong moi vao phong con duoc.
+    callerDepartmentIds: string[] = [],
   ): Promise<PublicUser> {
     // 25/08/2026: fix ra soat bao mat - chuan hoa email (trim + chu thuong) TRUOC kiem tra trung,
     // cung ly do voi AuthService.registerOrganization() (xem comment tai do) - tranh tao duoc 2
@@ -366,7 +386,9 @@ export class UsersService {
     const employeeCode = dto.employeeCode ? this.normalizeEmployeeCodeOrThrow(dto.employeeCode) : null;
     if (employeeCode) await this.assertEmployeeCodeFree(organizationId, employeeCode, null);
     // 26/10/2026: Manager moi -> phong ban ep ve phong cua chinh Manager (giu hanh vi muc 19.1 o server).
-    const departmentId = !canManageUsers && callerDepartmentId ? callerDepartmentId : dto.departmentId;
+    // 08/12/2026: tru khi phong duoc chon nam trong pham vi cua ho (phong con trong cay phong ban).
+    const inCallerScope = Boolean(dto.departmentId && callerDepartmentIds.includes(dto.departmentId));
+    const departmentId = !canManageUsers && callerDepartmentId && !inCallerScope ? callerDepartmentId : dto.departmentId;
 
     // 25/07/2026: RBAC bypass CRITICAL (review 25/07/2026) - truoc day dto.roleIds duoc gan THANG
     // cho user moi ma KHONG kiem tra nguoi goi co duoc phep cap NHUNG vai tro do hay khong.
@@ -422,7 +444,8 @@ export class UsersService {
         // tro) tao ra user 0 quyen: khong cham cong, khong xac nhan duoc anh nhan dien. Khong gui/khong
         // khop vai tro nao -> vai tro mac dinh "Employee" cua to chuc.
         if (!roles?.length) {
-          roles = (await manager.find(Role, { where: { organizationId, name: DefaultRoleName.EMPLOYEE } })) ?? [];
+          // 08/12/2026: tim vai tro Nhan vien theo system_key (ten vai tro khong con la khoa on dinh).
+          roles = (await manager.find(Role, { where: { organizationId, systemKey: DefaultRoleName.EMPLOYEE } })) ?? [];
         }
         const passwordHash = await bcrypt.hash(password, 10);
 
@@ -437,6 +460,7 @@ export class UsersService {
             isActive: true,
             phoneNumber,
             employeeCode,
+            jobTitle: dto.jobTitle?.trim() || null,
           }),
         );
 
@@ -446,7 +470,7 @@ export class UsersService {
           departmentId: user.departmentId ?? null,
           actorId: user.id,
           // 26/10/2026: ml-service can muc vai tro ngay tu dau (pham vi Manager chi Employee).
-          roleLevel: resolveRoleLevel(roles.map((r) => r.name)),
+          roleLevel: roleLevelFromScope(widestDataScope(roles.map((r) => r.dataScope))),
           // 04/11/2026: ngay vao lam cho dim_user cua hrm-service.
           joinedAt: toJoinedAt(user.createdAt),
         };
@@ -603,12 +627,22 @@ export class UsersService {
         user.employeeCode = employeeCode;
         changedFields.push('employeeCode');
       }
+      // 08/12/2026: chuc danh - chuoi rong/null = xoa.
+      const jobTitle = dto.jobTitle === undefined ? undefined : dto.jobTitle?.trim() || null;
+      if (jobTitle !== undefined && jobTitle !== (user.jobTitle ?? null)) {
+        user.jobTitle = jobTitle;
+        changedFields.push('jobTitle');
+      }
 
       const updated = await manager.save(user);
       // 26/10/2026: nhat ky + su kien sua ho so (chi ten truong) va doi muc vai tro (ml-service).
       if (changedFields.length) await this.recordProfileChange(manager, organizationId, id, actorId, changedFields);
       if (newRoles) {
-        const rolesPayload: UserRolesChangedPayload = { userId: id, roleLevel: resolveRoleLevel(newRoles.map((r) => r.name)), actorId };
+        const rolesPayload: UserRolesChangedPayload = {
+          userId: id,
+          roleLevel: roleLevelFromScope(widestDataScope(newRoles.map((r) => r.dataScope))),
+          actorId,
+        };
         await this.outboxService.record(manager, {
           eventType: EVENT_TYPES.USER_ROLES_CHANGED,
           organizationId,
@@ -691,31 +725,11 @@ export class UsersService {
         payload: payload as unknown as Record<string, unknown>,
       });
 
+      // 10/12/2026: thu hoi access token con hieu luc trong cung giao dich (thay Redis blacklist).
+      await this.revocationService.revokeUsers(manager, [updated.id]);
+
       return updated;
     });
-
-    // Thu hoi access token dang hieu luc cua tai khoan vua bi deactivate ngay lap tuc, thay vi
-    // cho token het han tu nhien (toi da 15 phut) - Technical_Spec.md muc 6 (bo sung 21/07/2026).
-    // TTL bang chinh thoi han access token de khoa blacklist tu dong het hieu luc cung luc.
-    //
-    // 22/08/2026: phat hien qua rieng ra soat - lenh Redis nay truoc day goi THANG, khong
-    // try/catch, SAU KHI transaction Postgres o tren DA COMMIT THANH CONG (isActive=false + outbox
-    // event da ghi). Neu Redis dang loi/mat ket noi luc nay, request se 500 lam admin tuong thao
-    // tac that bai va co the thu lai - trong khi vo hieu hoa DA THANH CONG that su trong DB. Boc
-    // try/catch (khong can withTimeout vi day la lenh GHI cuoi cung, khong chan luong nghiep vu
-    // nao khac phia sau) - blacklist Redis chi la lop thu hoi token SOM (defense in depth), token
-    // van tu het han binh thuong trong toi da 15 phut ke ca khi buoc nay that bai.
-    const accessExpiresIn = this.configService.get<string>('jwt.accessExpiresIn') ?? '15m';
-    const ttlSeconds = Math.floor(parseDurationMs(accessExpiresIn) / 1000);
-    try {
-      await this.redisService.blacklistUser(saved.id, ttlSeconds);
-    } catch (err) {
-      this.logger.warn(
-        `Ghi Redis blacklist that bai sau khi deactivate ${saved.id} (bo qua, tai khoan van DA bi vo hieu hoa trong DB, token se tu het han trong toi da ${accessExpiresIn}): ${
-          err instanceof Error ? err.message : String(err)
-        }`,
-      );
-    }
 
     return this.toPublicUser(saved);
   }
@@ -729,8 +743,8 @@ export class UsersService {
    * cao cuoi cung.
    *
    * 26/10/2026: (1) phat iam.user.reactivated (cung transaction) - ml-service danh dau lai user hoat
-   * dong (chan tai anh ho khi dang bi vo hieu hoa, Technical_Spec.md muc 27.8); (2) go khoa blacklist
-   * Redis do deactivate() dat - truoc day nguoi vua kich hoat lai dang nhap duoc nhung moi API 401.
+   * dong (chan tai anh ho khi dang bi vo hieu hoa, Technical_Spec.md muc 27.8); (2) go khoa thu hoi
+   * do deactivate() dat (10/12/2026: bang revoked_users thay Redis) - truoc day nguoi vua kich hoat lai dang nhap duoc nhung moi API 401.
    */
   async reactivate(organizationId: string, id: string, actorId?: string): Promise<PublicUser> {
     const user = await this.userRepo.findOne({ where: { id, organizationId } });
@@ -746,13 +760,9 @@ export class UsersService {
         producer: 'iam-service',
         payload: payload as unknown as Record<string, unknown>,
       });
+      await this.revocationService.restoreUsers(manager, [id]);
       return updated;
     });
-    try {
-      await this.redisService.unblacklistUser(id);
-    } catch (err) {
-      this.logger.warn(`Khong go duoc blacklist Redis sau khi kich hoat lai ${id}: ${err instanceof Error ? err.message : String(err)}`);
-    }
     return this.toPublicUser(saved);
   }
 
@@ -816,21 +826,10 @@ export class UsersService {
         producer: 'iam-service',
         payload: payload as unknown as Record<string, unknown>,
       });
+      // Mirror deactivate() - phong truong hop con token chua het han.
+      await this.revocationService.revokeUsers(manager, [id]);
     });
 
-    // Mirror deactivate() - phong truong hop con token chua het han (vd deactivate() va remove()
-    // cach nhau du lau de token cu bi cap lai qua refresh, hiem nhung khong phai khong the).
-    const accessExpiresIn = this.configService.get<string>('jwt.accessExpiresIn') ?? '15m';
-    const ttlSeconds = Math.floor(parseDurationMs(accessExpiresIn) / 1000);
-    try {
-      await this.redisService.blacklistUser(id, ttlSeconds);
-    } catch (err) {
-      this.logger.warn(
-        `Ghi Redis blacklist that bai sau khi xoa ${id} (bo qua, tai khoan van DA bi xoa trong DB): ${
-          err instanceof Error ? err.message : String(err)
-        }`,
-      );
-    }
     // 26/10/2026: xoa vinh vien -> xoa ca object avatar (muc 27.11); vo hieu hoa thi giu avatar.
     await this.minioService?.removeObjectQuietly(existing.avatarObjectKey);
   }
@@ -854,9 +853,10 @@ export class UsersService {
     });
     if (caller.isSuperAdmin) throw forbidden;
     if (target.id === caller.userId) return;
-    const scope = resolveDataScope(caller.permissions, PERMISSIONS.USER_INVITE, caller.departmentId);
+    // 08/12/2026: pham vi theo vai tro; phong ban gom ca phong con.
+    const scope = resolveDataScope(caller);
     if (scope === 'organization') return;
-    if (scope === 'department' && (target.departmentId ?? null) === caller.departmentId && roleLevelOf(target) === 'EMPLOYEE') return;
+    if (scope === 'department' && scopeDepartmentIds(caller).includes(target.departmentId ?? '') && roleLevelOf(target) === 'EMPLOYEE') return;
     throw forbidden;
   }
 
@@ -927,6 +927,7 @@ export class UsersService {
       departmentId: user.departmentId ?? null,
       isActive: user.isActive,
       avatarUrl: await this.avatarUrl(user),
+      jobTitle: user.jobTitle ?? null,
     };
   }
 
@@ -941,6 +942,7 @@ export class UsersService {
       roles: (user.roles ?? []).map((r) => ({ id: r.id, name: r.name })),
       createdAt: user.createdAt,
       avatarUrl: await this.avatarUrl(user),
+      jobTitle: user.jobTitle ?? null,
     };
   }
 

@@ -17,7 +17,7 @@ import { FailedEventsService } from './failed-events.service';
  * qua ra soat: consumer RIENG nay (khac voi KafkaConsumerService chinh, da duoc fix 22/08/2026)
  * van CHUA co co che phuc hoi sau CRASH. Neu Kafka mat ket noi keo dai va kafkajs het ngan sach
  * retry noi bo (retry.retries=8 o onModuleInit()), vong lap consumer nay se dung han VINH VIEN,
- * am tham - tien trinh Node van song binh thuong va /health van bao khoe (chi ping Mongo, khong
+ * am tham - tien trinh Node van song binh thuong va /health van bao khoe (chi ping CSDL, khong
  * biet gi ve trang thai consumer nay), khien man hinh quan tri GET /failed-events ngung nhan ban
  * ghi loi MOI ma khong ai hay biet cho toi khi co nguoi thu cong restart container. Mirror dung
  * pattern cua KafkaConsumerService (xem ghi chu chi tiet tai kafka-consumer.service.ts).

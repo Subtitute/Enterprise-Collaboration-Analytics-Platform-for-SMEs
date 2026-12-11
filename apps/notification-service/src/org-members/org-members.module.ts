@@ -1,10 +1,10 @@
 import { Module } from '@nestjs/common';
-import { MongooseModule } from '@nestjs/mongoose';
-import { OrgMember, OrgMemberSchema } from './schemas/org-member.schema';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { OrgMember } from './org-member.entity';
 import { OrgMembersService } from './org-members.service';
 
 @Module({
-  imports: [MongooseModule.forFeature([{ name: OrgMember.name, schema: OrgMemberSchema }])],
+  imports: [TypeOrmModule.forFeature([OrgMember])],
   providers: [OrgMembersService],
   exports: [OrgMembersService],
 })

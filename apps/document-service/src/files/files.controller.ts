@@ -24,7 +24,8 @@ import { mimeTypeFileFilter } from './allowed-mime-types';
 // 22/07/2026: Fix 5 (code review) - DTO validate UUID cho query `folderId`.
 import { FindFilesQueryDto } from './dto/find-files-query.dto';
 // 28/07/2026: kieu ngu canh dung chung (kiem soat truy cap thu muc, opt-in) - xem folder-access.service.ts.
-import { AccessContext, toAccessContext } from '../folders/folder-access.service';
+// 08/12/2026: @CurrentAccess() dung AccessContext tu req.user (pham vi du lieu theo vai tro).
+import { AccessContext, CurrentAccess } from '../folders/folder-access.service';
 
 const MAX_UPLOAD_SIZE_BYTES = 25 * 1024 * 1024;
 
@@ -35,22 +36,12 @@ const MAX_UPLOAD_SIZE_BYTES = 25 * 1024 * 1024;
 export class FilesController {
   constructor(private readonly filesService: FilesService) {}
 
-  // 28/07/2026: dung chung, mirror pattern `canManageUsers` cua UsersController (iam-service) -
-  // xem chu thich tuong tu o folders.controller.ts.
-  // 26/10/2026: dung chung toAccessContext() (them co Manager theo phong ban - tai lieu theo du an).
-  private buildAccessContext(userId: string, departmentId: string | null, permissions: string[]): AccessContext {
-    return toAccessContext(userId, departmentId, permissions);
-  }
 
   @Get()
   @RequirePermissions(PERMISSIONS.DOCUMENT_VIEW)
   findAll(
     @CurrentUser('organizationId') organizationId: string,
-    // 28/07/2026: bo sung userId/departmentId/permissions - can de tu choi liet ke neu `folderId`
-    // tro toi 1 thu muc RESTRICTED nguoi goi khong xem duoc (kiem soat truy cap thu muc, opt-in).
-    @CurrentUser('userId') userId: string,
-    @CurrentUser('departmentId') departmentId: string | null,
-    @CurrentUser('permissions') permissions: string[],
+    @CurrentAccess() access: AccessContext,
     // 22/07/2026: Fix 5 (code review) - gop `folderId` + phan trang vao 1 DTO co validate UUID
     // (xem giai thich day du o dto/find-files-query.dto.ts), thay vi doc tho
     // `@Query('folderId') folderId: string | undefined`.
@@ -60,7 +51,7 @@ export class FilesController {
       organizationId,
       query.folderId,
       query,
-      this.buildAccessContext(userId, departmentId, permissions),
+      access,
       // 26/10/2026: loc theo du an (muc "Tai lieu" o trang chi tiet du an).
       query.projectId,
     );
@@ -70,14 +61,10 @@ export class FilesController {
   @RequirePermissions(PERMISSIONS.DOCUMENT_VIEW)
   findOne(
     @CurrentUser('organizationId') organizationId: string,
-    // 28/07/2026: bo sung userId/departmentId/permissions - kiem tra quyen truy cap file (kiem
-    // soat truy cap thu muc, opt-in).
-    @CurrentUser('userId') userId: string,
-    @CurrentUser('departmentId') departmentId: string | null,
-    @CurrentUser('permissions') permissions: string[],
+    @CurrentAccess() access: AccessContext,
     @Param('id') id: string,
   ) {
-    return this.filesService.findOne(organizationId, id, this.buildAccessContext(userId, departmentId, permissions));
+    return this.filesService.findOne(organizationId, id, access);
   }
 
   // 22/07/2026: bo sung query `disposition` de FE phan biet "Xem" (inline - trinh duyet tu
@@ -88,11 +75,7 @@ export class FilesController {
   @RequirePermissions(PERMISSIONS.DOCUMENT_VIEW)
   getDownloadUrl(
     @CurrentUser('organizationId') organizationId: string,
-    // 28/07/2026: bo sung userId/departmentId/permissions - kiem tra quyen truy cap file (kiem
-    // soat truy cap thu muc, opt-in).
-    @CurrentUser('userId') userId: string,
-    @CurrentUser('departmentId') departmentId: string | null,
-    @CurrentUser('permissions') permissions: string[],
+    @CurrentAccess() access: AccessContext,
     @Param('id') id: string,
     @Query('disposition') disposition?: string,
   ) {
@@ -100,7 +83,7 @@ export class FilesController {
       organizationId,
       id,
       disposition === 'inline' ? 'inline' : 'attachment',
-      this.buildAccessContext(userId, departmentId, permissions),
+      access,
     );
   }
 
@@ -116,9 +99,7 @@ export class FilesController {
   upload(
     @CurrentUser('organizationId') organizationId: string,
     @CurrentUser('userId') actorId: string,
-    // 24/10/2026: kiem tra quyen truy cap thu muc dich - xem FilesService.upload().
-    @CurrentUser('departmentId') departmentId: string | null,
-    @CurrentUser('permissions') permissions: string[],
+    @CurrentAccess() access: AccessContext,
     @UploadedFile() file: Express.Multer.File,
     @Body('folderId') folderId?: string,
   ) {
@@ -136,7 +117,7 @@ export class FilesController {
     if (folderId && !isUUID(folderId, '4')) {
       throw new BadRequestException({ message: 'folderId phai la UUID hop le', errorCode: ERROR_CODES.INVALID_FOLDER_ID });
     }
-    return this.filesService.upload(organizationId, actorId, folderId || null, file, this.buildAccessContext(actorId, departmentId, permissions));
+    return this.filesService.upload(organizationId, actorId, folderId || null, file, access);
   }
 
   @Post(':id/upload')
@@ -151,10 +132,7 @@ export class FilesController {
   uploadNewVersion(
     @CurrentUser('organizationId') organizationId: string,
     @CurrentUser('userId') actorId: string,
-    // 28/07/2026: bo sung departmentId/permissions - kiem tra quyen truy cap file (kiem soat truy
-    // cap thu muc, opt-in).
-    @CurrentUser('departmentId') departmentId: string | null,
-    @CurrentUser('permissions') permissions: string[],
+    @CurrentAccess() access: AccessContext,
     @Param('id') id: string,
     @UploadedFile() file: Express.Multer.File,
   ) {
@@ -164,7 +142,7 @@ export class FilesController {
       actorId,
       id,
       file,
-      this.buildAccessContext(actorId, departmentId, permissions),
+      access,
     );
   }
 
@@ -173,10 +151,7 @@ export class FilesController {
   share(
     @CurrentUser('organizationId') organizationId: string,
     @CurrentUser('userId') actorId: string,
-    // 28/07/2026: bo sung departmentId/permissions - nguoi chia se cung phai tu minh xem duoc
-    // file do (kiem soat truy cap thu muc, opt-in).
-    @CurrentUser('departmentId') departmentId: string | null,
-    @CurrentUser('permissions') permissions: string[],
+    @CurrentAccess() access: AccessContext,
     @Param('id') id: string,
     @Body() dto: ShareFileDto,
   ) {
@@ -185,7 +160,7 @@ export class FilesController {
       actorId,
       id,
       dto,
-      this.buildAccessContext(actorId, departmentId, permissions),
+      access,
     );
   }
 
@@ -194,17 +169,14 @@ export class FilesController {
   remove(
     @CurrentUser('organizationId') organizationId: string,
     @CurrentUser('userId') actorId: string,
-    // 28/07/2026: bo sung departmentId/permissions - kiem tra quyen truy cap file truoc khi cho
-    // xoa (kiem soat truy cap thu muc, opt-in).
-    @CurrentUser('departmentId') departmentId: string | null,
-    @CurrentUser('permissions') permissions: string[],
+    @CurrentAccess() access: AccessContext,
     @Param('id') id: string,
   ) {
     return this.filesService.remove(
       organizationId,
       actorId,
       id,
-      this.buildAccessContext(actorId, departmentId, permissions),
+      access,
     );
   }
 }

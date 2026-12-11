@@ -103,7 +103,11 @@ class _ProfileTab extends StatelessWidget {
             const SizedBox(height: 4),
             Text(user?.email ?? '', style: const TextStyle(color: Colors.grey)),
             const SizedBox(height: 4),
-            Text(user?.roleNames.join(', ') ?? ''),
+            // 08/12/2026: chuc danh, ten vai tro (tieng Viet) va pham vi du lieu.
+            if ((user?.jobTitle ?? '').isNotEmpty) Text(user!.jobTitle!, style: const TextStyle(fontWeight: FontWeight.w600)),
+            Text(user?.roleLabels.join(', ') ?? ''),
+            const SizedBox(height: 4),
+            Text('Phạm vi dữ liệu: ${user?.dataScopeLabel ?? ''}', style: const TextStyle(color: Colors.grey)),
             const SizedBox(height: 32),
             FilledButton.icon(
               onPressed: () async {

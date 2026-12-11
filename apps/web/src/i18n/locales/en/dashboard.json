@@ -202,5 +202,10 @@
       "SICK": "Sick",
       "UNPAID": "Unpaid"
     }
+  },
+  "scope": {
+    "organization": "Scope: whole organization",
+    "department": "Scope: {{count}} department(s) you lead",
+    "self": "Scope: your own data"
   }
 }

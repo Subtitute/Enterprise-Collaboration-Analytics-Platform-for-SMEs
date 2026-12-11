@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import { CheckIcon, ShieldIcon } from '@/components/ui/Icons';
 import type { Role } from '@/types';
+import { formatRoleName } from '../roles-permissions.constants';
 
 export function RoleCheckboxList({
   roles,
@@ -26,21 +27,8 @@ export function RoleCheckboxList({
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
       {roles.map((role) => {
         const isSelected = selectedIds.includes(role.id);
-        const lower = role.name.trim().toLowerCase();
-        // 16/09/2026: bo cac nhanh khop tieng Viet ('quản trị'/'quản lý'/'nhân viên') - Role.name
-        // luon la tieng Anh ('Org Admin'/'Manager'/'Employee', xem DefaultRoleName trong
-        // packages/common-dto), khong co endpoint doi ten vai tro nao ca nen cac nhanh nay khong
-        // bao gio khop (dead code) va vi pham linter hardcode tieng Viet.
-        const isAdmin = lower.includes('admin');
-        const isManager = lower.includes('manager');
-        const isEmployee = lower.includes('employee');
-        const roleLabel = isAdmin
-          ? t('admin:roles.orgAdmin')
-          : isManager
-          ? t('admin:roles.manager')
-          : isEmployee
-          ? t('admin:roles.employee')
-          : role.name;
+        // 08/12/2026: ten hien thi dung chung (so khop chinh xac 4 vai tro he thong, vai tro tu tao giu ten).
+        const roleLabel = formatRoleName(role.name, t);
 
         return (
           <div
@@ -74,7 +62,7 @@ export function RoleCheckboxList({
                   {roleLabel}
                 </span>
                 <span className="block text-[11px] text-text-tertiary truncate mt-0.5">
-                  {role.name !== roleLabel ? role.name : t('admin:rolesPermissionsPage.groups.iam')}
+                  {role.dataScope ? t(`admin:dataScope.${role.dataScope}`) : t('admin:rolesPermissionsPage.groups.iam')}
                 </span>
               </div>
             </div>

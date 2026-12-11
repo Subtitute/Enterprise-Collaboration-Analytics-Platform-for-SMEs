@@ -17,15 +17,14 @@
 
 const fs = require('fs');
 const path = require('path');
+// 11/12/2026: bo qua khi module Kho tat; giao dich khach hang can them CRM (ECAP_MODULES).
+const { moduleEnabled } = require('./seed-modules');
 
 const API_BASE_URL = process.env.SEED_API_BASE_URL || 'http://localhost:3000/api/v1';
 
-// 28/10/2026: bo du lieu nganh khac (SEED_DATASET, xem scripts/seed-datasets/) mang theo danh muc, san pham,
-// kho rieng (vd vat tu noi that, khong co anh - giao dien tu hien bieu tuong thay the).
-const DATASET = require('./seed-datasets').loadDataset();
-const DATASET_INVENTORY = DATASET.INVENTORY || {};
-const DEMO_ORG_NAME = process.env.SEED_ORG_NAME || DATASET.ORG_NAME || 'Demo SME (Seed Script)';
-const DEMO_ADMIN_EMAIL = process.env.SEED_ADMIN_EMAIL || DATASET.ADMIN_EMAIL || 'admin@demo-sme.vn';
+// 08/12/2026: bo co che SEED_DATASET (bo du lieu Noi that An Gia da xoa) - chi con 1 bo demo Demo SME.
+const DEMO_ORG_NAME = process.env.SEED_ORG_NAME || 'Demo SME (Seed Script)';
+const DEMO_ADMIN_EMAIL = process.env.SEED_ADMIN_EMAIL || 'admin@demo-sme.vn';
 const DEMO_ADMIN_PASSWORD = process.env.SEED_ADMIN_PASSWORD || 'Password123!';
 
 const IMAGE_DIR = path.join(__dirname, 'seed-assets', 'products');
@@ -102,7 +101,7 @@ function randomTimestampInRange(startMs, endMs) {
 // hien len giao dien Danh muc san pham/Kho/Khach hang).
 // ==========================================================================================
 
-const CATEGORIES = DATASET_INVENTORY.CATEGORIES || [
+const CATEGORIES = [
   { name: 'Laptop', description: 'Máy tính xách tay từ văn phòng đến gaming/đồ họa' },
   { name: 'PC để bàn', description: 'Máy tính để bàn nguyên bộ, văn phòng và gaming' },
   { name: 'Linh kiện PC', description: 'CPU, RAM, SSD, card đồ họa, bo mạch chủ, nguồn, case, tản nhiệt' },
@@ -112,7 +111,7 @@ const CATEGORIES = DATASET_INVENTORY.CATEGORIES || [
 
 // 16/10/2026: 19 san pham, moi san pham 1 anh WebP that (xem scripts/seed-assets/products/) -
 // unitPrice la gia thi truong Viet Nam THAM KHAO (VND), khong phai gia niem yet chinh thuc.
-const PRODUCTS = DATASET_INVENTORY.PRODUCTS || [
+const PRODUCTS = [
   // --- Laptop ---
   {
     category: 'Laptop',
@@ -272,7 +271,7 @@ const PRODUCTS = DATASET_INVENTORY.PRODUCTS || [
   },
 ];
 
-const WAREHOUSES = DATASET_INVENTORY.WAREHOUSES || [
+const WAREHOUSES = [
   { name: 'Kho Hà Nội', address: 'Khu công nghiệp Quang Minh, Hà Nội' },
   { name: 'Kho Hồ Chí Minh', address: 'Khu công nghiệp Tân Bình, TP. Hồ Chí Minh' },
 ];
@@ -280,7 +279,7 @@ const WAREHOUSES = DATASET_INVENTORY.WAREHOUSES || [
 // 16/10/2026: danh dau vai SKU "ban chay" - dung de gan trong so cao hon khi chon san pham cho
 // buoc seed customer-purchases ben duoi, de bieu do xu huong (market-trend-analysis) co du lieu
 // "mot vai mat hang ban chay hon han" thay vi phang deu tren ca 19 san pham.
-const POPULAR_SKUS = new Set(DATASET_INVENTORY.POPULAR_SKUS || [
+const POPULAR_SKUS = new Set([
   'SSD-SAMSUNG-870QVO-8TB',
   'RAM-KINGSTON-HYPERX-SODIMM',
   'MOUSE-PROTOARC-WIRELESS',
@@ -294,6 +293,10 @@ const CUSTOMER_PURCHASE_COUNT = 26;
 let authHeadersGlobal = null;
 
 async function main() {
+  if (!moduleEnabled('inventory')) {
+    console.log('Module inventory dang tat - bo qua seed Kho.');
+    return;
+  }
   console.log(`Seeding Inventory vao ${API_BASE_URL} ...`);
 
   // --- Buoc 1: dang nhap lai vao to chuc demo da duoc `npm run seed` tao san (KHONG tao to chuc
@@ -324,7 +327,7 @@ async function main() {
   authHeadersGlobal = authHeaders;
 
   // --- Buoc 2: lay danh sach khach hang THAT da duoc seed.js tao (de gan customer-purchases) ---
-  const customersRes = await apiCall('/customers?limit=100', { headers: authHeaders });
+  const customersRes = moduleEnabled('crm') ? await apiCall('/customers?limit=100', { headers: authHeaders }) : {};
   const customers = customersRes.data || [];
   if (customers.length === 0) {
     console.log('Khong tim thay khach hang nao (chay `npm run seed` truoc) - se BO QUA buoc seed customer-purchases.');

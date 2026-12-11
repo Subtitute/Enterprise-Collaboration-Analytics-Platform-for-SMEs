@@ -2,6 +2,7 @@
  * Bang dinh tuyen reverse proxy cua Gateway - Technical_Spec.md muc 6.
  * targetConfigKey la duong dan dot-path toi configuration.ts (vd 'services.iam').
  */
+import type { OptionalModule } from '@app/common-dto';
 
 export interface RestProxyRouteGroup {
   prefixes: string[];
@@ -12,6 +13,9 @@ export interface RestProxyRouteGroup {
   // (analytics/ml-service) - 1 request CHAM nhung VAN khoe manh (khong hang that) se bi huy giua
   // chung, tra ve 502 oan uong cho nguoi dung dang cho ket qua binh thuong.
   timeoutMs?: number;
+  // 11/12/2026: module tuy chon can BAT het thi nhom route nay moi duoc proxy; thieu 1 module -> 503
+  // GATEWAY_MODULE_DISABLED (xem setup-gateway.ts, packages/common-dto/src/constants/modules.constant.ts).
+  modules?: OptionalModule[];
 }
 
 /** Thoi gian cho rieng cho cac route co the hop ly mat >30s (tai file lon, bao cao/suy luan ML). */
@@ -21,15 +25,15 @@ export const REST_PROXY_ROUTES: RestProxyRouteGroup[] = [
   {
     // 16/09/2026: them '/api/v1/platform-admin' (tinh nang moi "Super Admin") - cung iam-service,
     // noi giu Organization/User (xem platform-admin module).
-    prefixes: ['/api/v1/auth', '/api/v1/users', '/api/v1/departments', '/api/v1/roles', '/api/v1/platform-admin'],
+    prefixes: ['/api/v1/auth', '/api/v1/users', '/api/v1/departments', '/api/v1/roles', '/api/v1/platform-admin', '/api/v1/trash/iam'],
     targetConfigKey: 'services.iam',
   },
   {
-    prefixes: ['/api/v1/projects', '/api/v1/tasks'],
+    prefixes: ['/api/v1/projects', '/api/v1/tasks', '/api/v1/trash/projects'],
     targetConfigKey: 'services.projectTask',
   },
   {
-    prefixes: ['/api/v1/folders', '/api/v1/files'],
+    prefixes: ['/api/v1/folders', '/api/v1/files', '/api/v1/trash/documents'],
     targetConfigKey: 'services.document',
     timeoutMs: EXTENDED_PROXY_TIMEOUT_MS, // tai len/tai xuong file lon co the hop ly mat hon 30s
   },
@@ -51,8 +55,10 @@ export const REST_PROXY_ROUTES: RestProxyRouteGroup[] = [
   },
   {
     // 04/08/2026: CRM-lite Service (Technical_Spec.md muc 16).
-    prefixes: ['/api/v1/customers', '/api/v1/deals'],
+    // 10/12/2026: them /pipelines - quy trinh ban hang tu cau hinh (crm-service).
+    prefixes: ['/api/v1/customers', '/api/v1/deals', '/api/v1/pipelines', '/api/v1/trash/crm'],
     targetConfigKey: 'services.crm',
+    modules: ['crm'],
   },
   {
     // 05/08/2026: HRM-lite Service (Technical_Spec.md muc 17).
@@ -64,8 +70,12 @@ export const REST_PROXY_ROUTES: RestProxyRouteGroup[] = [
     // test thu cong sau khi rebuild Docker - danh sach prefix nay PHAI duoc cap nhat THU CONG moi
     // khi hrm-service co prefix route moi, khong tu dong suy ra tu controller).
     // 04/11/2026: them '/api/v1/timesheets' (ky cong, ngoai le) va '/api/v1/work-calendar' (lich lam viec).
+    // 10/12/2026: them '/api/v1/payroll', '/api/v1/contracts', '/api/v1/offboarding' (tinh luong, hop dong, nghi viec).
+    // 11/12/2026: 3 prefix luong tach thanh nhom rieng ngay duoi (module payroll tat duoc doc lap voi hrm).
     prefixes: [
       '/api/v1/attendance',
+      // 10/12/2026: thung rac cua hrm.
+      '/api/v1/trash/hrm',
       '/api/v1/leave-requests',
       '/api/v1/calendar-events',
       '/api/v1/attendance-adjustments',
@@ -75,6 +85,13 @@ export const REST_PROXY_ROUTES: RestProxyRouteGroup[] = [
       '/api/v1/work-calendar',
     ],
     targetConfigKey: 'services.hrm',
+    modules: ['hrm'],
+  },
+  {
+    // 11/12/2026: luong, hop dong, nghi viec - cung hrm-service nhung la module payroll rieng (chi an duoc).
+    prefixes: ['/api/v1/payroll', '/api/v1/contracts', '/api/v1/offboarding'],
+    targetConfigKey: 'services.hrm',
+    modules: ['hrm', 'payroll'],
   },
   {
     // 24/09/2026: ML Service (Layer 3 Anomaly Detection, Technical_Spec.md muc 19) - service
@@ -92,8 +109,22 @@ export const REST_PROXY_ROUTES: RestProxyRouteGroup[] = [
   {
     // 15/10/2026: Inventory Service (Danh muc san pham + Kho, gan giao dich khach hang de phan
     // tich xu huong thi truong - Technical_Spec.md muc 22).
-    prefixes: ['/api/v1/product-categories', '/api/v1/products', '/api/v1/warehouses', '/api/v1/stock', '/api/v1/stock-movements', '/api/v1/customer-purchases'],
+    prefixes: ['/api/v1/product-categories', '/api/v1/products', '/api/v1/warehouses', '/api/v1/stock', '/api/v1/stock-movements', '/api/v1/trash/inventory'],
     targetConfigKey: 'services.inventory',
+    modules: ['inventory'],
+  },
+  {
+    // 11/12/2026: giao dich theo khach hang gan san pham Kho voi khach hang CRM - can ca 2 module.
+    prefixes: ['/api/v1/customer-purchases'],
+    targetConfigKey: 'services.inventory',
+    modules: ['inventory', 'crm'],
+  },
+  {
+    // 10/12/2026: Accounting Service (ke toan - Technical_Spec.md muc 35). Bao cao tong hop co the cham hon 30s.
+    prefixes: ['/api/v1/accounting', '/api/v1/trash/accounting'],
+    targetConfigKey: 'services.accounting',
+    modules: ['accounting'],
+    timeoutMs: EXTENDED_PROXY_TIMEOUT_MS,
   },
 ];
 

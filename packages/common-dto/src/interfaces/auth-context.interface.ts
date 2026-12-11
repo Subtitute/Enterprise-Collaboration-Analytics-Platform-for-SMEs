@@ -1,3 +1,5 @@
+import type { DataScope } from '../constants/data-scope';
+
 /**
  * Thong tin nguoi dung duoc API Gateway trich xuat tu JWT va forward qua header noi bo
  * (x-org-id, x-user-id, x-roles, x-permissions) - Technical_Spec.md muc 6.
@@ -15,6 +17,10 @@ export interface AuthContext {
   // nay co thuoc phong ban duoc chia se hay khong" ma khong goi ngang sang IAM Service (chua co
   // co che goi noi bo giua cac service). `null` neu nguoi dung chua duoc gan phong ban nao.
   departmentId: string | null;
+  // 08/12/2026: pham vi du lieu cua nguoi goi (rong nhat trong cac vai tro) va cac phong ban trong
+  // pham vi (phong cua minh + phong minh phu trach + phong con) - xem data-scope.ts.
+  dataScope: DataScope;
+  departmentIds: string[];
   // 16/09/2026: "Super Admin" (tinh nang moi) - true CHI VOI tai khoan quan tri nen tang (khong
   // thuoc 1 to chuc nghiep vu that nao, xem User.isSuperAdmin + Organization.isSystem trong
   // iam-service). Mac dinh false cho MOI nguoi dung thuong - khong doi hanh vi cu. Cac endpoint
@@ -36,6 +42,9 @@ export interface JwtAccessPayload {
   // 28/07/2026: xem ghi chu departmentId tai AuthContext o tren - cung ly do, dua thang vao JWT
   // de Gateway forward duoc qua header noi bo ma khong can IAM Service lam gi them luc verify.
   departmentId: string | null;
+  // 08/12/2026: xem ghi chu dataScope/departmentIds tai AuthContext o tren.
+  dataScope: DataScope;
+  departmentIds: string[];
   // 16/09/2026: xem ghi chu isSuperAdmin tai AuthContext o tren.
   isSuperAdmin: boolean;
   iat?: number;
@@ -67,4 +76,7 @@ export const INTERNAL_AUTH_HEADERS = {
   DEPARTMENT_ID: 'x-department-id',
   // 16/09/2026: header noi bo moi mang co Super Admin - xem ghi chu isSuperAdmin tai AuthContext.
   IS_SUPER_ADMIN: 'x-is-super-admin',
+  // 08/12/2026: pham vi du lieu + danh sach phong ban trong pham vi (phan cach bang dau phay).
+  DATA_SCOPE: 'x-data-scope',
+  DEPARTMENT_IDS: 'x-department-ids',
 } as const;

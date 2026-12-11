@@ -18,6 +18,7 @@ void main() {
     expect(leaveRequestStatusLabelVi(LeaveRequestStatus.pending), 'Chờ duyệt');
     expect(leaveRequestStatusLabelVi(LeaveRequestStatus.approved), 'Đã duyệt');
     expect(leaveRequestStatusLabelVi(LeaveRequestStatus.rejected), 'Đã từ chối');
+    expect(leaveRequestStatusLabelVi(LeaveRequestStatus.cancelled), 'Đã hủy');
   });
 
   group('unreadBadgeLabel (Nhan tin)', () {

@@ -107,8 +107,12 @@ describe('LeaveRequestsService', () => {
       ({ getOrCreate: jest.fn().mockResolvedValue({ baseDaysPerYear: 12, seniorityYearsPerBonusDay: 5 }) } as {
         getOrCreate: jest.Mock;
       });
+    const bookOf = (from: string, to: string) => buildCalendarBook(opts.schedule ?? ALL_DAYS, opts.events ?? [], from, to);
+    // 11/12/2026: lich rieng tung nguoi (loadUserBook/loadUserBooks) - cung 1 lich trong test.
     const workCalendarServiceMock = {
-      loadBook: jest.fn(async (_org: string, from: string, to: string) => buildCalendarBook(opts.schedule ?? ALL_DAYS, opts.events ?? [], from, to)),
+      loadBook: jest.fn(async (_org: string, from: string, to: string) => bookOf(from, to)),
+      loadUserBook: jest.fn(async (_org: string, _userId: string, from: string, to: string) => bookOf(from, to)),
+      loadUserBooks: jest.fn(async (_org: string, ids: string[], from: string, to: string) => new Map(ids.map((id) => [id, bookOf(from, to)]))),
     };
     const periodLockServiceMock = { assertOpen: opts.assertOpen ?? jest.fn().mockResolvedValue(undefined) };
 
@@ -277,6 +281,34 @@ describe('LeaveRequestsService', () => {
       });
     });
 
+    // 10/12/2026: nghi nua ngay.
+    describe('nghi nua ngay', () => {
+      const nextWeekday = (weekday: number) => {
+        for (let i = 1; ; i++) {
+          const date = futureDateStr(i);
+          if (new Date(`${date}T00:00:00Z`).getUTCDay() === weekday) return date;
+        }
+      };
+
+      it('chon nua ngay vao ngay nghi tuan -> LEAVE_HALF_DAY_INVALID', async () => {
+        const saturday = nextWeekday(6);
+        const { service } = createService({ schedule: { ...ALL_DAYS, workingWeekdays: [1, 2, 3, 4, 5] } });
+        await expect(service.create(organizationId, userId, { startDate: saturday, endDate: saturday, reason: 'x', leaveType: LeaveType.UNPAID, startAfternoon: true })).rejects.toMatchObject({
+          response: expect.objectContaining({ errorCode: ERROR_CODES.LEAVE_HALF_DAY_INVALID }),
+        });
+      });
+
+      it('da co don nghi sang thi van tao duoc don nghi chieu cung ngay, luu co va ghi vao su kien', async () => {
+        const tuesday = nextWeekday(2);
+        const { service, managerMock, outboxServiceMock } = createService({
+          managerMock: { find: jest.fn().mockResolvedValue([{ id: 'lr-am', startDate: tuesday, endDate: tuesday, startAfternoon: false, endMorning: true }]), save: jest.fn((entity: unknown) => Promise.resolve({ id: 'lr-pm', ...(entity as object) })) },
+        });
+        await expect(service.create(organizationId, userId, { startDate: tuesday, endDate: tuesday, reason: 'x', leaveType: LeaveType.UNPAID, startAfternoon: true })).resolves.toMatchObject({ startAfternoon: true, endMorning: false });
+        expect(managerMock.save).toHaveBeenCalled();
+        expect(outboxServiceMock.record).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ payload: expect.objectContaining({ startAfternoon: true, endMorning: false }) }));
+      });
+    });
+
     describe('LEAVE_OVERLAP', () => {
       it('khoa theo nguoi truoc roi moi kiem tra trung, dieu kien gom ca 2 dau mut va chi PENDING/APPROVED', async () => {
         const start = futureDateStr(3);
@@ -286,8 +318,9 @@ describe('LeaveRequestsService', () => {
         await service.create(organizationId, userId, { startDate: start, endDate: end, reason: 'x' });
 
         expect(managerMock.query).toHaveBeenCalledWith('SELECT pg_advisory_xact_lock(hashtext($1))', [`leave:${organizationId}:${userId}`]);
-        expect(managerMock.query.mock.invocationCallOrder[0]).toBeLessThan(managerMock.findOne.mock.invocationCallOrder[0]);
-        const where = managerMock.findOne.mock.calls[0][1].where;
+        // 10/12/2026: lay cac don cung khoang ngay roi xet trung theo nua ngay (find thay findOne).
+        expect(managerMock.query.mock.invocationCallOrder[0]).toBeLessThan(managerMock.find.mock.invocationCallOrder[0]);
+        const where = managerMock.find.mock.calls[0][1].where;
         expect(where).toMatchObject({ organizationId, userId });
         expect(where.status.value).toEqual([LeaveRequestStatus.PENDING, LeaveRequestStatus.APPROVED]);
         // startDate <= cuoi don moi va endDate >= dau don moi: trung dung 1 ngay dau hoac cuoi van tinh la trung.
@@ -299,7 +332,7 @@ describe('LeaveRequestsService', () => {
 
       it('co don trung -> 409, khong luu, khong ghi outbox', async () => {
         const { service, managerMock, outboxServiceMock } = createService({
-          managerMock: { findOne: jest.fn().mockResolvedValue({ id: 'lr-x' }), save: jest.fn() },
+          managerMock: { find: jest.fn().mockResolvedValue([{ id: 'lr-x', startDate: futureDateStr(1), endDate: futureDateStr(1), startAfternoon: false, endMorning: false }]), save: jest.fn() },
         });
         await expect(service.create(organizationId, userId, { startDate: futureDateStr(1), endDate: futureDateStr(1), reason: 'x', leaveType: LeaveType.SICK })).rejects.toMatchObject({
           status: 409,
@@ -348,7 +381,8 @@ describe('LeaveRequestsService', () => {
           const { service } = createService({ leavePolicyServiceMock, managerMock: manager });
           await expect(service.create(organizationId, userId, { startDate: `${y}-04-01`, endDate: `${y}-04-10`, reason: 'x', leaveType })).resolves.toBeDefined();
           expect(leavePolicyServiceMock.getOrCreate).not.toHaveBeenCalled();
-          expect(manager.find).not.toHaveBeenCalled();
+          // 10/12/2026: chi 1 lan find de xet trung don, khong nap so du/dieu chinh.
+          expect(manager.find).toHaveBeenCalledTimes(1);
         }
       });
 
@@ -608,9 +642,59 @@ describe('LeaveRequestsService', () => {
           assertOpen: locked(),
           managerMock: { findOne: jest.fn().mockResolvedValue(row()), save: jest.fn((entity: unknown) => Promise.resolve(entity)) },
         });
-        await expect(service.cancel(organizationId, leaveRequestId, userId)).resolves.toMatchObject({ status: LeaveRequestStatus.REJECTED });
+        await expect(service.cancel(organizationId, leaveRequestId, userId)).resolves.toMatchObject({ status: LeaveRequestStatus.CANCELLED });
         expect(periodLockServiceMock.assertOpen).not.toHaveBeenCalled();
       });
+    });
+  });
+
+  // 10/12/2026: trang thai CANCELLED rieng; huy duoc ca don da duyet khi chua toi ngay nghi.
+  describe('cancel', () => {
+    const future = '2099-01-05';
+    const approvedFuture = () => pendingRequest({ status: LeaveRequestStatus.APPROVED, startDate: future, endDate: future });
+
+    it('don dang cho: CANCELLED, ghi LEAVE_REQUEST_CANCELLED wasApproved=false', async () => {
+      const { service, outboxServiceMock } = createService({
+        leaveRequestRepoMock: { findOne: jest.fn().mockResolvedValue(pendingRequest()) },
+        managerMock: { findOne: jest.fn().mockResolvedValue(pendingRequest()), save: jest.fn((entity: unknown) => Promise.resolve(entity)) },
+      });
+      const result = await service.cancel(organizationId, leaveRequestId, userId);
+      expect(result.status).toBe(LeaveRequestStatus.CANCELLED);
+      expect(result.cancelledAt).toBeInstanceOf(Date);
+      expect(outboxServiceMock.record).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ eventType: EVENT_TYPES.LEAVE_REQUEST_CANCELLED, payload: expect.objectContaining({ wasApproved: false, actorId: userId }) }),
+      );
+    });
+
+    it('don da duyet chua toi ngay nghi: huy duoc, kiem tra ky cong, wasApproved=true', async () => {
+      const { service, outboxServiceMock, periodLockServiceMock } = createService({
+        leaveRequestRepoMock: { findOne: jest.fn().mockResolvedValue(approvedFuture()) },
+        managerMock: { findOne: jest.fn().mockResolvedValue(approvedFuture()), save: jest.fn((entity: unknown) => Promise.resolve(entity)) },
+      });
+      await expect(service.cancel(organizationId, leaveRequestId, userId)).resolves.toMatchObject({ status: LeaveRequestStatus.CANCELLED });
+      expect(periodLockServiceMock.assertOpen).toHaveBeenCalledTimes(1);
+      expect(outboxServiceMock.record).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ payload: expect.objectContaining({ wasApproved: true }) }));
+    });
+
+    it('don da duyet da toi ngay nghi: LEAVE_REQUEST_NOT_CANCELLABLE, khong luu', async () => {
+      const started = () => pendingRequest({ status: LeaveRequestStatus.APPROVED, startDate: '2020-01-06', endDate: '2020-01-06' });
+      const save = jest.fn();
+      const { service } = createService({
+        leaveRequestRepoMock: { findOne: jest.fn().mockResolvedValue(started()) },
+        managerMock: { findOne: jest.fn().mockResolvedValue(started()), save },
+      });
+      await expect(service.cancel(organizationId, leaveRequestId, userId)).rejects.toMatchObject({ response: { errorCode: ERROR_CODES.LEAVE_REQUEST_NOT_CANCELLABLE } });
+      expect(save).not.toHaveBeenCalled();
+    });
+
+    it('don da tu choi: khong huy duoc', async () => {
+      const rejected = () => pendingRequest({ status: LeaveRequestStatus.REJECTED });
+      const { service } = createService({
+        leaveRequestRepoMock: { findOne: jest.fn().mockResolvedValue(rejected()) },
+        managerMock: { findOne: jest.fn().mockResolvedValue(rejected()), save: jest.fn() },
+      });
+      await expect(service.cancel(organizationId, leaveRequestId, userId)).rejects.toMatchObject({ response: { errorCode: ERROR_CODES.LEAVE_REQUEST_ALREADY_DECIDED } });
     });
   });
 
@@ -679,8 +763,8 @@ describe('LeaveRequestsService', () => {
       const result = await service.findMine(organizationId, userId, { page: 1, limit: 20 });
 
       expect(result.data.map((row) => row.workingDays)).toEqual([4, 1]);
-      expect(workCalendarServiceMock.loadBook).toHaveBeenCalledTimes(1);
-      expect(workCalendarServiceMock.loadBook).toHaveBeenCalledWith(organizationId, '2025-05-31', '2025-06-08');
+      expect(workCalendarServiceMock.loadUserBooks).toHaveBeenCalledTimes(1);
+      expect(workCalendarServiceMock.loadUserBooks).toHaveBeenCalledWith(organizationId, expect.any(Array), '2025-05-31', '2025-06-08');
     });
 
     it('findAll cung tra workingDays, trang rong khong nap lich', async () => {
@@ -688,9 +772,9 @@ describe('LeaveRequestsService', () => {
       const { service, workCalendarServiceMock } = createService({ leaveRequestRepoMock, schedule: MON_FRI });
 
       expect((await service.findAll(organizationId, { page: 1, limit: 20 })).data.map((row) => row.workingDays)).toEqual([5, 1]);
-      workCalendarServiceMock.loadBook.mockClear();
+      workCalendarServiceMock.loadUserBooks.mockClear();
       await service.findAll(organizationId, { page: 1, limit: 20 });
-      expect(workCalendarServiceMock.loadBook).not.toHaveBeenCalled();
+      expect(workCalendarServiceMock.loadUserBooks).not.toHaveBeenCalled();
     });
   });
 
@@ -772,7 +856,7 @@ describe('LeaveRequestsService', () => {
       const manager = balanceManager({});
       const { service, workCalendarServiceMock } = createService({ managerMock: manager });
       await service.getMyBalance(organizationId, userId);
-      expect(workCalendarServiceMock.loadBook).toHaveBeenCalledWith(organizationId, `${year}-01-01`, `${year}-12-31`);
+      expect(workCalendarServiceMock.loadUserBook).toHaveBeenCalledWith(organizationId, userId, `${year}-01-01`, `${year}-12-31`);
       const adjustmentCall = manager.find.mock.calls.find(([entity]) => entity === LeaveBalanceAdjustment) as unknown as [unknown, { where: { year: { value: number[] } } }];
       expect(adjustmentCall[1].where.year.value).toEqual([year]);
     });

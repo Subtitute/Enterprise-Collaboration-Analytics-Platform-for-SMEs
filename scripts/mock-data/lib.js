@@ -102,18 +102,27 @@ function summary() {
 // infra/docker-compose.yml). Chi xoa ban ghi chua id do chinh kich ban tao ra.
 const { execFileSync } = require('child_process');
 
-/** Chay 1 cau SQL trong container Postgres (dung bien moi truong POSTGRES_USER/DB cua container). */
-function sql(container, query) {
-  return execFileSync('docker', ['exec', '-i', container, 'sh', '-c', 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At'], { input: query })
-    .toString()
-    .trim();
-}
+// 10/12/2026: gop CSDL - moi DB nam tren 1 container `postgres`. Noi goi van dung ten container cu (vd
+// 'postgres-hrm'); ten do duoc doi sang bien moi truong chua ten DB tuong ung ben trong container `postgres`.
+const DB_VAR_BY_LEGACY_CONTAINER = {
+  'postgres-iam': 'POSTGRES_IAM_DB',
+  'postgres-pt': 'POSTGRES_PT_DB',
+  'postgres-doc': 'POSTGRES_DOC_DB',
+  'postgres-crm': 'POSTGRES_CRM_DB',
+  'postgres-hrm': 'POSTGRES_HRM_DB',
+  'postgres-ml': 'POSTGRES_ML_DB',
+  'postgres-messaging': 'POSTGRES_MESSAGING_DB',
+  'postgres-inventory': 'POSTGRES_INVENTORY_DB',
+  'postgres-notification': 'POSTGRES_NOTIFICATION_DB',
+  'postgres-accounting': 'POSTGRES_ACCOUNTING_DB',
+  timescaledb: 'TIMESCALE_DB',
+};
 
-/** Chay 1 doan JS trong mongosh cua MongoDB (CSDL notification). */
-function mongo(js) {
-  // JS truyen qua tham so vi tri $1 cua sh (khong qua stdin: mongosh doc stdin se in kem prompt).
-  return execFileSync('docker', ['exec', 'mongodb', 'sh', '-c',
-    'mongosh --quiet -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin "$MONGO_INITDB_DATABASE" --eval "$1"', 'sh', js])
+/** Chay 1 cau SQL tren DB cua 1 service (superuser cua server `postgres`, qua socket noi bo). */
+function sql(service, query) {
+  const dbVar = DB_VAR_BY_LEGACY_CONTAINER[service];
+  if (!dbVar) throw new Error(`Khong biet DB cua "${service}"`);
+  return execFileSync('docker', ['exec', '-i', 'postgres', 'sh', '-c', `psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$${dbVar}" -At`], { input: query })
     .toString()
     .trim();
 }
@@ -127,8 +136,8 @@ function minioRm(bucket, key) {
 const q = (id) => `'${String(id).replace(/'/g, "''")}'`;
 
 /**
- * Xoa dau vet su kien (bang fact_* cua analytics, thong bao trong MongoDB) phat sinh tu cac id da
- * tao ke tu thoi diem `since`. Doi vai giay de consumer Kafka xu ly xong truoc khi xoa.
+ * Xoa dau vet su kien (bang fact_* cua analytics, thong bao cua notification-service) phat sinh tu cac id
+ * da tao ke tu thoi diem `since`. Doi vai giay de consumer Kafka xu ly xong truoc khi xoa.
  */
 async function purgeTraces(ids, since, waitMs = 4000) {
   ids = ids.filter(Boolean);
@@ -141,10 +150,11 @@ async function purgeTraces(ids, since, waitMs = 4000) {
     const out = sql('timescaledb', `with d as (delete from ${t} t where time >= ${q(iso)} and (${cond}) returning 1) select count(*) from d;`);
     facts += Number(out) || 0;
   }
-  const notifications = Number(mongo(
-    `const ids=${JSON.stringify(ids)};let n=0;db.notifications.find({createdAt:{$gte:new Date(${JSON.stringify(iso)})}}).forEach(d=>{const s=JSON.stringify(d);if(ids.some(i=>s.includes(i))){db.notifications.deleteOne({_id:d._id});n++;}});print(n);`,
-  )) || 0;
+  // 10/12/2026: thong bao nam trong PostgreSQL (truoc day MongoDB) - cung cach so khop chuoi nhu bang fact_*.
+  const notifCond = ids.map((id) => `row_to_json(n)::text like ${q('%' + id + '%')}`).join(' or ');
+  const notifications = Number(sql('postgres-notification',
+    `with d as (delete from notifications n where created_at >= ${q(iso)} and (${notifCond}) returning 1) select count(*) from d;`)) || 0;
   return { facts, notifications };
 }
 
-module.exports = { BASE, ACCOUNTS, call, loginRaw, login, api, upload, decode, sleep, list, check, summary, sql, mongo, minioRm, q, purgeTraces };
+module.exports = { BASE, ACCOUNTS, call, loginRaw, login, api, upload, decode, sleep, list, check, summary, sql, minioRm, q, purgeTraces };

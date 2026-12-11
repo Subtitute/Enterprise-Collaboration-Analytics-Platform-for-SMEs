@@ -1,8 +1,9 @@
 import { ForbiddenException, Injectable, Logger } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
-import { ERROR_CODES, PERMISSIONS } from '@app/common-dto';
-import { RedisService } from '../redis/redis.service';
+import { AuthContext, DataScope, ERROR_CODES, resolveDataScope } from '@app/common-dto';
+// 10/12/2026: cache trong bo nho thay Redis (xem cache/cache.service.ts).
+import { CacheService } from '../cache/cache.service';
 import { resolveDocumentActivityInterval, resolveProductSalesTrendInterval, resolveTaskTrendConfig } from './utils/range.util';
 
 export interface AnalyticsSummary {
@@ -104,6 +105,20 @@ export interface AnalyticsCaller {
   userId: string;
   permissions: string[];
   departmentId: string | null;
+  // 08/12/2026: pham vi du lieu gan vao vai tro + cac phong ban trong pham vi (JWT, gom phong con).
+  dataScope?: DataScope;
+  departmentIds?: string[];
+}
+
+/** 08/12/2026: dung chung cho Analytics/AI Insights controller. */
+export function toAnalyticsCaller(user: AuthContext): AnalyticsCaller {
+  return {
+    userId: user.userId,
+    permissions: user.permissions ?? [],
+    departmentId: user.departmentId ?? null,
+    dataScope: user.dataScope,
+    departmentIds: user.departmentIds ?? [],
+  };
 }
 
 /**
@@ -132,7 +147,7 @@ export class AnalyticsService {
 
   constructor(
     @InjectDataSource() private readonly dataSource: DataSource,
-    private readonly redisService: RedisService,
+    private readonly cacheService: CacheService,
   ) {}
 
   /**
@@ -149,7 +164,8 @@ export class AnalyticsService {
     caller: AnalyticsCaller,
     requestedDepartmentId?: string,
   ): Promise<string | undefined> {
-    if ((caller.permissions ?? []).includes(PERMISSIONS.USER_MANAGE)) return requestedDepartmentId;
+    // 08/12/2026: vai tro pham vi toan doanh nghiep (Quan tri vien, Giam doc) thay USER_MANAGE.
+    if (resolveDataScope(caller) === 'organization') return requestedDepartmentId;
     const allowed = await this.listScopeDepartmentIds(organizationId, caller);
     if (allowed.length === 0) {
       throw new ForbiddenException({
@@ -167,10 +183,15 @@ export class AnalyticsService {
     return requestedDepartmentId;
   }
 
-  /** 26/10/2026: phong ban cua chinh nguoi goi (JWT) + cac phong ban ho dang phu trach (dim_department_manager), JWT dung truoc. */
+  /**
+   * 26/10/2026: phong ban cua chinh nguoi goi (JWT) + cac phong ban ho dang phu trach (dim_department_manager), JWT dung truoc.
+   * 08/12/2026: them cac phong trong pham vi cua JWT (gom phong con cua phong minh quan ly).
+   */
   async listScopeDepartmentIds(organizationId: string, caller: AnalyticsCaller): Promise<string[]> {
     const managed = await this.listDepartmentIdsManagedBy(organizationId, caller.userId);
-    return Array.from(new Set([caller.departmentId, ...managed].filter((id): id is string => Boolean(id))));
+    return Array.from(
+      new Set([caller.departmentId, ...(caller.departmentIds ?? []), ...managed].filter((id): id is string => Boolean(id))),
+    );
   }
 
   /**
@@ -213,7 +234,7 @@ export class AnalyticsService {
 
     let cached: AnalyticsSummary | null = null;
     try {
-      cached = await this.redisService.getJson<AnalyticsSummary>(cacheKey);
+      cached = await this.cacheService.getJson<AnalyticsSummary>(cacheKey);
     } catch (err) {
       this.logger.warn(
         `Doc cache Redis that bai (key=${cacheKey}) - coi nhu cache miss va tinh lai tu TimescaleDB: ${(err as Error).message}`,
@@ -224,7 +245,7 @@ export class AnalyticsService {
     const summary = await this.computeSummary(organizationId, range, departmentId);
 
     try {
-      await this.redisService.setJson(cacheKey, summary, SUMMARY_CACHE_TTL_SECONDS);
+      await this.cacheService.setJson(cacheKey, summary, SUMMARY_CACHE_TTL_SECONDS);
     } catch (err) {
       this.logger.warn(
         `Ghi cache Redis that bai (key=${cacheKey}) - bo qua, van tra ve ket qua da tinh cho request nay: ${(err as Error).message}`,
@@ -835,22 +856,20 @@ export class AnalyticsService {
    */
   // 26/10/2026: them `callerDepartmentId` (JWT) - "phong ban cua Manager" nay gom CA phong ban minh
   // thuoc ve LAN phong ban minh phu trach (listScopeDepartmentIds()), thong nhat voi moi KPI khac.
+  // 08/12/2026: nhan AnalyticsCaller; pham vi theo vai tro - toan doanh nghiep / cac phong trong pham vi /
+  // chi chinh minh (vai tro ca nhan khong con thay hoat dong cua ca phong nhu truoc).
   async getRecentActivity(
     organizationId: string,
-    callerId: string,
-    callerPermissions: string[],
-    callerDepartmentId: string | null = null,
+    caller: AnalyticsCaller,
   ): Promise<{ data: RecentActivityItem[]; scope: RecentActivityVisibilityScope }> {
+    const callerId = caller.userId;
+    const dataScope = resolveDataScope(caller);
     let actorFilterSql = '';
     const params: unknown[] = [organizationId];
     let scope: RecentActivityVisibilityScope = 'organization';
 
-    if (!callerPermissions.includes(PERMISSIONS.USER_MANAGE)) {
-      const managedDepartmentIds = await this.listScopeDepartmentIds(organizationId, {
-        userId: callerId,
-        permissions: callerPermissions,
-        departmentId: callerDepartmentId,
-      });
+    if (dataScope !== 'organization') {
+      const managedDepartmentIds = dataScope === 'department' ? await this.listScopeDepartmentIds(organizationId, caller) : [];
       if (managedDepartmentIds.length > 0) {
         params.push(callerId, managedDepartmentIds);
         actorFilterSql = `
@@ -927,17 +946,12 @@ export class AnalyticsService {
     scope: DrillDownScope,
     scopeId: string,
     range: string,
-    callerId: string,
-    callerPermissions: string[],
-    callerDepartmentId: string | null = null,
+    // 08/12/2026: nhan AnalyticsCaller (pham vi du lieu theo vai tro).
+    caller: AnalyticsCaller,
   ): Promise<DrillDownResult> {
     let callerDepartmentIds: string[] | null = null;
-    if (!callerPermissions.includes(PERMISSIONS.USER_MANAGE)) {
-      callerDepartmentIds = await this.listScopeDepartmentIds(organizationId, {
-        userId: callerId,
-        permissions: callerPermissions,
-        departmentId: callerDepartmentId,
-      });
+    if (resolveDataScope(caller) !== 'organization') {
+      callerDepartmentIds = await this.listScopeDepartmentIds(organizationId, caller);
       const forbidden =
         scope === 'department' ? !callerDepartmentIds.includes(scopeId) : callerDepartmentIds.length === 0;
       if (forbidden) {

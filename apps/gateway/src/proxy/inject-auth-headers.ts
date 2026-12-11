@@ -107,14 +107,27 @@ export function injectAuthHeaders(proxyReq: ClientRequest, req: IncomingMessage)
 
   proxyReq.setHeader(INTERNAL_AUTH_HEADERS.ORG_ID, user.organizationId);
   proxyReq.setHeader(INTERNAL_AUTH_HEADERS.USER_ID, user.sub);
-  proxyReq.setHeader(INTERNAL_AUTH_HEADERS.EMAIL, user.email);
-  proxyReq.setHeader(INTERNAL_AUTH_HEADERS.ROLES, (user.roles ?? []).join(','));
+  // 09/12/2026: email co the chua ky tu ngoai ASCII (IsEmail cho phep local-part UTF-8) -> Node nem
+  // ERR_INVALID_CHAR khi setHeader; chi ma hoa phan ngoai ASCII, email thuong giu nguyen. Guard giai ma lai.
+  // Ma hoa ca '%' (hop le trong local-part) de guard khong giai ma nham email ASCII co '%'.
+  proxyReq.setHeader(INTERNAL_AUTH_HEADERS.EMAIL, (user.email ?? '').replace(/[^\x20-\x24\x26-\x7E]+/g, encodeURIComponent));
+  // 08/12/2026: ten vai tro tu tao co dau (vd "Kế toán") khong hop le trong header HTTP (Node nem ERR_INVALID_CHAR,
+  // lam sap Gateway) - ma hoa tung ten bang encodeURIComponent (ca dau phay trong ten), phia nhan giai ma lai.
+  proxyReq.setHeader(INTERNAL_AUTH_HEADERS.ROLES, (user.roles ?? []).map(encodeURIComponent).join(','));
   proxyReq.setHeader(INTERNAL_AUTH_HEADERS.PERMISSIONS, (user.permissions ?? []).join(','));
   // 28/07/2026: forward departmentId (xem ghi chu tai AuthContext, @app/common-dto) - chi dat
   // header khi co gia tri (khac null/undefined), tranh gui header rong vo nghia cho nguoi dung
   // chua duoc gan phong ban.
   if (user.departmentId) {
     proxyReq.setHeader(INTERNAL_AUTH_HEADERS.DEPARTMENT_ID, user.departmentId);
+  }
+  // 08/12/2026: pham vi du lieu cua vai tro + cac phong ban trong pham vi (ca phong con) - service
+  // phia sau doc lai qua InternalAuthGuard; token cu khong co dataScope thi khong dat (-> 'self').
+  if (user.dataScope) {
+    proxyReq.setHeader(INTERNAL_AUTH_HEADERS.DATA_SCOPE, user.dataScope);
+  }
+  if (user.departmentIds?.length) {
+    proxyReq.setHeader(INTERNAL_AUTH_HEADERS.DEPARTMENT_IDS, user.departmentIds.join(','));
   }
   // 16/09/2026: "Super Admin" - forward co isSuperAdmin tu JWT (mac dinh false/undefined cho MOI
   // nguoi dung thuong, xem chu thich AuthContext.isSuperAdmin @app/common-dto) de InternalAuthGuard

@@ -1,3 +1,5 @@
+// 10/12/2026: thung rac dung chung.
+import { TrashService } from '@app/common-guard';
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, LessThanOrEqual, MoreThanOrEqual, Repository } from 'typeorm';
@@ -44,6 +46,8 @@ export class CalendarEventsService {
     @InjectDataSource() private readonly dataSource: DataSource,
     @InjectRepository(CalendarEvent) private readonly calendarEventRepo: Repository<CalendarEvent>,
     private readonly outboxService: OutboxService,
+    // 10/12/2026: thung rac - xem trash/hrm-trash.ts.
+    private readonly trashService: TrashService,
   ) {}
 
   private assertValidRange(startDate: string, endDate: string): void {
@@ -252,6 +256,7 @@ export class CalendarEventsService {
     this.assertCanModify(existing, userId, permissions);
 
     await this.dataSource.transaction(async (manager) => {
+      await this.trashService.record(manager, { organizationId, entityType: 'calendar_event', entityId: existing.id, title: existing.title, snapshot: { event: existing }, deletedBy: userId });
       await manager.delete(CalendarEvent, { id, organizationId });
 
       const payload: CalendarEventDeletedPayload = {

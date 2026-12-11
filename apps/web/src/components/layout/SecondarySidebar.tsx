@@ -2,6 +2,7 @@ import { NavLink, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import { HOME_SUB_NAV_ITEMS } from './nav-items';
+import { isModuleEnabled, useEnabledModules } from '@/hooks/useModules';
 
 /**
  * 03/10/2026: panel dieu huong cap 2 cho nhom "Trang chủ" (Dashboard/Dự án & Công việc/Tài liệu/
@@ -13,6 +14,9 @@ import { HOME_SUB_NAV_ITEMS } from './nav-items';
 export function SecondarySidebar() {
   const { t } = useTranslation();
   const location = useLocation();
+  // 11/12/2026: an muc cua module dang tat (ECAP_MODULES).
+  const enabledModules = useEnabledModules();
+  const items = HOME_SUB_NAV_ITEMS.filter((item) => !item.module || isModuleEnabled(enabledModules, item.module));
 
   return (
     // 03/10/2026: z-10 tuong minh (thap hon z-40 cua Sidebar.tsx khi hover va z-30 cua Topbar.tsx) -
@@ -30,7 +34,7 @@ export function SecondarySidebar() {
         </span>
       </div>
       <nav aria-label={t('common:nav.homeGroupAria')} className="flex-1 space-y-0.5 overflow-x-hidden overflow-y-auto px-2 py-2">
-        {HOME_SUB_NAV_ITEMS.map((item) => {
+        {items.map((item) => {
           const isActive = location.pathname === item.to || location.pathname.startsWith(`${item.to}/`);
 
           return (

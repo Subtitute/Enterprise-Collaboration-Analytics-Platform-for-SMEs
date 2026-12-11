@@ -1,5 +1,5 @@
 import { ReactNode } from 'react';
-import { CalendarIcon, DollarSignIcon, CheckSquareIcon, FileTextIcon, BellIcon } from '@/components/ui/Icons';
+import { CalendarIcon, ClockIcon, DollarSignIcon, CheckSquareIcon, FileTextIcon, BellIcon } from '@/components/ui/Icons';
 import { t } from '@/i18n';
 import type { AppNotification } from '@/types';
 
@@ -145,6 +145,15 @@ export function formatNotificationTitle(notification: AppNotification, t?: (key:
     return t('notifications:page.titles.holidayAnnounced');
   }
 
+  // 10/12/2026: thong bao cho nguoi duyet (don moi, don bi huy) - nhan dien theo type.
+  const approverTitles: Record<string, string> = {
+    'leave_request.created': 'leaveSubmitted',
+    'leave_request.cancelled': 'leaveCancelled',
+    'overtime_request.created': 'overtimeSubmitted',
+    'attendance_adjustment.created': 'adjustmentSubmitted',
+  };
+  if (approverTitles[type]) return t(`notifications:page.titles.${approverTitles[type]}`);
+
   return notification.title || '';
 }
 
@@ -171,6 +180,28 @@ export function getNotificationVisualConfig(notification: AppNotification, t?: (
   // cho user dang dung UI Anh/Nhat. Day la han che co san (backend chua i18n hoa noi dung
   // notification), khong sua trong lan cap nhat i18n frontend nay - moi dong .includes(...) co dau
   // duoi day duoc danh dau i18n-lint-ignore vi ly do tren.
+  // 10/12/2026: don moi/don bi huy gui nguoi duyet - xet truoc vi noi dung huy co chu "duyet" se lot vao nhanh "da duyet".
+  if (type === 'leave_request.created' || type === 'leave_request.cancelled') {
+    return {
+      icon: <CalendarIcon className="h-4 w-4" />,
+      bgColor: type === 'leave_request.created' ? 'bg-amber-100 text-amber-700 ring-1 ring-amber-600/20' : 'bg-slate-100 text-slate-600 ring-1 ring-slate-500/20',
+      textColor: type === 'leave_request.created' ? 'text-amber-700' : 'text-slate-600',
+      linkUrl: '/leave-requests',
+      targetName: t ? t('notifications:page.targets.leave_request') : 'Nghỉ phép', // i18n-lint-ignore: fallback mirror dung key i18n that
+      targetKey: 'leave_request',
+    };
+  }
+  if (type === 'overtime_request.created' || type === 'attendance_adjustment.created') {
+    return {
+      icon: <ClockIcon className="h-4 w-4" />,
+      bgColor: 'bg-amber-100 text-amber-700 ring-1 ring-amber-600/20',
+      textColor: 'text-amber-700',
+      linkUrl: '/attendance',
+      targetName: t ? t('notifications:page.targets.attendance') : 'Chấm công', // i18n-lint-ignore: fallback mirror dung key i18n that
+      targetKey: 'system',
+    };
+  }
+
   // 1. Nghiệp vụ Nghỉ phép - TỪ CHỐI (Màu đỏ hồng - Rose)
   if (
     type.includes('leave_request.rejected') ||

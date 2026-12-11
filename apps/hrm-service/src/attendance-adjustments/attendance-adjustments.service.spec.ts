@@ -50,7 +50,7 @@ describe('AttendanceAdjustmentsService', () => {
   function createService(opts: {
     adjustmentRepoMock?: { findOne: jest.Mock };
     attendanceRepoMock?: { findOne: jest.Mock };
-    managerMock?: { findOne?: jest.Mock; save: jest.Mock; update?: jest.Mock };
+    managerMock?: { findOne?: jest.Mock; save: jest.Mock; update?: jest.Mock; create?: jest.Mock };
     assertOpen?: jest.Mock;
   } = {}) {
     const managerMock =
@@ -58,7 +58,9 @@ describe('AttendanceAdjustmentsService', () => {
       ({
         save: jest.fn((entity: unknown) => Promise.resolve(entity)),
         update: jest.fn().mockResolvedValue(undefined),
-      } as { save: jest.Mock; update: jest.Mock });
+        // 10/12/2026: create() luu trong giao dich kem su kien ATTENDANCE_ADJUSTMENT_CREATED.
+        create: jest.fn((_entity: unknown, data: unknown) => data),
+      } as { save: jest.Mock; update: jest.Mock; create: jest.Mock });
     const dataSourceMock = { transaction: jest.fn((cb: any) => cb(managerMock)) };
     const adjustmentRepoMock = opts.adjustmentRepoMock ?? {
       findOne: jest.fn(),
@@ -126,7 +128,7 @@ describe('AttendanceAdjustmentsService', () => {
         checkOutAt: null,
       };
       const attendanceRepoMock = { findOne: jest.fn().mockResolvedValue(attendance) };
-      const { service } = createService({ attendanceRepoMock });
+      const { service, outboxServiceMock } = createService({ attendanceRepoMock });
       // 22/09/2026: dung moc gio TUONG DOI voi Date.now() (vd "2 gio truoc"/"1 gio truoc") thay vi
       // gio co dinh trong ngay ("08:00"/"17:00") - gio co dinh co the ROI VAO TUONG LAI tuy thoi
       // diem chay test (vd chay luc 06:00 sang thi "17:00 hom nay" la tuong lai), khien
@@ -144,6 +146,10 @@ describe('AttendanceAdjustmentsService', () => {
 
       expect(result.status).toBe(AttendanceAdjustmentStatus.PENDING);
       expect((result as any).originalCheckOutAt).toBeNull();
+      expect(outboxServiceMock.record).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ eventType: EVENT_TYPES.ATTENDANCE_ADJUSTMENT_CREATED, payload: expect.objectContaining({ userId }) }),
+      );
     });
 
     it('bao NotFoundException neu attendanceId khong thuoc nguoi goi/to chuc', async () => {

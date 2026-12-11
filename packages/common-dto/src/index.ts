@@ -27,3 +27,5 @@ export * from './constants/error-codes.constant';
 export * from './constants/correlation-id.constant';
 // 26/10/2026: pham vi du lieu 3 cap Org Admin/Manager/Employee dung chung (xem constants/data-scope.ts)
 export * from './constants/data-scope';
+// 11/12/2026: module tuy chon bat/tat qua ECAP_MODULES (xem constants/modules.constant.ts)
+export * from './constants/modules.constant';

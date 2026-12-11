@@ -104,17 +104,15 @@ export class AttendanceController {
    */
   @Get(':id/photo')
   getPhotoUrl(
-    @CurrentUser('userId') requesterUserId: string,
-    @CurrentUser('permissions') requesterPermissions: string[],
+    // 08/12/2026: ngu canh nguoi xem day du - truong phong chi xem anh cua nguoi trong cac phong thuoc pham vi.
+    @CurrentUser() caller: AuthContext,
     @CurrentUser('organizationId') organizationId: string,
     @Param('id') id: string,
-    // 26/10/2026: phong ban cua nguoi xem - Manager chi xem anh cua thanh vien phong ban minh.
-    @CurrentUser('departmentId') requesterDepartmentId: string | null,
     @Query('kind') kind?: string,
   ) {
     if (kind !== 'checkin' && kind !== 'checkout') {
       throw new BadRequestException({ message: 'kind phải là "checkin" hoặc "checkout"', errorCode: ERROR_CODES.INVALID_PHOTO_KIND });
     }
-    return this.attendanceService.getPhotoUrl(organizationId, id, kind, requesterUserId, requesterPermissions, requesterDepartmentId ?? null);
+    return this.attendanceService.getPhotoUrl(organizationId, id, kind, toScopeCaller(caller));
   }
 }

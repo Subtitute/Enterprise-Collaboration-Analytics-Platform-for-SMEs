@@ -3,6 +3,17 @@ import { ILike, In } from 'typeorm';
 import { EVENT_TYPES, PERMISSIONS } from '@app/common-dto';
 import { CustomersService } from './customers.service';
 import { CreateCustomerDto } from './dto/create-customer.dto';
+import type { ScopeCaller } from '../user-directory/user-directory';
+// 08/12/2026: pham vi du lieu gan vao vai tro - quy doi bo tham so cu cua test (userId, permissions,
+// departmentId) sang ScopeCaller: USER_MANAGE ~ vai tro toan doanh nghiep, co phong ban ~ truong phong.
+const asCaller = (userId: string, permissions: string[], departmentId: string | null = null): ScopeCaller => ({
+  userId,
+  permissions,
+  departmentId,
+  dataScope: permissions.includes(PERMISSIONS.USER_MANAGE) ? 'organization' : departmentId ? 'department' : 'self',
+  departmentIds: departmentId ? [departmentId] : [],
+});
+
 
 /**
  * Unit test cho CustomersService - mock thu cong DataSource/Repository (khong boot NestJS module
@@ -15,6 +26,9 @@ import { CreateCustomerDto } from './dto/create-customer.dto';
  * 17/09/2026: bo sung pham vi xem theo ownerUserId (findAll()/findById() - Employee chi thay khach
  * hang minh phu trach, Manager/Org Admin thay toan bo) va cap nhat ownerUserId qua update().
  */
+// 10/12/2026: thung rac (TrashService) duoc mock.
+const trashMock = () => ({ record: jest.fn().mockResolvedValue(undefined), register: jest.fn() });
+
 describe('CustomersService', () => {
   const organizationId = 'org-1';
   const customerId = 'cust-1';
@@ -44,19 +58,12 @@ describe('CustomersService', () => {
     it('gioi han theo organizationId, ap dung ILike khong phan biet hoa/thuong khi co search, tinh dung skip/take theo trang', async () => {
       const customerRepoMock = { findAndCount: jest.fn().mockResolvedValue([[], 0]) };
       const dealRepoMock = { createQueryBuilder: jest.fn() };
-      const service = new CustomersService(
-        {} as any,
+      const service = new CustomersService({} as any,
         customerRepoMock as any,
         dealRepoMock as any,
-        {} as any,
-      );
+        {} as any, trashMock() as any);
 
-      await service.findAll(
-        organizationId,
-        { page: 2, limit: 10, search: 'Cong ty ABC' } as any,
-        actorId,
-        orgAdminLikePermissions,
-      );
+      await service.findAll(organizationId, { page: 2, limit: 10, search: 'Cong ty ABC' } as any, asCaller(actorId, orgAdminLikePermissions));
 
       expect(customerRepoMock.findAndCount).toHaveBeenCalledWith({
         where: { organizationId, name: ILike('%Cong ty ABC%') },
@@ -69,14 +76,12 @@ describe('CustomersService', () => {
     it('khong ap dung filter ten neu query khong co search', async () => {
       const customerRepoMock = { findAndCount: jest.fn().mockResolvedValue([[], 0]) };
       const dealRepoMock = { createQueryBuilder: jest.fn() };
-      const service = new CustomersService(
-        {} as any,
+      const service = new CustomersService({} as any,
         customerRepoMock as any,
         dealRepoMock as any,
-        {} as any,
-      );
+        {} as any, trashMock() as any);
 
-      await service.findAll(organizationId, { page: 1, limit: 20 } as any, actorId, orgAdminLikePermissions);
+      await service.findAll(organizationId, { page: 1, limit: 20 } as any, asCaller(actorId, orgAdminLikePermissions));
 
       expect(customerRepoMock.findAndCount).toHaveBeenCalledWith(
         expect.objectContaining({ where: { organizationId } }),
@@ -86,14 +91,12 @@ describe('CustomersService', () => {
     it('Employee-like caller (co CUSTOMER_VIEW nhung KHONG co CUSTOMER_CREATE) chi thay khach hang minh phu trach', async () => {
       const customerRepoMock = { findAndCount: jest.fn().mockResolvedValue([[], 0]) };
       const dealRepoMock = { createQueryBuilder: jest.fn() };
-      const service = new CustomersService(
-        {} as any,
+      const service = new CustomersService({} as any,
         customerRepoMock as any,
         dealRepoMock as any,
-        {} as any,
-      );
+        {} as any, trashMock() as any);
 
-      await service.findAll(organizationId, { page: 1, limit: 20 } as any, actorId, employeeLikePermissions);
+      await service.findAll(organizationId, { page: 1, limit: 20 } as any, asCaller(actorId, employeeLikePermissions));
 
       expect(customerRepoMock.findAndCount).toHaveBeenCalledWith(
         expect.objectContaining({ where: { organizationId, ownerUserId: In([actorId]) } }),
@@ -111,19 +114,12 @@ describe('CustomersService', () => {
           .fn()
           .mockReturnValue(makeQueryBuilder([{ customerId: 'c1', count: '3', sum: '150.5' }])),
       };
-      const service = new CustomersService(
-        {} as any,
+      const service = new CustomersService({} as any,
         customerRepoMock as any,
         dealRepoMock as any,
-        {} as any,
-      );
+        {} as any, trashMock() as any);
 
-      const result = await service.findAll(
-        organizationId,
-        { page: 1, limit: 20 } as any,
-        actorId,
-        orgAdminLikePermissions,
-      );
+      const result = await service.findAll(organizationId, { page: 1, limit: 20 } as any, asCaller(actorId, orgAdminLikePermissions));
 
       expect(result.data[0]).toMatchObject({ id: 'c1', openDealCount: 3, openDealValue: 150.5 });
       expect(result.data[1]).toMatchObject({ id: 'c2', openDealCount: 0, openDealValue: 0 });
@@ -133,19 +129,12 @@ describe('CustomersService', () => {
     it('khong goi truy van aggregate neu trang khong co khach hang nao (tranh IN () rong gay loi SQL)', async () => {
       const customerRepoMock = { findAndCount: jest.fn().mockResolvedValue([[], 0]) };
       const dealRepoMock = { createQueryBuilder: jest.fn() };
-      const service = new CustomersService(
-        {} as any,
+      const service = new CustomersService({} as any,
         customerRepoMock as any,
         dealRepoMock as any,
-        {} as any,
-      );
+        {} as any, trashMock() as any);
 
-      const result = await service.findAll(
-        organizationId,
-        { page: 1, limit: 20 } as any,
-        actorId,
-        orgAdminLikePermissions,
-      );
+      const result = await service.findAll(organizationId, { page: 1, limit: 20 } as any, asCaller(actorId, orgAdminLikePermissions));
 
       expect(result.data).toEqual([]);
       expect(dealRepoMock.createQueryBuilder).not.toHaveBeenCalled();
@@ -155,10 +144,10 @@ describe('CustomersService', () => {
   describe('findById - tenant scoping', () => {
     it('nem NotFoundException (CUSTOMER_NOT_FOUND) neu khach hang khong ton tai hoac thuoc to chuc khac', async () => {
       const customerRepoMock = { findOne: jest.fn().mockResolvedValue(null) };
-      const service = new CustomersService({} as any, customerRepoMock as any, {} as any, {} as any);
+      const service = new CustomersService({} as any, customerRepoMock as any, {} as any, {} as any, trashMock() as any);
 
       await expect(
-        service.findById(organizationId, customerId, actorId, orgAdminLikePermissions),
+        service.findById(organizationId, customerId, asCaller(actorId, orgAdminLikePermissions)),
       ).rejects.toThrow(NotFoundException);
       expect(customerRepoMock.findOne).toHaveBeenCalledWith({ where: { id: customerId, organizationId } });
     });
@@ -171,24 +160,22 @@ describe('CustomersService', () => {
           .fn()
           .mockReturnValue(makeQueryBuilder([{ customerId, count: '2', sum: '500' }])),
       };
-      const service = new CustomersService(
-        {} as any,
+      const service = new CustomersService({} as any,
         customerRepoMock as any,
         dealRepoMock as any,
-        {} as any,
-      );
+        {} as any, trashMock() as any);
 
-      const result = await service.findById(organizationId, customerId, actorId, orgAdminLikePermissions);
+      const result = await service.findById(organizationId, customerId, asCaller(actorId, orgAdminLikePermissions));
 
       expect(result).toMatchObject({ id: customerId, openDealCount: 2, openDealValue: 500 });
     });
 
     it('Employee-like caller (khong co CUSTOMER_CREATE) them ownerUserId=chinh minh vao dieu kien truy van', async () => {
       const customerRepoMock = { findOne: jest.fn().mockResolvedValue(null) };
-      const service = new CustomersService({} as any, customerRepoMock as any, {} as any, {} as any);
+      const service = new CustomersService({} as any, customerRepoMock as any, {} as any, {} as any, trashMock() as any);
 
       await expect(
-        service.findById(organizationId, customerId, actorId, employeeLikePermissions),
+        service.findById(organizationId, customerId, asCaller(actorId, employeeLikePermissions)),
       ).rejects.toThrow(NotFoundException);
       expect(customerRepoMock.findOne).toHaveBeenCalledWith({
         where: { organizationId, ownerUserId: In([actorId]), id: customerId },
@@ -201,14 +188,12 @@ describe('CustomersService', () => {
       const dealRepoMock = {
         createQueryBuilder: jest.fn().mockReturnValue(makeQueryBuilder([])),
       };
-      const service = new CustomersService(
-        {} as any,
+      const service = new CustomersService({} as any,
         customerRepoMock as any,
         dealRepoMock as any,
-        {} as any,
-      );
+        {} as any, trashMock() as any);
 
-      const result = await service.findById(organizationId, customerId, actorId, employeeLikePermissions);
+      const result = await service.findById(organizationId, customerId, asCaller(actorId, employeeLikePermissions));
 
       expect(customerRepoMock.findOne).toHaveBeenCalledWith({
         where: { organizationId, ownerUserId: In([actorId]), id: customerId },
@@ -225,7 +210,7 @@ describe('CustomersService', () => {
       };
       const dataSourceMock = { transaction: jest.fn((cb: any) => cb(managerMock)) };
       const outboxServiceMock = { record: jest.fn().mockResolvedValue(undefined) };
-      const service = new CustomersService(dataSourceMock as any, {} as any, {} as any, outboxServiceMock as any);
+      const service = new CustomersService(dataSourceMock as any, {} as any, {} as any, outboxServiceMock as any, trashMock() as any);
 
       const dto: CreateCustomerDto = { name: 'Khach hang moi' } as CreateCustomerDto;
       const result = await service.create(organizationId, actorId, dto);
@@ -254,7 +239,7 @@ describe('CustomersService', () => {
   describe('update - tenant scoping + cap nhat tung phan', () => {
     it('nem NotFoundException neu khach hang khong ton tai/thuoc to chuc khac', async () => {
       const customerRepoMock = { findOne: jest.fn().mockResolvedValue(null) };
-      const service = new CustomersService({} as any, customerRepoMock as any, {} as any, {} as any);
+      const service = new CustomersService({} as any, customerRepoMock as any, {} as any, {} as any, trashMock() as any);
 
       await expect(service.update(organizationId, customerId, { name: 'X' })).rejects.toThrow(
         NotFoundException,
@@ -276,7 +261,7 @@ describe('CustomersService', () => {
         findOne: jest.fn().mockResolvedValue(existing),
         save: jest.fn().mockImplementation((entity: any) => Promise.resolve(entity)),
       };
-      const service = new CustomersService({} as any, customerRepoMock as any, {} as any, {} as any);
+      const service = new CustomersService({} as any, customerRepoMock as any, {} as any, {} as any, trashMock() as any);
 
       const result = await service.update(organizationId, customerId, { name: 'Moi' });
 
@@ -296,7 +281,7 @@ describe('CustomersService', () => {
         findOne: jest.fn().mockResolvedValue(existing),
         save: jest.fn().mockImplementation((entity: any) => Promise.resolve(entity)),
       };
-      const service = new CustomersService({} as any, customerRepoMock as any, {} as any, {} as any);
+      const service = new CustomersService({} as any, customerRepoMock as any, {} as any, {} as any, trashMock() as any);
 
       const result = await service.update(organizationId, customerId, { ownerUserId: newOwnerId });
 
@@ -312,7 +297,7 @@ describe('CustomersService', () => {
         findOne: jest.fn().mockResolvedValue(existing),
         save: jest.fn().mockImplementation((entity: any) => Promise.resolve(entity)),
       };
-      const service = new CustomersService({} as any, customerRepoMock as any, {} as any, {} as any);
+      const service = new CustomersService({} as any, customerRepoMock as any, {} as any, {} as any, trashMock() as any);
 
       const result = await service.update(organizationId, customerId, { name: 'Moi' });
 
@@ -324,7 +309,7 @@ describe('CustomersService', () => {
     it('nem NotFoundException khi khach hang khong ton tai/thuoc to chuc khac, KHONG mo transaction (tenant scoping)', async () => {
       const customerRepoMock = { findOne: jest.fn().mockResolvedValue(null) };
       const dataSourceMock = { transaction: jest.fn() };
-      const service = new CustomersService(dataSourceMock as any, customerRepoMock as any, {} as any, {} as any);
+      const service = new CustomersService(dataSourceMock as any, customerRepoMock as any, {} as any, {} as any, trashMock() as any);
 
       await expect(service.remove(organizationId, actorId, customerId)).rejects.toThrow(NotFoundException);
       expect(dataSourceMock.transaction).not.toHaveBeenCalled();
@@ -336,18 +321,19 @@ describe('CustomersService', () => {
       const managerMock = {
         findOne: jest.fn().mockResolvedValue(customer),
         find: jest.fn().mockResolvedValue(orphanedDeals),
-        remove: jest.fn().mockResolvedValue(undefined),
+        remove: jest.fn(async (entity: { id?: string }) => {
+          // 11/12/2026: giong TypeORM - remove() dat khoa chinh cua entity thanh undefined.
+          entity.id = undefined;
+        }),
       };
       const dataSourceMock = { transaction: jest.fn((cb: any) => cb(managerMock)) };
       const customerRepoMock = { findOne: jest.fn().mockResolvedValue(customer) };
       const outboxServiceMock = { record: jest.fn().mockResolvedValue(undefined) };
 
-      const service = new CustomersService(
-        dataSourceMock as any,
+      const service = new CustomersService(dataSourceMock as any,
         customerRepoMock as any,
         {} as any,
-        outboxServiceMock as any,
-      );
+        outboxServiceMock as any, trashMock() as any);
 
       await service.remove(organizationId, actorId, customerId);
 
@@ -395,12 +381,10 @@ describe('CustomersService', () => {
       const customerRepoMock = { findOne: jest.fn().mockResolvedValue(customer) };
       const outboxServiceMock = { record: jest.fn().mockResolvedValue(undefined) };
 
-      const service = new CustomersService(
-        dataSourceMock as any,
+      const service = new CustomersService(dataSourceMock as any,
         customerRepoMock as any,
         {} as any,
-        outboxServiceMock as any,
-      );
+        outboxServiceMock as any, trashMock() as any);
 
       await service.remove(organizationId, actorId, customerId);
 
@@ -422,12 +406,10 @@ describe('CustomersService', () => {
       const customerRepoMock = { findOne: jest.fn().mockResolvedValue(customer) };
       const outboxServiceMock = { record: jest.fn() };
 
-      const service = new CustomersService(
-        dataSourceMock as any,
+      const service = new CustomersService(dataSourceMock as any,
         customerRepoMock as any,
         {} as any,
-        outboxServiceMock as any,
-      );
+        outboxServiceMock as any, trashMock() as any);
 
       await expect(service.remove(organizationId, actorId, customerId)).resolves.toBeUndefined();
 
@@ -444,11 +426,11 @@ describe('CustomersService', () => {
 
     it('findAll: ownerUserId thuoc {chinh minh + thanh vien phong ban}', async () => {
       const customerRepoMock = { findAndCount: jest.fn().mockResolvedValue([[], 0]) };
-      const service = new CustomersService(dataSourceMock as any, customerRepoMock as any, {} as any, {} as any);
+      const service = new CustomersService(dataSourceMock as any, customerRepoMock as any, {} as any, {} as any, trashMock() as any);
 
-      await service.findAll(organizationId, { page: 1, limit: 20 } as any, actorId, managerLikePermissions, departmentId);
+      await service.findAll(organizationId, { page: 1, limit: 20 } as any, asCaller(actorId, managerLikePermissions, departmentId));
 
-      expect(dimUserRepo.find).toHaveBeenCalledWith(expect.objectContaining({ where: { organizationId, departmentId } }));
+      expect(dimUserRepo.find).toHaveBeenCalledWith(expect.objectContaining({ where: { organizationId, departmentId: In([departmentId]) } }));
       expect(customerRepoMock.findAndCount).toHaveBeenCalledWith(
         expect.objectContaining({ where: { organizationId, ownerUserId: In([actorId, 'member-1']) } }),
       );
@@ -456,7 +438,7 @@ describe('CustomersService', () => {
 
     it('update: khach hang ngoai pham vi phong ban -> NotFoundException, khong save', async () => {
       const customerRepoMock = { findOne: jest.fn().mockResolvedValue(null), save: jest.fn() };
-      const service = new CustomersService(dataSourceMock as any, customerRepoMock as any, {} as any, {} as any);
+      const service = new CustomersService(dataSourceMock as any, customerRepoMock as any, {} as any, {} as any, trashMock() as any);
 
       await expect(
         service.update(organizationId, customerId, { name: 'X' }, { userId: actorId, permissions: managerLikePermissions, departmentId }),

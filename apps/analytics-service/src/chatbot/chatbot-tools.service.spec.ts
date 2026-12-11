@@ -22,9 +22,13 @@ function jsonResponse(status: number, body: unknown) {
 describe('ChatbotToolsService', () => {
   let service: ChatbotToolsService;
   let fetchMock: jest.Mock;
+  let modules: string[];
 
   beforeEach(() => {
-    const config = { get: jest.fn((key: string) => (key === 'chatbot.gatewayUrl' ? GATEWAY : undefined)) };
+    modules = ['hrm'];
+    const config = {
+      get: jest.fn((key: string) => (key === 'chatbot.gatewayUrl' ? GATEWAY : key === 'modules' ? modules : undefined)),
+    };
     service = new ChatbotToolsService(config as unknown as ConfigService);
     fetchMock = jest.fn();
     global.fetch = fetchMock as unknown as typeof fetch;
@@ -33,6 +37,16 @@ describe('ChatbotToolsService', () => {
   it('chi khai bao tool nguoi hoi co quyen (leave/attendance khong can quyen rieng)', () => {
     const names = service.getDefinitions([PERMISSIONS.TASK_VIEW]).map((tool) => tool.name);
     expect(names).toEqual(['get_my_tasks', 'get_my_leave_balance', 'get_my_attendance_today']);
+  });
+
+  // 11/12/2026: module Nhan su tat (ECAP_MODULES) -> khong khai bao, khong cho goi tool nghi phep/cham cong.
+  it('an tool cua module dang tat', async () => {
+    modules = [];
+    const names = service.getDefinitions([PERMISSIONS.TASK_VIEW]).map((tool) => tool.name);
+    expect(names).toEqual(['get_my_tasks']);
+    const execution = await service.execute('get_my_leave_balance', {}, CTX, 5000);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(execution.output).toContain('error');
   });
 
   it('search_documents: POST /files/search-chunks qua Gateway, forward Authorization + correlation id', async () => {

@@ -19,6 +19,8 @@ export const KAFKA_TOPICS = {
   HRM: 'hrm.events',
   // 15/10/2026: Inventory Service (Danh muc san pham + Kho, Technical_Spec.md muc 22).
   INVENTORY: 'inventory.events',
+  // 11/12/2026: ket qua du bao cua ml-service (Python, app/predictions.py) cho phan tich nen cua analytics-service.
+  ML: 'ml.events',
 } as const;
 
 export type KafkaTopic = (typeof KAFKA_TOPICS)[keyof typeof KAFKA_TOPICS];
@@ -58,9 +60,12 @@ export const EVENT_TYPES = {
   TASK_STATUS_CHANGED: 'task.status_changed',
   TASK_ASSIGNED: 'task.assigned',
   TASK_DELETED: 'task.deleted',
+  // 10/12/2026: khoi phuc tu thung rac (id giu nguyen).
+  TASK_RESTORED: 'task.restored',
   PROJECT_CREATED: 'project.created',
   PROJECT_COMPLETED: 'project.completed',
   PROJECT_DELETED: 'project.deleted',
+  PROJECT_RESTORED: 'project.restored',
   // 26/10/2026: tai lieu theo pham vi du an - Document Service tu dung read-model "ai thuoc du an
   // nao" (khong doc DB cua Project-Task Service), nen moi thay doi thanh vien/nguoi phu trach phai
   // phat su kien qua outbox. Truoc day addMember/removeMember/doi leadUserId khong phat gi ca.
@@ -72,6 +77,9 @@ export const EVENT_TYPES = {
   DOCUMENT_UPLOADED: 'document.uploaded',
   DOCUMENT_SHARED: 'document.shared',
   DOCUMENT_DELETED: 'document.deleted',
+  // 10/12/2026: khoi phuc tep/thu muc tu thung rac (id giu nguyen; childIds = cac tep kem theo).
+  DOCUMENT_RESTORED: 'document.restored',
+  FOLDER_RESTORED: 'folder.restored',
 
   // CRM-lite Service (bo sung 04/08/2026, Technical_Spec.md muc 16)
   CUSTOMER_CREATED: 'customer.created',
@@ -79,6 +87,11 @@ export const EVENT_TYPES = {
   DEAL_CREATED: 'deal.created',
   DEAL_STAGE_CHANGED: 'deal.stage_changed',
   DEAL_DELETED: 'deal.deleted',
+  // 10/12/2026: khoi phuc tu thung rac (giu nguyen id) - consumer bo dau "da xoa" cua ban ghi.
+  CUSTOMER_RESTORED: 'customer.restored',
+  DEAL_RESTORED: 'deal.restored',
+  // 11/12/2026: sua ten/gia tri/ngay chot du kien - ml-service cap nhat du bao doanh thu theo pipeline.
+  DEAL_UPDATED: 'deal.updated',
 
   // HRM-lite Service (bo sung 05/08/2026, Technical_Spec.md muc 17)
   ATTENDANCE_CHECKED_IN: 'attendance.checked_in',
@@ -86,6 +99,8 @@ export const EVENT_TYPES = {
   LEAVE_REQUEST_CREATED: 'leave_request.created',
   LEAVE_REQUEST_APPROVED: 'leave_request.approved',
   LEAVE_REQUEST_REJECTED: 'leave_request.rejected',
+  // 10/12/2026: nguoi nop tu huy don (truoc day luu thanh REJECTED); cung phat khi huy don da duyet chua toi ngay nghi.
+  LEAVE_REQUEST_CANCELLED: 'leave_request.cancelled',
 
   // 15/09/2026: Lich cong ty (HRM-lite mo rong, theo yeu cau GVHD) - mirror CUSTOMER_CREATED/
   // DELETED (khong co UPDATED - toan bo entity khac trong repo cung khong phat event cho thao tac
@@ -100,6 +115,18 @@ export const EVENT_TYPES = {
   ATTENDANCE_ADJUSTMENT_REJECTED: 'attendance_adjustment.rejected',
   OVERTIME_REQUEST_APPROVED: 'overtime_request.approved',
   OVERTIME_REQUEST_REJECTED: 'overtime_request.rejected',
+  // 10/12/2026: phat luc tao yeu cau de Notification Service bao cho Quan ly truc tiep (dong bo voi LEAVE_REQUEST_CREATED).
+  ATTENDANCE_ADJUSTMENT_CREATED: 'attendance_adjustment.created',
+  OVERTIME_REQUEST_CREATED: 'overtime_request.created',
+
+  // 10/12/2026: tinh luong, hop dong lao dong, nghi viec - moi su kien mang 1 nguoi nhan (userId) de
+  // Notification Service sinh dung 1 thong bao ca nhan.
+  PAYSLIP_ISSUED: 'payslip.issued',
+  // 10/12/2026: khoa ky luong - kem tong theo thanh phan luong de accounting-service lap chung tu hach toan luong.
+  PAYROLL_RUN_LOCKED: 'payroll.run_locked',
+  CONTRACT_EXPIRING: 'contract.expiring',
+  OFFBOARDING_APPROVED: 'offboarding.approved',
+  OFFBOARDING_REJECTED: 'offboarding.rejected',
 
   // 15/10/2026: Inventory Service (Danh muc san pham + Kho, Technical_Spec.md muc 22) - mirror
   // CUSTOMER_CREATED/DELETED (khong co UPDATED, dung quy uoc chung cua du an - chi CREATE/DELETE
@@ -110,6 +137,12 @@ export const EVENT_TYPES = {
   PRODUCT_DELETED: 'product.deleted',
   CUSTOMER_PURCHASE_CREATED: 'customer_purchase.created',
   CUSTOMER_PURCHASE_DELETED: 'customer_purchase.deleted',
+  // 10/12/2026: khoi phuc tu thung rac (id giu nguyen) - ke toan lap lai hoa don nhap; analytics khong doi (khong tru luc xoa).
+  PRODUCT_RESTORED: 'product.restored',
+  CUSTOMER_PURCHASE_RESTORED: 'customer_purchase.restored',
+  // 11/12/2026: ml-service tinh lai du bao (doanh thu, deal, cong viec tre han, bat thuong) - payload xem
+  // apps/analytics-service/src/live-analysis/live-analysis.types.ts.
+  ML_PREDICTIONS_UPDATED: 'ml.predictions_updated',
 } as const;
 
 export type EventType = (typeof EVENT_TYPES)[keyof typeof EVENT_TYPES];
@@ -130,6 +163,8 @@ export const EVENT_TYPE_TOPIC_MAP: Record<EventType, KafkaTopic> = {
   [EVENT_TYPES.TASK_STATUS_CHANGED]: KAFKA_TOPICS.PROJECT_TASK,
   [EVENT_TYPES.TASK_ASSIGNED]: KAFKA_TOPICS.PROJECT_TASK,
   [EVENT_TYPES.TASK_DELETED]: KAFKA_TOPICS.PROJECT_TASK,
+  [EVENT_TYPES.TASK_RESTORED]: KAFKA_TOPICS.PROJECT_TASK,
+  [EVENT_TYPES.PROJECT_RESTORED]: KAFKA_TOPICS.PROJECT_TASK,
   [EVENT_TYPES.PROJECT_CREATED]: KAFKA_TOPICS.PROJECT_TASK,
   [EVENT_TYPES.PROJECT_COMPLETED]: KAFKA_TOPICS.PROJECT_TASK,
   [EVENT_TYPES.PROJECT_DELETED]: KAFKA_TOPICS.PROJECT_TASK,
@@ -141,29 +176,45 @@ export const EVENT_TYPE_TOPIC_MAP: Record<EventType, KafkaTopic> = {
   [EVENT_TYPES.DOCUMENT_UPLOADED]: KAFKA_TOPICS.DOCUMENT,
   [EVENT_TYPES.DOCUMENT_SHARED]: KAFKA_TOPICS.DOCUMENT,
   [EVENT_TYPES.DOCUMENT_DELETED]: KAFKA_TOPICS.DOCUMENT,
+  [EVENT_TYPES.DOCUMENT_RESTORED]: KAFKA_TOPICS.DOCUMENT,
+  [EVENT_TYPES.FOLDER_RESTORED]: KAFKA_TOPICS.DOCUMENT,
 
   [EVENT_TYPES.CUSTOMER_CREATED]: KAFKA_TOPICS.CRM,
   [EVENT_TYPES.CUSTOMER_DELETED]: KAFKA_TOPICS.CRM,
   [EVENT_TYPES.DEAL_CREATED]: KAFKA_TOPICS.CRM,
   [EVENT_TYPES.DEAL_STAGE_CHANGED]: KAFKA_TOPICS.CRM,
   [EVENT_TYPES.DEAL_DELETED]: KAFKA_TOPICS.CRM,
+  [EVENT_TYPES.CUSTOMER_RESTORED]: KAFKA_TOPICS.CRM,
+  [EVENT_TYPES.DEAL_RESTORED]: KAFKA_TOPICS.CRM,
+  [EVENT_TYPES.DEAL_UPDATED]: KAFKA_TOPICS.CRM,
 
   [EVENT_TYPES.ATTENDANCE_CHECKED_IN]: KAFKA_TOPICS.HRM,
   [EVENT_TYPES.ATTENDANCE_CHECKED_OUT]: KAFKA_TOPICS.HRM,
   [EVENT_TYPES.LEAVE_REQUEST_CREATED]: KAFKA_TOPICS.HRM,
   [EVENT_TYPES.LEAVE_REQUEST_APPROVED]: KAFKA_TOPICS.HRM,
   [EVENT_TYPES.LEAVE_REQUEST_REJECTED]: KAFKA_TOPICS.HRM,
+  [EVENT_TYPES.LEAVE_REQUEST_CANCELLED]: KAFKA_TOPICS.HRM,
   [EVENT_TYPES.CALENDAR_EVENT_CREATED]: KAFKA_TOPICS.HRM,
   [EVENT_TYPES.CALENDAR_EVENT_DELETED]: KAFKA_TOPICS.HRM,
   [EVENT_TYPES.ATTENDANCE_ADJUSTMENT_APPROVED]: KAFKA_TOPICS.HRM,
   [EVENT_TYPES.ATTENDANCE_ADJUSTMENT_REJECTED]: KAFKA_TOPICS.HRM,
   [EVENT_TYPES.OVERTIME_REQUEST_APPROVED]: KAFKA_TOPICS.HRM,
   [EVENT_TYPES.OVERTIME_REQUEST_REJECTED]: KAFKA_TOPICS.HRM,
+  [EVENT_TYPES.ATTENDANCE_ADJUSTMENT_CREATED]: KAFKA_TOPICS.HRM,
+  [EVENT_TYPES.OVERTIME_REQUEST_CREATED]: KAFKA_TOPICS.HRM,
+  [EVENT_TYPES.PAYSLIP_ISSUED]: KAFKA_TOPICS.HRM,
+  [EVENT_TYPES.PAYROLL_RUN_LOCKED]: KAFKA_TOPICS.HRM,
+  [EVENT_TYPES.CONTRACT_EXPIRING]: KAFKA_TOPICS.HRM,
+  [EVENT_TYPES.OFFBOARDING_APPROVED]: KAFKA_TOPICS.HRM,
+  [EVENT_TYPES.OFFBOARDING_REJECTED]: KAFKA_TOPICS.HRM,
 
   [EVENT_TYPES.PRODUCT_CREATED]: KAFKA_TOPICS.INVENTORY,
   [EVENT_TYPES.PRODUCT_DELETED]: KAFKA_TOPICS.INVENTORY,
   [EVENT_TYPES.CUSTOMER_PURCHASE_CREATED]: KAFKA_TOPICS.INVENTORY,
   [EVENT_TYPES.CUSTOMER_PURCHASE_DELETED]: KAFKA_TOPICS.INVENTORY,
+  [EVENT_TYPES.PRODUCT_RESTORED]: KAFKA_TOPICS.INVENTORY,
+  [EVENT_TYPES.CUSTOMER_PURCHASE_RESTORED]: KAFKA_TOPICS.INVENTORY,
+  [EVENT_TYPES.ML_PREDICTIONS_UPDATED]: KAFKA_TOPICS.ML,
 };
 
 /** Consumer group id chuan - moi service subscribe dung 1 group rieng de nhan du 3 topic. */
@@ -182,6 +233,8 @@ export const KAFKA_CONSUMER_GROUPS = {
   // 26/10/2026: Document Service lan dau tieu thu Kafka - read-model thanh vien du an + phong ban
   // cua user, phuc vu tai lieu theo pham vi du an (apps/document-service/src/project-scope).
   DOCUMENT_SERVICE: 'document-service-group',
+  // 10/12/2026: accounting-service sinh chung tu tu dong tu su kien kho, CRM, luong (Technical_Spec.md muc 35).
+  ACCOUNTING_SERVICE: 'accounting-service-group',
   // 26/10/2026: pham vi du lieu cua Manager theo phong ban - 3 service nay tu dung read-model
   // user -> phong ban (bang dim_user rieng, chi doc topic iam.events) de biet "thanh vien phong ban
   // cua Manager" ma khong goi HTTP xuyen service (xem src/user-directory cua tung service).

@@ -14,9 +14,11 @@ import { ChatbotWidget } from '@/features/chatbot/ChatbotWidget';
 // 26/10/2026: banner "co anh nhan dien cho ban xac nhan" tren moi trang (Wireframe muc 16.5) - trang
 // Ho so tu hien banner rieng nen bo qua o do.
 import { FacePendingBanner } from '@/features/profile/components/FacePendingBanner';
+import { useModuleEnabled } from '@/hooks/useModules';
 
 export function AppShell() {
   const { t } = useTranslation();
+  const hrmEnabled = useModuleEnabled('hrm');
   // Thong bao can ket noi xuyen suot (badge o Topbar hien dien tren moi trang).
   // Socket /ws/analytics chi can thiet o Dashboard nen duoc quan ly rieng trong
   // features/dashboard/hooks.ts (useRecentActivityFeed) de tranh ket noi thua khi khong dung toi.
@@ -67,7 +69,8 @@ export function AppShell() {
       <div className="flex min-h-screen min-w-0 flex-1 flex-col">
         <Topbar />
         <main id="main-content" ref={mainRef} tabIndex={-1} className="min-w-0 flex-1 p-4 sm:p-6 focus:outline-none">
-          {!location.pathname.startsWith('/profile') && <FacePendingBanner className="mb-4" />}
+          {/* 11/12/2026: anh khuon mat chi dung de cham cong - an banner khi module Nhan su tat (ECAP_MODULES). */}
+          {hrmEnabled && !location.pathname.startsWith('/profile') && <FacePendingBanner className="mb-4" />}
           {/* 28/07/2026: Suspense rieng cho Outlet (khac voi Suspense goc o App.tsx) - de Sidebar/
               Topbar (component o TREN, ngoai boundary nay) khong bi thay bang fallback moi lan
               chuyen trang, chi vung noi dung chinh hien spinner trong luc tai chunk cua trang moi. */}

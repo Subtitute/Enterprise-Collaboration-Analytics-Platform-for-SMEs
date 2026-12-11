@@ -2,7 +2,7 @@ import { Controller, Get, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser, RequirePermissions } from '@app/common-guard';
 import { AuthContext, PERMISSIONS } from '@app/common-dto';
-import { AnalyticsCaller, AnalyticsService } from './analytics.service';
+import { AnalyticsService, toAnalyticsCaller } from './analytics.service';
 import { TaskTrendQueryDto } from './dto/task-trend-query.dto';
 import { TaskStatusBreakdownQueryDto } from './dto/task-status-breakdown-query.dto';
 import { DocumentActivityQueryDto } from './dto/document-activity-query.dto';
@@ -12,10 +12,8 @@ import { DrillDownQueryDto } from './dto/drill-down-query.dto';
 import { ProductSalesTrendQueryDto } from './dto/product-sales-trend-query.dto';
 import { TopProductsQueryDto } from './dto/top-products-query.dto';
 
-/** 26/10/2026: ngu canh nguoi goi cho pham vi phong ban (xem AnalyticsService.resolveDepartmentScope()). */
-function toCaller(user: AuthContext): AnalyticsCaller {
-  return { userId: user.userId, permissions: user.permissions ?? [], departmentId: user.departmentId ?? null };
-}
+/** 26/10/2026: ngu canh nguoi goi cho pham vi phong ban (xem AnalyticsService.resolveDepartmentScope()). 08/12/2026: kem pham vi vai tro. */
+const toCaller = toAnalyticsCaller;
 
 /**
  * REST API cho Dashboard tong quan (Wireframe.md muc 3) va trang Bao cao & Phan tich
@@ -131,13 +129,8 @@ export class AnalyticsController {
       'Pham vi hien thi theo cap do nguoi goi: Org Admin (toan to chuc), Manager (phong ban minh thuoc ve/phu trach), con lai (chinh minh).',
   })
   @Get('recent-activity')
-  getRecentActivity(
-    @CurrentUser('organizationId') organizationId: string,
-    @CurrentUser('userId') userId: string,
-    @CurrentUser('permissions') permissions: string[],
-    @CurrentUser('departmentId') departmentId: string | null,
-  ) {
-    return this.analyticsService.getRecentActivity(organizationId, userId, permissions, departmentId ?? null);
+  getRecentActivity(@CurrentUser('organizationId') organizationId: string, @CurrentUser() user: AuthContext) {
+    return this.analyticsService.getRecentActivity(organizationId, toCaller(user));
   }
 
   @ApiOperation({
@@ -146,21 +139,7 @@ export class AnalyticsController {
       'Pham vi truy cap: Org Admin xem duoc moi scope, Manager chi xem scope=department cua phong ban minh va scope=project gioi han task cua phong ban minh.',
   })
   @Get('drill-down')
-  getDrillDown(
-    @CurrentUser('organizationId') organizationId: string,
-    @CurrentUser('userId') userId: string,
-    @CurrentUser('permissions') permissions: string[],
-    @Query() query: DrillDownQueryDto,
-    @CurrentUser('departmentId') departmentId: string | null,
-  ) {
-    return this.analyticsService.getDrillDown(
-      organizationId,
-      query.scope,
-      query.scopeId,
-      query.range ?? '7d',
-      userId,
-      permissions,
-      departmentId ?? null,
-    );
+  getDrillDown(@CurrentUser('organizationId') organizationId: string, @CurrentUser() user: AuthContext, @Query() query: DrillDownQueryDto) {
+    return this.analyticsService.getDrillDown(organizationId, query.scope, query.scopeId, query.range ?? '7d', toCaller(user));
   }
 }

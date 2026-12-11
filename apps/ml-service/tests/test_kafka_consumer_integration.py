@@ -1,9 +1,9 @@
 """24/10/2026: test TICH HOP cho _handle_user_deleted() (app/kafka_consumer.py) - tach rieng khoi
 test_kafka_consumer.py (file do CHI danh cho ham thuan, khong Postgres - xem docstring dau file
-do). Mirror tinh than test_features_integration.py: chay DUNG Postgres thuc (postgres-ml, cong
-5440), KHONG mock.
+do). Mirror tinh than test_features_integration.py: chay DUNG Postgres thuc (DB ml tren server postgres chung, cong
+5433), KHONG mock.
 
-DIEU KIEN TIEN QUYET: `docker compose up -d postgres-ml` dang chay (xem test_features_integration.py)."""
+DIEU KIEN TIEN QUYET: `docker compose up -d postgres` dang chay (xem test_features_integration.py)."""
 
 import uuid
 

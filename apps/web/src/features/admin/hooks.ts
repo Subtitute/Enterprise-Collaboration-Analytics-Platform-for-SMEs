@@ -4,8 +4,10 @@ import { toast } from '@/stores/toast.store';
 import { extractErrorMessage } from '@/lib/api-client';
 import {
   createDepartment,
+  createRole,
   deactivateUser,
   deleteDepartment,
+  deleteRole,
   deleteUser,
   fetchDepartments,
   fetchDirectory,
@@ -16,10 +18,11 @@ import {
   inviteUser,
   reactivateUser,
   updateDepartment,
+  updateRole,
   updateRolePermissions,
   updateUser,
 } from './api';
-import type { DirectoryParams, InviteUserPayload, UpdateUserPayload } from './api';
+import type { DepartmentPayload, DirectoryParams, InviteUserPayload, RolePayload, UpdateUserPayload } from './api';
 
 export function useUsersQuery(params: { page?: number; limit?: number } = {}) {
   return useQuery({ queryKey: ['admin', 'users', params], queryFn: () => fetchUsers(params) });
@@ -129,7 +132,7 @@ export function useCreateDepartment() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (payload: { name: string; description?: string; managerId?: string | null }) => createDepartment(payload),
+    mutationFn: (payload: DepartmentPayload & { name: string }) => createDepartment(payload),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['departments'] });
       toast.success(t('admin:toast.departmentCreated'));
@@ -142,8 +145,7 @@ export function useUpdateDepartment() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, payload }: { id: string; payload: { name?: string; description?: string; managerId?: string | null } }) =>
-      updateDepartment(id, payload),
+    mutationFn: ({ id, payload }: { id: string; payload: DepartmentPayload }) => updateDepartment(id, payload),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['departments'] });
       toast.success(t('admin:toast.departmentUpdated'));
@@ -180,6 +182,46 @@ export function useUpdateRolePermissions() {
     mutationFn: ({ roleId, permissionKeys }: { roleId: string; permissionKeys: string[] }) => updateRolePermissions(roleId, permissionKeys),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['roles'] }),
     onError: (error) => toast.error(t('admin:toast.permissionsUpdateFailed'), extractErrorMessage(error)),
+  });
+}
+
+// 08/12/2026: tao/sua/xoa vai tro tu tao.
+export function useCreateRole() {
+  const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: RolePayload) => createRole(payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['roles'] });
+      toast.success(t('admin:toast.roleCreated'));
+    },
+    onError: (error) => toast.error(t('admin:toast.roleSaveFailed'), extractErrorMessage(error)),
+  });
+}
+
+export function useUpdateRole() {
+  const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, payload }: { id: string; payload: Partial<Omit<RolePayload, 'permissionKeys'>> }) => updateRole(id, payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['roles'] });
+      toast.success(t('admin:toast.roleUpdated'));
+    },
+    onError: (error) => toast.error(t('admin:toast.roleSaveFailed'), extractErrorMessage(error)),
+  });
+}
+
+export function useDeleteRole() {
+  const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => deleteRole(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['roles'] });
+      toast.success(t('admin:toast.roleDeleted'));
+    },
+    onError: (error) => toast.error(t('admin:toast.roleDeleteFailed'), extractErrorMessage(error)),
   });
 }
 

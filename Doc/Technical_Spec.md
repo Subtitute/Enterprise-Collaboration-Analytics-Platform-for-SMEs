@@ -1,20 +1,18 @@
 # Technical Specification — Enterprise Collaboration & Analytics Platform for SMEs
 
-> Trạng thái: **ĐÃ TRIỂN KHAI** — mô tả kiến trúc/hệ thống đã lập trình cho §1–§25, đã xác minh sống
-> cho §1–§21 và §23–§25; §22 (Inventory Service) đã xác minh tĩnh và xác minh sống qua Gateway thật
-> (kịch bản 05, 27/27 — ghi chú "chưa xác minh" cũ đã lỗi thời, cập nhật 29/11/2026, xem §22.8). §23 (Chat bot nội bộ RAG +
-> tool-calling, 24/10/2026) đã triển khai, khác kế hoạch ban đầu ở vài điểm ghi rõ tại §23.2; §25
-> (giảm tải RAM Docker, 24/10/2026). §26 (CDC Debezium, profile tuỳ chọn `cdc`, 25/10/2026) đã
-> triển khai và xác minh sống dưới tải. §27 (Danh sách nhân viên & kho ảnh nhận diện, 26/10/2026) đã
-> triển khai giai đoạn 0–5 và xác minh sống (§27.16); giai đoạn 6 chưa làm. §28 (Tài liệu theo phạm vi dự án & phạm vi dữ liệu của Manager, 26/10/2026)
-> đã triển khai và xác minh sống. §29 (xem trước tài liệu ngay trong ứng dụng gồm Word/Excel/PowerPoint, dọn kho
-> tài liệu demo, chụp ảnh nhận diện bằng camera, 27–28/10/2026) đã triển khai và xác minh sống trên bản
-> production. §23.9 (hướng dẫn trong khung trợ lý) và phần bổ sung cuối §24 (điểm khuôn mặt do máy chủ ký, hiển thị
-> phần trăm, thử nhận diện), 28/10/2026, đã triển khai và xác minh sống. §30 (nhân sự, 04/11/2026) và §31 (rà soát
-> trước bảo vệ: CI đủ 12 image, người được giao việc phải thuộc tổ chức, số đo hiệu năng, 29/11/2026) đã triển khai và
-> xác minh sống. Dữ liệu kiểm thử tái sử dụng: `Mock_data.md`. Phần cố ý chưa
-> triển khai (forecasting ML, Layer 4/6 của §19) được đánh dấu rõ tại chỗ và theo dõi thêm ở
-> `Upgrade.md`. Chi tiết lịch sử đầy đủ: xem `RevisionHistory.md`.
+> Trạng thái: **ĐÃ TRIỂN KHAI**. §1–§32 đã lập trình và xác minh sống. §22 (Inventory Service) được xác minh qua
+> Gateway thật bằng kịch bản 05.
+> §33 (Lương, hợp đồng lao động, nghỉ việc) và §34 (một hệ quản trị CSDL) đã chạy thật trên Docker 10/12/2026.
+> §35 (Kế toán) đã chạy thật trên Docker 10/12/2026: 30/30 kiểm tra qua Gateway (§35.8).
+> §36 (hoàn thiện các hạn chế ở Chương 6, phân tích chạy nền, bật/tắt module) đã chạy thật trên Docker 10–11/12/2026.
+>
+> Phần cố ý chưa triển khai được đánh dấu tại chỗ và theo dõi ở `Upgrade.md`:
+> - Layer 6 của §19;
+> - giai đoạn 6 của §27.
+>
+> Hạn chế và cảnh báo dành cho người dùng: `README.md`, mục "Hạn chế và cảnh báo". Bản kỹ thuật: §14.
+>
+> Dữ liệu kiểm thử: `Mock_data.md`. Lịch sử thay đổi: `RevisionHistory.md`.
 
 **Tài liệu liên quan:** [General_idea.md](General_idea.md) · [Wireframe.md](Wireframe.md)
 **Ngày khởi tạo:** 18/07/2026
@@ -36,11 +34,11 @@ flowchart TB
         GW["API Gateway (NestJS)<br/>AuthN · Routing · Rate limit"]
     end
 
-    subgraph Core["Core Platform — Microservices (mỗi service 1 DB riêng)"]
+    subgraph Core["Core Platform — Microservices (mỗi service 1 database riêng trên 1 server PostgreSQL)"]
         IAM["IAM Service<br/>(PostgreSQL)"]
         PT["Project & Task Service<br/>(PostgreSQL)"]
         DOC["Document Service<br/>(PostgreSQL + MinIO)"]
-        NOTI["Notification Service<br/>(MongoDB)"]
+        NOTI["Notification Service<br/>(PostgreSQL)"]
     end
 
     subgraph Bus["Event Backbone"]
@@ -48,7 +46,7 @@ flowchart TB
     end
 
     subgraph Analytics["Analytics Pipeline"]
-        AN["Analytics Service<br/>Kafka Consumer + Aggregator<br/>(TimescaleDB)"]
+        AN["Analytics Service<br/>Kafka Consumer + Aggregator<br/>(PostgreSQL + TimescaleDB)"]
     end
 
     SPA -- "HTTPS REST" --> GW
@@ -69,7 +67,7 @@ flowchart TB
 ```
 
 **Nguyên tắc kiến trúc áp dụng:**
-- **Database-per-service:** mỗi service sở hữu schema/DB riêng, không service nào truy vấn trực tiếp DB của service khác.
+- **Database-per-service:** mỗi service sở hữu database và role riêng, không service nào truy vấn trực tiếp DB của service khác. Các database nằm chung **một server PostgreSQL** (xem §34): hệ thống chỉ dùng một loại CSDL.
 - **API Gateway là điểm vào duy nhất** cho client; các service không public trực tiếp ra ngoài internet.
 - **Giao tiếp đồng bộ (REST)** dùng cho Gateway → Service (yêu cầu — phản hồi ngay).
 - **Giao tiếp bất đồng bộ (Kafka event)** dùng cho lan truyền thay đổi trạng thái sang Analytics/Notification — tách rời (decoupling) giữa nơi sinh dữ liệu và nơi tiêu thụ dữ liệu.
@@ -84,12 +82,10 @@ flowchart TB
 | UI styling | TailwindCSS + shadcn/ui | Xây UI nhanh, nhất quán, ít viết CSS thủ công |
 | State/data fetching | TanStack Query (React Query) + Zustand | Quản lý cache API và state cục bộ tách biệt rõ ràng |
 | Chart/Visualization | Recharts (hoặc ECharts cho biểu đồ phức tạp hơn) | Component React thuần, tài liệu phong phú |
-| OLTP Database (IAM, Project-Task, Document) | **PostgreSQL 16** | Quan hệ mạnh, transaction ACID, phù hợp dữ liệu nghiệp vụ cốt lõi |
-| Document store (Notification) | **MongoDB** | Schema linh hoạt, ghi nhanh, phù hợp dữ liệu thông báo bán cấu trúc — minh họa polyglot persistence |
-| Analytics Database | **TimescaleDB** (extension của PostgreSQL) | Tối ưu cho dữ liệu time-series/hypertable, hỗ trợ continuous aggregate cho rollup theo ngày/tuần, vẫn dùng SQL quen thuộc |
+| Cơ sở dữ liệu (mọi service) | **PostgreSQL 16**, một server, mỗi service một database + role | Quan hệ mạnh, transaction ACID; một loại CSDL duy nhất giúp máy khách cài đặt, vận hành, sao lưu đơn giản (xem §34) |
+| Analytics | Extension **TimescaleDB** trên chính server đó | Hypertable và continuous aggregate cho rollup theo ngày/tuần, vẫn dùng SQL |
 | Object Storage | **MinIO** (S3-compatible) | Lưu file nhị phân (tài liệu upload), tương thích API S3, tự host được trong Docker |
 | Message Broker | **Apache Kafka** (KRaft mode, không cần Zookeeper) | Event backbone có khả năng replay, phù hợp bài toán phân tích/xu hướng theo thời gian |
-| Cache / Session / Rate-limit | **Redis** | Lưu refresh-token blacklist, cache truy vấn nóng, Socket.IO adapter |
 | Real-time transport | **Socket.IO** (qua NestJS Gateway) | Đẩy notification và KPI real-time tới client |
 | API Documentation | **Swagger/OpenAPI** (`@nestjs/swagger`) | Tự sinh tài liệu từ decorator, chi phí thấp |
 | Containerization | **Docker + Docker Compose** | Đóng gói và chạy toàn hệ thống bằng một lệnh, đúng yêu cầu đề tài |
@@ -101,11 +97,11 @@ flowchart TB
 
 ### 3.1 API Gateway
 - **Trách nhiệm:** điểm vào duy nhất; xác thực JWT (verify chữ ký, không gọi lại IAM cho mỗi request); định tuyến REST tới service tương ứng; forward WebSocket handshake tới Notification/Analytics Service; áp rate limiting cơ bản (theo người dùng khi đã xác thực, theo IP khi chưa — đổi 24/10/2026, xem §8); tổng hợp Swagger từ các service con.
-- **Không có DB riêng** (stateless), chỉ dùng Redis để cache blacklist token.
+- **Không có DB riêng.** Bộ đếm rate-limit nằm trong bộ nhớ; danh sách tài khoản bị thu hồi là bản sao lấy từ IAM Service 5 giây một lần (§34.2).
 
 ### 3.2 IAM Service
 - **Trách nhiệm:** đăng ký tổ chức (organization) mới, đăng ký/đăng nhập user, quản lý Department, quản lý Role/Permission (RBAC), phát hành/refresh JWT.
-- **Entity chính:** `Organization`, `User`, `Department`, `Role`, `Permission`, `RolePermission`, `RefreshToken`, `OutboxEvent`.
+- **Entity chính:** `Organization`, `User`, `Department`, `Role`, `Permission`, `RolePermission`, `RefreshToken`, `OutboxEvent`, `RevokedUser`, `LoginAttempt`.
 - **Event phát ra:** `iam.organization.registered`, `iam.user.registered`, `iam.user.deactivated`.
 
 ### 3.3 Project & Task Service
@@ -127,10 +123,10 @@ flowchart TB
 - **Cập nhật 28/10/2026 (§29):** bấm tên tệp mở bản xem trước ngay trong ứng dụng (PDF, ảnh, văn bản, CSV và Word/Excel/PowerPoint dựng trong trình duyệt, không thêm container); `disposition=inline` chỉ còn do modal xem trước dùng, `.txt/.csv` vẫn bị ép `attachment`. Xem §29.1, §29.2.
 
 ### 3.5 Notification Service
-- **Trách nhiệm:** tiêu thụ sự kiện từ Kafka (từ IAM, Project-Task, Document), sinh notification tương ứng, lưu MongoDB, đẩy real-time qua WebSocket tới user liên quan, đánh dấu đã đọc/chưa đọc.
-- **Entity chính (MongoDB collection):** `notifications` `{ _id, eventId, organizationId, userId, type, payload, isRead, createdAt }` — trường `eventId` có unique index, dùng để chống trùng khi Outbox publish lại cùng một sự kiện (điều chỉnh 21/07/2026, xem §4.1).
+- **Trách nhiệm:** tiêu thụ sự kiện từ Kafka (từ IAM, Project-Task, Document), sinh notification tương ứng, lưu PostgreSQL, đẩy real-time qua WebSocket tới user liên quan, đánh dấu đã đọc/chưa đọc.
+- **Bảng chính:** `notifications` `(id, event_id, organization_id, user_id, type, title, message, payload jsonb, is_read, created_at)` — ràng buộc unique `(event_id, user_id)` chống trùng khi Outbox publish lại cùng một sự kiện (xem §4.1). Read-model `org_members`, `department_managers`.
 - **Không phát Outbox event** (là consumer cuối chuỗi, không kích hoạt nghiệp vụ khác).
-- **(Bổ sung 28/07/2026) Module `failed-events`:** collection MongoDB riêng `failed_events`, populate qua 1 Kafka consumer độc lập đọc topic `domain-events.dlq` (xem §4.5) — service này đóng vai trò "nơi lưu trữ tập trung" cho Dead Letter Queue của toàn nền tảng, không chỉ riêng sự kiện của chính nó.
+- **(Bổ sung 28/07/2026) Module `failed-events`:** bảng riêng `failed_events`, populate qua 1 Kafka consumer độc lập đọc topic `domain-events.dlq` (xem §4.5) — service này đóng vai trò "nơi lưu trữ tập trung" cho Dead Letter Queue của toàn nền tảng, không chỉ riêng sự kiện của chính nó.
 
 ### 3.6 Analytics Service
 - **Trách nhiệm:** tiêu thụ toàn bộ sự kiện từ Kafka, tổng hợp theo thời gian thực (increment counter) và theo lô (rollup ngày/tuần qua continuous aggregate của TimescaleDB), expose REST API cho truy vấn KPI lịch sử và WebSocket cho cập nhật KPI trực tiếp.
@@ -184,7 +180,7 @@ Dùng ít topic (theo bounded context sinh sự kiện) kèm trường `eventTyp
 Trước đây (xem §14, mục đã gỡ bỏ) một event xử lý thất bại chỉ có 2 kết cục: lỗi dữ liệu vĩnh viễn (payload sai định dạng) bị log rồi **mất hẳn**, hoặc lỗi hạ tầng tạm thời khiến Kafka **redeliver mãi mãi** cùng một message (có thể wedge cả partition nếu lỗi không tự khỏi). Cả hai đều là chỗ hổng vận hành thực sự cho một hệ thống hướng sự kiện.
 
 - **Giới hạn số lần thử lại:** `KafkaConsumerService` của Analytics Service và Notification Service theo dõi số lần thất bại liên tiếp theo `eventId` (`Map` trong bộ nhớ, giới hạn 5 lần). Vượt quá 5 lần, thay vì tiếp tục rethrow, service tự phát ("republish") message + thông tin lỗi vào topic `domain-events.dlq`. **Giới hạn đã biết:** bộ đếm nằm trong bộ nhớ tiến trình — nếu service khởi động lại giữa chừng, một message đang bị kẹt sẽ được cấp lại đủ 5 lượt thử từ đầu; chấp nhận được ở quy mô đồ án, không dùng Redis/DB để giữ bền bộ đếm này.
-- **Lỗi dữ liệu vĩnh viễn** (mã lỗi Postgres `22P02`/`23502`/`23503` ở Analytics Service; lỗi Mongoose permanent ở Notification Service) và **envelope không hợp lệ**/**JSON không parse được** giờ đều được đẩy vào `domain-events.dlq` ngay lập tức (không cần đợi hết lượt retry, vì retry lại chắc chắn thất bại y hệt) thay vì chỉ log-và-mất.
+- **Lỗi dữ liệu vĩnh viễn** (mã lỗi Postgres `22P02`/`23502`/`23503` ở Analytics Service; `22P02`/`23502`/`22001`/`23514` ở Notification Service) và **envelope không hợp lệ**/**JSON không parse được** giờ đều được đẩy vào `domain-events.dlq` ngay lập tức (không cần đợi hết lượt retry, vì retry lại chắc chắn thất bại y hệt) thay vì chỉ log-và-mất.
 - **Schema DLQ** (`DeadLetterEnvelope`, `packages/common-dto`): `eventId`/`eventType`/`organizationId` (có thể `null` nếu lỗi xảy ra trước khi đọc được các trường này), `sourceService`, `sourceTopic`, `errorType` (`MALFORMED_JSON`/`INVALID_ENVELOPE`/`PERMANENT_DATA_ERROR`/`RETRY_EXHAUSTED`), `errorMessage`, `attempts`, `rawPayload`, `failedAt`.
 - **Lưu trữ & hiển thị:** Notification Service có một Kafka consumer **riêng** (group `notification-service-dlq-group`, tách biệt hoàn toàn khỏi consumer đọc 3 topic domain event gốc — tránh 2 luồng xử lý khác nhau tranh nhau cùng 1 group/partition) chỉ đọc topic `domain-events.dlq`, lưu vào MongoDB collection `failed_events`. Endpoint `GET /api/v1/failed-events` (module `failed-events`, quyền `system:manage` — chỉ Org Admin) hiển thị danh sách này tại Quản trị > "Sự kiện lỗi hệ thống" — **chỉ đọc**, không có thao tác "thử lại" (replay) trong phạm vi bổ sung này.
 - **(Sửa 28/07/2026, phát hiện qua đợt "ultimate check" toàn hệ thống) Phạm vi hiển thị `organizationId = null`:** endpoint trên lọc theo `organizationId` của người gọi **CỘNG THÊM** mọi bản ghi có `organizationId = null` (lỗi `MALFORMED_JSON` — xảy ra ngay từ khâu đọc JSON, trước khi hệ thống kịp đọc được `organizationId` từ message gốc, nên không thể gán cho tổ chức nào). Trước fix này, các bản ghi `organizationId = null` **vĩnh viễn vô hình** với mọi Org Admin (chỉ xem được qua truy vấn thẳng vào MongoDB) — nhóm lỗi hạ tầng nghiêm trọng nhất lại là nhóm duy nhất không ai xem được qua giao diện, đi ngược mục tiêu ban đầu của tính năng này. Vì hệ thống không có khái niệm "System Admin" toàn nền tảng (mỗi Org Admin chỉ thuộc 1 tổ chức), đánh đổi được chấp nhận: cho mọi Org Admin thấy các bản ghi không xác định được tổ chức (FE gắn nhãn "Không xác định tổ chức", cột "Phạm vi" mới trong bảng) — đây là dữ liệu chẩn đoán hạ tầng dùng chung, không phải dữ liệu nghiệp vụ riêng tổ chức nào, nên không vi phạm cách ly tenant theo nghĩa thực chất.
@@ -204,6 +200,10 @@ Trước đây (xem §14, mục đã gỡ bỏ) một event xử lý thất bạ
 - **Lưu ý vận hành khi triển khai lên hệ thống ĐÃ CHẠY (áp dụng đúng 1 lần cho đồ án này lúc bổ sung tính năng):** cột `fact_task_events.assignee_id` chỉ có giá trị cho các sự kiện `task.assigned` xử lý SAU KHI cột này tồn tại — dữ liệu lịch sử trước đó có `assignee_id = NULL` do ràng buộc `ON CONFLICT (time, event_id) DO NOTHING` khiến message Kafka cũ (dù còn trong topic) không ghi đè được dòng đã tồn tại. Đã khắc phục 1 lần bằng lệnh `UPDATE` thủ công lấy lại `assigneeId` từ `fact_user_activity.payload` (bảng này lưu nguyên payload JSONB của MỌI sự kiện nên vẫn còn dữ liệu gốc) — không cần thiết cho các bản triển khai MỚI hoàn toàn (schema đã có `assignee_id` từ đầu nên không có giai đoạn "trước khi cột tồn tại").
 
 ### 4.7 Nhận xét AI *(bổ sung 28/07/2026 — hạng mục đầu tiên của loạt nâng cấp tính năng AI)*
+
+> Trạng thái hiện tại: nút "Tạo nhận xét AI" và `GET/POST /analytics/ai-insights` đã bỏ. Nhận xét được dựng ở nền,
+> gọi nhiều nhà cung cấp AI theo thứ tự (Claude, Gemini, Groq, ChatGPT), không có khoá thì dùng bản theo quy tắc —
+> xem §36.6. Phần dưới giữ lại cách dựng prompt, giới hạn token và nguyên tắc "AI không tự tính số liệu", vẫn còn đúng.
 
 Sau khi hoàn tất 4 hạng mục Frontend/DLQ/access-control tài liệu/KPI theo phòng ban, đây là hạng mục đầu tiên trong loạt nâng cấp tính năng AI (đã thống nhất để sau cùng — xem §14). Do điều kiện tài nguyên hiện tại không phù hợp để tự lưu trữ (self-host) một mô hình cục bộ (cần GPU/RAM đáng kể), tính năng này gọi **Google Gemini API** (có gói miễn phí, không cần thẻ tín dụng) thay vì chạy mô hình tại chỗ.
 
@@ -253,17 +253,17 @@ của 4 continuous aggregate mỗi lần khởi động (`refreshContinuousAggre
 | IAM | Organization 1—N Department, Organization 1—N User, User N—N Role (qua UserRole), Role N—N Permission | `User.departmentId` → Department; mọi entity có `organizationId` |
 | Project-Task | Project 1—N Task, Task 1—N TaskComment, Task 1—N TaskStatusHistory, Task N—N User (qua TaskAssignee) | `Task.projectId` bắt buộc; `Task.assigneeIds` tham chiếu `userId` của IAM (không FK vật lý xuyên service — chỉ lưu ID). Không có `departmentId` trên `Project`/`Task` (đúng theo thiết kế — 1 dự án/công việc có thể có người phụ trách từ nhiều phòng ban khác nhau); KPI theo phòng ban (từ 28/07/2026) tính qua `dim_user` bên Analytics Service, không gắn `departmentId` trực tiếp lên Project/Task — xem §4.6. |
 | Document | Folder 1—N Folder (cây thư mục), Folder 1—N FileMeta, FileMeta 1—N FileVersion, FileMeta N—N User (qua FileShare) | Nội dung nhị phân lưu ở MinIO, DB chỉ lưu `objectKey` trỏ tới MinIO |
-| Notification (MongoDB) | Document `notifications` phẳng, không quan hệ | Đánh index trên `(organizationId, userId, isRead)` |
-| Analytics (TimescaleDB) | Hypertable theo `time`, `organizationId`, `eventType` | Continuous aggregate rollup theo ngày/tuần |
+| Notification | Bảng `notifications` phẳng, read-model `org_members`, `department_managers`, `failed_events` | Index `(organization_id, user_id, is_read, created_at)` |
+| Analytics (PostgreSQL + TimescaleDB) | Hypertable theo `time`, `organizationId`, `eventType` | Continuous aggregate rollup theo ngày/tuần |
 
 > Vì các service không chia sẻ DB, tham chiếu xuyên service (ví dụ `Task.assigneeIds` trỏ tới `User` của IAM) **chỉ lưu ID, không có foreign key vật lý** — đúng nguyên tắc microservices; tính toàn vẹn được đảm bảo ở tầng ứng dụng (validate qua API Gateway/IAM khi cần).
 
 ## 6. Xác thực & phân quyền (AuthN/AuthZ)
 
-- **Đăng nhập:** IAM Service xác thực username/password (bcrypt hash), phát hành **JWT access token** (thời hạn 15 phút) + **refresh token** (thời hạn 7 ngày, lưu hash trong PostgreSQL, có thể thu hồi qua Redis blacklist). Refresh token trả về qua **httpOnly, SameSite=Lax cookie** do IAM Service set (không trả trong JSON body) — Gateway proxy nguyên vẹn cookie này tới client (điều chỉnh 21/07/2026, khớp với Wireframe.md §1).
+- **Đăng nhập:** IAM Service xác thực username/password (bcrypt hash), phát hành **JWT access token** (thời hạn 15 phút) + **refresh token** (thời hạn 7 ngày, lưu trong PostgreSQL; đăng xuất/xoay vòng xoá bản ghi nên token cũ hết hiệu lực ngay). Refresh token trả về qua **httpOnly, SameSite=Lax cookie** do IAM Service set (không trả trong JSON body) — Gateway proxy nguyên vẹn cookie này tới client (điều chỉnh 21/07/2026, khớp với Wireframe.md §1).
 - **Xác thực tại Gateway:** API Gateway verify chữ ký JWT (không gọi lại IAM mỗi request — giảm tải), trích `organizationId`, `userId`, `roles` từ payload, forward qua header nội bộ (`x-org-id`, `x-user-id`, `x-roles`, `x-permissions`) cho service phía sau. **(Bổ sung 28/07/2026)** Payload JWT/header nội bộ nay mang thêm `departmentId` (`x-department-id`, rỗng nếu người dùng chưa được gán phòng ban) — phục vụ Document Service tự kiểm tra "người gọi có thuộc phòng ban được chia sẻ thư mục hay không" mà không cần gọi ngang sang IAM Service (dịch vụ này vẫn chưa có cơ chế gọi nội bộ giữa các service — xem §14).
 - **Xác thực nội bộ Gateway → Service (bổ sung 21/07/2026):** Gateway đính kèm thêm header `x-internal-secret` (giá trị bí mật chia sẻ qua biến môi trường `INTERNAL_SHARED_SECRET`, không lộ ra client). Mọi service phía sau bắt buộc kiểm tra header này khớp trước khi tin các header context `x-org-id/x-user-id/x-roles/x-permissions` — chống trường hợp một client gọi thẳng vào service (bỏ qua Gateway) và tự khai header để giả mạo danh tính/tổ chức.
-- **Thu hồi access token (bổ sung 21/07/2026):** khi tài khoản bị `deactivate`, IAM Service ghi khóa `blacklist:user:{userId}` vào Redis với TTL bằng thời hạn access token (15 phút); Gateway kiểm tra khóa này song song với verify chữ ký JWT, giúp access token của tài khoản vừa khóa mất hiệu lực gần như ngay lập tức thay vì phải chờ hết hạn tự nhiên.
+- **Thu hồi access token:** khi tài khoản bị vô hiệu hoá, bị xoá hoặc tổ chức bị khoá, IAM Service ghi bảng `revoked_users` trong cùng giao dịch, hạn bằng thời hạn access token (15 phút). Gateway và các server WebSocket giữ bản sao danh sách này, làm mới 5 giây một lần qua `GET /api/v1/internal/revoked-users` (§34.2), nên token của tài khoản vừa khoá mất hiệu lực sau tối đa vài giây.
 - **Phân quyền (RBAC):** mỗi Role gắn danh sách Permission dạng `resource:action` (ví dụ `task:create`, `document:delete`). Mỗi service tự kiểm tra permission liên quan qua NestJS Guard, không phụ thuộc Gateway kiểm tra thay. Guard phải được gắn trên **mọi** endpoint (kể cả các endpoint chỉ đọc/GET) tương ứng với permission đã định nghĩa trong RBAC matrix, không chỉ các endpoint ghi/mutate. **Ngoại lệ có chủ đích, ghi nhận sau đợt review toàn dự án 22/07/2026:** `GET /departments` (IAM) và `GET /users` dạng danh sách (IAM) để mở cho MỌI thành viên đã xác thực trong tổ chức thay vì chỉ Org Admin — cả hai là nguồn dữ liệu nền tảng cho nhiều màn hình không-phải-quản-trị (Dashboard, picker chọn người phụ trách task, chia sẻ tài liệu, tìm kiếm tổng hợp, trang Hồ sơ cá nhân); gắn permission quản trị (`user:manage`) sẽ chặn phần lớn ứng dụng đối với vai trò Manager/Employee — một regression nghiêm trọng hơn chính lỗ hổng đang sửa. `GET /users/:id` (xem hồ sơ một người dùng cụ thể) vẫn được chặn đúng theo quy tắc: chỉ cho phép tự xem chính mình HOẶC người gọi có `user:manage`. Xem chi tiết tại mục Lịch sử thay đổi tài liệu, mục review 22/07/2026.
 - **(Bổ sung 25/07/2026) Gán vai trò (`roleIds`) khi mời/sửa người dùng yêu cầu riêng `user:manage`:** phát hiện qua đợt review vòng 2 — `POST /users/invite`/`PATCH /users/:id` trước đó chỉ yêu cầu `user:invite` (Manager cũng có quyền này) nhưng KHÔNG kiểm tra người gọi có được phép gán `roleIds` cụ thể trong request hay không, cho phép một Manager tự đọc UUID vai trò Org Admin qua `GET /users` (vốn cố ý mở cho mọi người, xem trên) rồi mời một tài khoản mới với vai trò đó — leo thang đặc quyền hoàn chỉnh mà không cần bất kỳ quyền quản trị nào ban đầu. Đây là lỗi mức **Nghiêm trọng (Critical)** duy nhất phát hiện ở IAM Service trong đợt review này. Sửa: `roleIds` non-empty trong 2 endpoint trên nay bị từ chối (`403 Forbidden`, thông báo tiếng Việt) trừ khi người gọi có `user:manage` — không âm thầm bỏ qua `roleIds` vì luồng UI hợp lệ (`InviteMemberModal.tsx`) chưa bao giờ cho vai trò thấp quyền gửi trường này, nên một request có `roleIds` từ Manager gần như chắc chắn là request thủ công/độc hại, cần lộ ra ngay bằng lỗi thay vì âm thầm thành công với vai trò rỗng.
 - **Cách ly tenant:** mọi Guard/Middleware bắt buộc lọc theo `organizationId` lấy từ JWT — không cho phép truy vấn chéo tổ chức dù có ID hợp lệ của tổ chức khác. Quy tắc này áp dụng cả cho **tham chiếu chéo entity trong cùng service** (ví dụ tạo `Task` phải xác minh `projectId` thuộc đúng `organizationId`, không chỉ định dạng UUID hợp lệ).
@@ -298,17 +298,14 @@ của 4 continuous aggregate mỗi lần khởi động (`refreshContinuousAggre
 | `document-service` | NestJS (custom) | 3003 |
 | `notification-service` | NestJS (custom) | 3004 |
 | `analytics-service` | NestJS (custom) | 3005 |
-| `postgres-iam`, `postgres-pt`, `postgres-doc` | `postgres:16` | 5433–5435 |
-| `timescaledb` | `timescale/timescaledb:latest-pg16` | 5436 |
-| `mongodb` | `mongo:7` | 27017 |
-| `kafka` | `apache/kafka:latest` (KRaft mode) | 9092 |
-| `redis` | `redis:7-alpine` | 6380 (host) → 6379 (container) |
+| `postgres` | `timescale/timescaledb:latest-pg16` (ghim digest) — mọi database của hệ thống | 5433 (chỉ 127.0.0.1) |
+| `kafka` | `apache/kafka:3.8.0` (KRaft mode) | 9092 |
 | `minio` | `minio/minio` | 9010 (host) → 9000, 9011 (host) → 9001 (console) |
 
-- **(Sửa 25/07/2026)** Bảng port host của `redis`/`minio` ở trên trước đó ghi nhầm là cổng container mặc định (6379 / 9000, 9001) — phát hiện qua đợt review vòng 2, tự mâu thuẫn với chính changelog ngày 21/07/2026 bên dưới (đã nêu đúng `MINIO_PUBLIC_PORT` mặc định là `9010`). Cổng host thực tế lệch khỏi cổng mặc định của image để tránh xung đột với các dịch vụ khác cùng chạy trên máy phát triển (xem `infra/docker-compose.yml`) — bảng trên nay khớp đúng `docker-compose.yml`.
-- **Mạng:** một Docker network nội bộ (`internal-net`) chứa toàn bộ service + DB. Chỉ `web` và `gateway` expose port nghiệp vụ ra host; 5 service nghiệp vụ còn lại (IAM, Project-Task, Document, Notification, Analytics) **không map port ra host** trong cấu hình mặc định — chỉ giao tiếp qua `internal-net`, kết hợp với xác thực `x-internal-secret` ở §6 để chống truy cập trực tiếp bỏ qua Gateway (điều chỉnh 21/07/2026, sửa sai lệch so với bản đặc tả gốc). Các container hạ tầng/CSDL (Postgres ×3, TimescaleDB, MongoDB, Redis, MinIO, Kafka) vẫn map port ra host **chỉ để phục vụ debug cục bộ trên máy phát triển** (rủi ro chấp nhận được vì đồ án chạy trên một máy đơn do sinh viên toàn quyền kiểm soát); khi trình bày/bảo vệ trên môi trường có thể truy cập từ bên ngoài, các port này nên được gỡ bỏ hoặc chặn qua firewall.
-- **(Bổ sung 25/07/2026)** `gateway`, `analytics-service` dùng Redis (rate-limit/blacklist token, cache KPI) nhưng trước đó thiếu khai báo `depends_on: { redis: { condition: service_healthy } }` trong `docker-compose.yml` (chỉ `iam-service` được sửa tường minh trong đợt review này, rồi phát hiện thêm 2 service còn lại cũng thiếu — đã bổ sung cho cả 3); tương tự, `document-service` trước đó chỉ chờ `minio` khoẻ mà không chờ job một-lần `minio-init` (tạo bucket) hoàn tất, gây race hiếm gặp lúc `docker compose up` lần đầu — đã thêm `minio-init: { condition: service_completed_successfully }`.
-- **Volume:** volume riêng cho mỗi DB + MinIO để dữ liệu tồn tại qua các lần `docker compose down/up`.
+- Cổng host lệch khỏi cổng mặc định của image để tránh xung đột với dịch vụ khác trên máy phát triển (xem `infra/docker-compose.yml`). Bảng trên liệt kê container chính; các service mở rộng (CRM, HRM, ML, Messaging, Inventory) và nhóm quan sát xem các mục tương ứng.
+- **Mạng:** một Docker network nội bộ (`internal-net`) chứa toàn bộ service + DB. Chỉ `web` và `gateway` expose port nghiệp vụ ra host; 5 service nghiệp vụ còn lại (IAM, Project-Task, Document, Notification, Analytics) **không map port ra host** trong cấu hình mặc định — chỉ giao tiếp qua `internal-net`, kết hợp với xác thực `x-internal-secret` ở §6 để chống truy cập trực tiếp bỏ qua Gateway (điều chỉnh 21/07/2026, sửa sai lệch so với bản đặc tả gốc). Các container hạ tầng (PostgreSQL, MinIO, Kafka) vẫn map port ra host **chỉ để phục vụ debug cục bộ trên máy phát triển** (rủi ro chấp nhận được vì đồ án chạy trên một máy đơn do sinh viên toàn quyền kiểm soát); khi trình bày/bảo vệ trên môi trường có thể truy cập từ bên ngoài, các port này nên được gỡ bỏ hoặc chặn qua firewall.
+- Các service có CSDL chờ `postgres` healthy (kiểm tra qua TCP, chỉ đạt sau khi script khởi tạo tạo xong mọi database); `document-service` chờ thêm job một lần `minio-init` (tạo bucket).
+- **Volume:** `postgres-data` (mọi database), `minio-data`, `kafka-data` để dữ liệu tồn tại qua các lần `docker compose down/up`.
 - **Cấu hình:** biến môi trường qua file `.env` theo từng service (không hardcode secret trong image), bao gồm `INTERNAL_SHARED_SECRET` dùng chung giữa Gateway và các service (xem §6).
 
 ## 9. Bảo mật
@@ -338,8 +335,8 @@ Pipeline GitHub Actions (`.github/workflows/ci.yml`) chạy khi push/PR vào nh�
 4. Build Docker image cho từng service (không push registry — chỉ xác minh build thành công, do đồ án không có môi trường staging).
 
 **Bổ sung 29/11/2026:** bước 4 trước đây chỉ build 9 image (thiếu `messaging-service`, `inventory-service`,
-`ml-service` — ba service ra đời sau khi viết `ci.yml`); nay build đủ **12 image** của `docker compose`
-(9 service nghiệp vụ, Gateway, `ml-service`, `web`). Cả ba image mới đã build thử trên máy bằng đúng lệnh CI
+`ml-service` — ba service ra đời sau khi viết `ci.yml`); nay build đủ **13 image** của `docker compose`
+(10 service nghiệp vụ gồm cả `accounting-service`, Gateway, `ml-service`, `web`). Cả ba image mới đã build thử trên máy bằng đúng lệnh CI
 (`context: .`, `file: apps/<service>/Dockerfile`). Lint, typecheck, unit test của `messaging-service` và
 `inventory-service` vốn đã chạy ở bước 2–3; `ml-service` (Python) có job `pytest` riêng.
 
@@ -388,24 +385,46 @@ thủ công mỗi lần có tính năng mới.
 
 ## 14. Giới hạn đã biết & Hướng phát triển
 
-- **Outbox polling thay vì CDC thực thụ** — chấp nhận độ trễ vài giây trong MVP; nâng cấp Debezium là hướng phát triển rõ ràng. *(Cập nhật 25/10/2026: CDC Debezium đã triển khai cho `project-task-service` như chế độ tuỳ chọn, chỉ dùng cho demo ngắn — polling vẫn là mặc định, 5 service còn lại vẫn chỉ có polling; xem §26.)*
-- **Single Kafka broker** — không có replication/fault-tolerance thực sự; đủ cho mục đích minh họa kiến trúc trong đồ án.
-- ~~**Không có observability hạ tầng** (Prometheus/Grafana) trong MVP~~ — **đã triển khai 04/08/2026**, xem §15.
-- **Chưa có database-per-tenant** — mô hình shared-schema đơn giản hóa triển khai nhưng giới hạn khả năng cách ly dữ liệu ở mức doanh nghiệp lớn (chấp nhận được với quy mô SME).
-- **Chưa có forecasting/ML** trong Analytics — hiện chỉ dừng ở tổng hợp mô tả (descriptive analytics), dự báo xu hướng (predictive) là hướng mở rộng.
-- ~~**KPI theo phòng ban chưa triển khai**~~ — **đã triển khai 28/07/2026** đúng theo hướng khuyến nghị ban đầu (enrichment qua event, không gắn cứng `departmentId` lên `Project`) — xem §4.6.
-- ~~**`FileShare` chỉ mang tính hiển thị, chưa phải access-control thực sự**~~ — **đã nâng cấp thành access-control thực sự 28/07/2026** (xem §3.4/§6): opt-in theo từng thư mục, mặc định KHÔNG đổi hành vi dữ liệu đã có.
-- **(Bổ sung 28/07/2026) Việc tải lên tệp MỚI vào 1 thư mục hạn chế không tự kiểm tra quyền truy cập thư mục đó** — `POST /files/upload` chỉ kiểm tra `document:upload` (quyền chung), không kiểm tra `canAccessFolder()` như các thao tác khác (`findOne`, tải xuống, chia sẻ, xoá, tải phiên bản mới đều đã kiểm tra). Hệ quả: về lý thuyết, một thành viên biết trước UUID của 1 thư mục hạn chế (dù không thấy được thư mục đó trong danh sách) vẫn có thể tải file vào đó. Mức độ nghiêm trọng thấp (không đọc được dữ liệu người khác, chỉ "ghi mù" vào 1 thư mục không thấy được) — để trong phạm vi chấp nhận được của đợt bổ sung này, có thể siết chặt thêm ở đợt sau nếu cần.
-- **(Bổ sung 28/07/2026) Chia sẻ tệp cho MỘT PHÒNG BAN (`FileShare.sharedWithDepartmentId`) không phát sinh thông báo (notification)** — `DocumentSharedPayload` (`packages/common-dto`) chỉ định nghĩa `sharedWithUserId: string` (bắt buộc, đơn lẻ), chưa hỗ trợ "chia sẻ cho nhiều người trong 1 phòng ban cùng lúc". Quyền truy cập vẫn được cấp đúng (người trong phòng ban đó xem/tải được tệp bình thường) — chỉ riêng việc CHỦ ĐỘNG báo cho họ biết qua thông báo/WebSocket là chưa có; mở rộng `DocumentSharedPayload` + Notification Service để "quạt" 1 event thành nhiều thông báo (1 cho mỗi thành viên phòng ban) là hướng phát triển, ngoài phạm vi đợt bổ sung này.
-- **(Bổ sung 21/07/2026) Dọn dẹp object MinIO mồ côi** khi xóa thất bại (lỗi mạng giữa lúc xóa DB row và xóa object) hiện chỉ log cảnh báo, chưa có job đối soát (reconciliation) định kỳ — chấp nhận được ở quy mô demo.
-- ~~**Kafka consumer chưa có Dead Letter Queue**~~ — **đã triển khai 28/07/2026, xem §4.5** (topic `domain-events.dlq`, giới hạn 5 lần retry, lưu trữ + hiển thị qua `GET /api/v1/failed-events`).
-- **(Bổ sung 22/07/2026) `GET /analytics/task-trend` chưa loại trừ được task đã bị xóa cứng ở mức task** — 3 endpoint KPI khác (`/analytics/summary`, `/analytics/task-status-breakdown`, `/analytics/project-progress`) đã lọc `NOT EXISTS` với event `task.deleted`/`project.deleted` ở tầng câu truy vấn, nhưng `task-trend` đọc từ continuous aggregate (`daily_task_summary`/`weekly_project_progress`) vốn không còn giữ cột `task_id` sau khi đã tổng hợp — muốn loại trừ đúng cần định nghĩa lại continuous aggregate (một migration DB thực sự, ngoài phạm vi sửa lỗi ở tầng ứng dụng của đợt review này).
-- **(Bổ sung 22/07/2026) KPI "số task hoàn thành" có thể chênh nhẹ giữa `/analytics/summary` (đếm `DISTINCT task_id`, loại trừ task mở-lại-rồi-hoàn-thành-lại tính trùng) và các endpoint đọc từ continuous aggregate (đếm theo dòng sự kiện, không dedupe theo task)** — chấp nhận được với quy mô demo, ghi nhận lại để không nhầm là 2 nguồn dữ liệu phải luôn khớp tuyệt đối.
-- **(Bổ sung 22/07/2026) SPA (`apps/web`, phục vụ qua Nginx) chưa có `Content-Security-Policy`** — đã bổ sung `X-Frame-Options`/`X-Content-Type-Options`/`Referrer-Policy`/`server_tokens off`, nhưng CSP cần tinh chỉnh riêng cho bundle Vite (inline style/script, kết nối WebSocket `/ws/`) và xác minh qua trình duyệt thật trước khi bật — hoãn lại để tránh chỉnh mù (blind edit) làm hỏng ứng dụng.
-- **(Bổ sung 22/07/2026) Reactivate tài khoản (`PATCH /users/:id/reactivate`) và Archive dự án (`POST /projects/:id/archive`) không phát Outbox event** — `EVENT_TYPES` (`packages/common-dto`) chưa có `USER_REACTIVATED`/`PROJECT_ARCHIVED` tương ứng; thêm event type mới kéo theo cập nhật Notification/Analytics Service nên để ngoài phạm vi 2 fix này (đều thuộc nhóm ưu tiên Major/Minor của đợt review, không phải Critical).
-- **(Bổ sung 25/07/2026) `TasksService.assign()` (Project & Task) và `FilesService.share()` (Document) không xác minh `userId`/`sharedWithUserId` mục tiêu thuộc đúng `organizationId` của người gọi** — cả 2 service không có cơ chế gọi nội bộ sang IAM Service để tra cứu tổ chức của một user id (chưa tồn tại `HttpService`/API client nội bộ nào giữa các service trong toàn bộ codebase, xác minh qua rà soát mã nguồn). Mức độ nghiêm trọng thấp vì KHÔNG cấp quyền truy cập dữ liệu trái phép — mọi đường đọc dữ liệu vẫn tự kiểm tra lại `organizationId` độc lập; hệ quả thực tế chỉ là: (1) gán task cho một id không thuộc tổ chức sẽ không bao giờ hiện ở "task của tôi" cho bất kỳ ai; (2) chia sẻ tài liệu có thể kích hoạt notification tới một user id tuỳ ý ở tổ chức khác. Hướng khắc phục đúng đắn (thêm internal API tra cứu tổ chức của user) cần hạ tầng mới, ngoài phạm vi 1 đợt sửa lỗi.
-- **(Bổ sung 25/07/2026) Traffic nâng cấp WebSocket (`/ws/notifications`, `/ws/analytics`) không đi qua rate-limit của Gateway** — do được xử lý ở tầng `http.Server.on('upgrade', ...)` thay vì middleware Express thông thường (xem `apps/gateway/src/proxy/setup-gateway.ts:78`), nơi `createRateLimitMiddleware()` không bao giờ chạy được. Xác thực JWT cho đường này vẫn có (thực hiện ở tầng downstream qua Socket.IO handshake, không phải qua Gateway), chỉ riêng rate-limit là còn thiếu — ghi nhận là giới hạn đã biết, không phải thiếu sót vô tình.
-- **(Bổ sung 04/11/2026) Hạn chế của đợt nhân sự** — chưa có ca kíp (một lịch cho cả tổ chức), chưa có nghỉ nửa ngày, chưa thông báo Quản lý khi có đơn nghỉ mới, tính lương vẫn ngoài phạm vi; danh sách đầy đủ ở §30.9.
+Hiện trạng ngày 11/12/2026. Bản dành cho người dùng (kèm cảnh báo trước khi dùng thật) ở `README.md`, mục "Hạn chế
+và cảnh báo"; hạn chế riêng của từng phần nằm ở mục tương ứng (§26.8, §27.14, §28.12, §29.7, §33.9, §34.5).
+
+**Hạ tầng và kiến trúc**
+- Một Kafka broker, một server PostgreSQL chung (§34), mỗi service một bản; chưa có replication hay HA.
+- Rate-limit, bộ đệm và danh sách token bị thu hồi nằm trong bộ nhớ từng tiến trình (§34.2): không chạy được nhiều bản
+  một service; khoá tài khoản có hiệu lực chậm nhất khoảng 5 giây. `document-service` cũng giả định chạy một bản (job
+  lập chỉ mục RAG).
+- TypeORM `synchronize: true` ở các service NestJS, không có migration.
+- Shared-schema theo `organizationId`, chưa có database riêng cho từng doanh nghiệp.
+- Outbox polling là mặc định (trễ vài giây); CDC Debezium chỉ có cho `project-task-service` (§26).
+- Bật/tắt module áp dụng cho cả bản cài đặt, không theo từng tổ chức; lương chỉ ẩn được (§36.7).
+- Chưa có kiểm thử tải; số đo hiệu năng chỉ ở quy mô demo (§31.4).
+
+**Bảo mật**
+- Cổng 3000 của Gateway mở ra LAN cho ứng dụng di động; gọi thẳng cổng này thì giả được `X-Real-IP` để né
+  rate-limit theo IP (nginx của web ghi đè header này).
+- WebSocket (`/ws/notifications`, `/ws/analytics`) đi qua `http.Server.on('upgrade')` nên không qua rate-limit;
+  JWT vẫn được kiểm ở Socket.IO handshake.
+- Web chưa có Content-Security-Policy (đã có `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`).
+- `FilesService.share()` chưa kiểm người nhận cùng tổ chức (không lộ dữ liệu, chỉ lộ việc mã người dùng tồn tại);
+  chia sẻ cho cả phòng ban không tạo thông báo vì `DocumentSharedPayload` chỉ có một `sharedWithUserId`.
+- Embedding khuôn mặt chưa mã hoá trong `ml_db` (giai đoạn 6 của §27).
+- `departmentId` trong JWT cũ tối đa 15 phút sau khi đổi phòng ban.
+- Object MinIO mồ côi khi xoá lỗi giữa chừng, chưa có job đối soát.
+
+**Dữ liệu và phân tích**
+- `GET /analytics/task-trend` đọc continuous aggregate (không còn `task_id`) nên chưa loại task đã xoá cứng.
+- KPI "số task hoàn thành" có thể chênh giữa `/analytics/summary` (đếm `DISTINCT task_id`) và các endpoint đọc
+  continuous aggregate (đếm theo sự kiện).
+- Bảng tổng hợp được làm mới toàn bộ lúc khởi động; giao dịch nhập lùi quá 3 ngày chỉ hiện sau lần khởi động kế tiếp
+  (§31.7).
+- Biểu đồ theo phòng ban quét bảng sự kiện thô thay vì continuous aggregate.
+- Lưu trữ dự án (`POST /projects/:id/archive`) không phát sự kiện (`PROJECT_ARCHIVED` chưa có).
+- Dự báo và nhận xét: giới hạn ở §36.6.
+
+**Nghiệp vụ**
+- Kế toán: chưa có giá vốn và kho theo giá trị, tài sản cố định, tờ khai GTGT, hoá đơn điện tử (§35).
+- Một toạ độ văn phòng cho cả bản cài đặt (`OFFICE_LATITUDE`, `OFFICE_LONGITUDE`).
+- Quy tắc lương, thuế, bảo hiểm, ngày phép chưa được kế toán hay doanh nghiệp thật kiểm tra (§33.9).
 
 ## 15. Observability hạ tầng *(bổ sung 04/08/2026)*
 
@@ -466,9 +485,9 @@ Chấm công (check-in/out kèm ảnh chụp làm bằng chứng) và nghỉ ph�
 - **Lỗi thật phát hiện SỚM nhờ bài học từ CRM-lite (§16):** áp dụng ngay quy ước "mọi cột nullable kiểu chuỗi phải khai báo `type` tường minh" khi viết `Attendance`/`LeaveRequest` — không lặp lại lỗi `DataTypeNotSupportedError` đã gặp ở `Customer` entity, cả 2 entity mới khởi động healthy ngay từ lần build đầu tiên.
 - **Xác minh trực tiếp trên hệ thống thật (05/08/2026):** build+test toàn workspace sạch (8 test mới cho `hrm-service`: 3 cho `toGmt7DateString`, 5 cho `allowed-photo-mime-types`), `typecheck`/`lint` sạch. Rebuild toàn bộ stack — tất cả container healthy ngay từ lần build đầu (không có lỗi khởi động), Prometheus xác nhận 10/10 target `up` (thêm `hrm-service`). Luồng thật qua Gateway (ảnh JPEG thật, không phải file giả): check-in thành công → ảnh lưu đúng object key trong MinIO (xác nhận qua `mc ls` trực tiếp) → thử check-in lần 2 cùng ngày bị từ chối `400` đúng thông báo; lấy presigned URL xem ảnh → tải thành công (`200`, đúng `Content-Type: image/jpeg`); check-out thành công, thử check-out lần 2 bị từ chối; tạo 1 yêu cầu nghỉ phép → xuất hiện đúng trong danh sách "chờ duyệt" → duyệt thành công (`approverId`/`decidedAt` được gán) → thử quyết định lại bị từ chối `400`; xác nhận Notification Service tạo đúng 1 thông báo "Yêu cầu nghỉ phép đã được duyệt" qua toàn bộ pipeline Outbox → Kafka (`hrm.events`) → consumer. Thử tải lên 1 file giả mạo Content-Type `image/jpeg` (nội dung thật là văn bản thuần) → bị từ chối `400` đúng bởi kiểm tra magic-byte, xác nhận guardrail bảo mật hoạt động đúng. Tổ chức demo (được tạo trước khi permission HRM tồn tại) cần cấp thủ công `attendance:*`/`leave_request:*` cho Org Admin qua `PATCH /roles/:id/permissions` — cùng hành vi đã biết trước như CRM-lite (§16), không phải lỗi.
 
-## 18. Đa ngôn ngữ (i18n): Việt/Anh/Nhật *(bổ sung 20-21/08/2026)*
+## 18. Đa ngôn ngữ (i18n): Việt/Anh *(bổ sung 20-21/08/2026)*
 
-Toàn bộ giao diện `apps/web` (~101 file) và toàn bộ thông báo lỗi nghiệp vụ/validate của backend nay hỗ trợ 3 ngôn ngữ: Tiếng Việt (mặc định), English, 日本語. Đây là hạng mục lớn nhất tính tới thời điểm này, chia làm 2 nhánh kiến trúc độc lập (backend mã lỗi + frontend i18next) ghép lại qua đúng 1 điểm nối (`extractErrorMessage`, xem bên dưới).
+Toàn bộ giao diện `apps/web` (~101 file) và toàn bộ thông báo lỗi nghiệp vụ/validate của backend nay hỗ trợ 2 ngôn ngữ: Tiếng Việt (mặc định) và English. Tiếng Nhật từng có nhưng đã gỡ vì khách hàng mục tiêu (doanh nghiệp trong nước) không cần; ngôn ngữ đã lưu trong trình duyệt không còn hỗ trợ thì tự về tiếng Việt. Đây là hạng mục lớn nhất tính tới thời điểm này, chia làm 2 nhánh kiến trúc độc lập (backend mã lỗi + frontend i18next) ghép lại qua đúng 1 điểm nối (`extractErrorMessage`, xem bên dưới).
 
 ### 18.1 Backend — mã lỗi máy đọc được, cộng thêm (additive)
 
@@ -493,7 +512,7 @@ Trước đây mọi lỗi nghiệp vụ (`throw new XException('chuỗi tiếng
 ### 18.3 Xác minh trực tiếp trên hệ thống thật
 
 - Grep xác nhận 96/96 điểm throw sản xuất (loại trừ file `.spec.ts`) đều có `errorCode`, khớp đúng 1 ngoại lệ cố ý đã ghi ở 18.1; 6/6 điểm `sendErrorResponse` ở Gateway cũng vậy.
-- Script Node tự viết đối chiếu độc lập (không chỉ tin báo cáo của từng batch dịch) xác nhận cả 12 namespace: `vi`/`en`/`ja` khớp tuyệt đối tập key ở mọi cấp lồng nhau, mọi biến nội suy `{{...}}` khớp tên ở cả 3 ngôn ngữ — không thiếu/thừa key, không lệch placeholder.
+- Script Node tự viết đối chiếu độc lập (không chỉ tin báo cáo của từng batch dịch) xác nhận cả 12 namespace: `vi`/`en` khớp tuyệt đối tập key ở mọi cấp lồng nhau, mọi biến nội suy `{{...}}` khớp tên ở cả 3 ngôn ngữ — không thiếu/thừa key, không lệch placeholder.
 - **Bài học quan trọng nhất của đợt xác minh:** container Docker (`web` + 7 service + Gateway) được build từ Dockerfile (image tĩnh), KHÔNG mount live source — lượt kiểm tra Playwright/chụp ảnh ĐẦU TIÊN chạy trên image build TRƯỚC khi có bất kỳ thay đổi i18n nào (kể cả trước cả đợt sửa 5 báo cáo lỗi ngày 20/08/2026), nên "qua" một cách vô nghĩa. Phải `docker compose build` + `up -d` lại cả 9 image liên quan rồi lặp lại toàn bộ bước xác minh mới thực sự có giá trị — bài học chung cho mọi lần xác minh sau này trên stack Docker của đồ án, không riêng đợt i18n này.
 - **Lỗi thật thứ 2 phát hiện qua e2e trên image đã rebuild đúng:** `getByLabel('Mật khẩu')` trong `e2e/tests/helpers.ts`/`auth.spec.ts` trở nên mơ hồ — khớp CẢ ô nhập LẪN nút "Hiện mật khẩu" (tính năng thêm ngày 20/08/2026, xem đoạn dưới) vì Playwright so khớp theo chuỗi con không phân biệt hoa/thường trên toàn bộ accessible name, và "Mật khẩu" là chuỗi con của "Hiện mật khẩu". Sửa bằng `getByRole('textbox', {name: 'Mật khẩu'})` (lọc theo role trước, loại bỏ hoàn toàn nút khỏi tập khớp).
 - Chụp ảnh Playwright thật (không phải đọc code suy luận) qua ~13 màn hình đã đăng nhập + đăng nhập/đăng ký, cả EN lẫn JA: toàn bộ chrome giao diện dịch đúng, định dạng ngày/giờ đúng locale (`21/08/2026` so với `2026/08/21`), dữ liệu người dùng (tên dự án, nội dung thông báo) đúng như thiết kế KHÔNG bị dịch.
@@ -521,6 +540,10 @@ Hai hạng mục độc lập triển khai cùng đợt: (1) nhập nhân viên 
 
 ### 19.3 Layer 3 Anomaly Detection — `apps/ml-service` (Python đầu tiên của dự án)
 
+> Trạng thái hiện tại: trang Phân tích không còn nút quét; `ml-service` tự chạy Isolation Forest trong vòng dự báo nền
+> và gửi kết quả qua `ml.events` (§36.6). `POST /ml/anomalies` vẫn còn nhưng web không gọi nữa. `postgres-ml` đã gộp
+> vào server PostgreSQL chung (§34).
+
 - **Service mới `apps/ml-service`** — FastAPI, Python 3.12, Postgres riêng `postgres-ml`/`ml_db` (cổng nội bộ 8000, đúng quy ước database-per-service). **Service Python đầu tiên** trong 1 repo thuần Node/NestJS — Dockerfile mirror đúng tinh thần multi-stage builder/runner của các service Node (không copy y hệt được vì khác hệ sinh thái gói: `pip install --user` thay vì `npm ci`), healthcheck dùng `python -c "import urllib.request..."` thay vì `curl`/`wget` (image `python:3.12-slim` tối giản, không có sẵn 2 lệnh đó).
 - **Tự xây read-model riêng qua Kafka** (`aiokafka`, KHÔNG đọc DB của service khác) — subscribe 3 topic có sẵn (`iam.events`, `project-task.events`, `hrm.events`), ghi vào 4 bảng thô của chính service này: `dim_user`, `dim_department_manager` (mirror 2 bảng cùng tên bên Analytics Service, phục vụ scoping theo phòng ban), `fact_task_events`, `fact_attendance`. Đơn giản hoá có chủ đích so với `KafkaConsumerService` bên Node: KHÔNG xây pipeline DLQ riêng (chỉ log+bỏ qua dữ liệu lỗi, backoff+tự kết nối lại khi mất kết nối Kafka) — service rủi ro/công sức cao nhất đợt này, chấp nhận đánh đổi này cho phiên bản đầu tiên.
 - **`POST /ml/anomalies?range=7d|30d|quarter`** (theo yêu cầu bấm nút, không tự động — mirror UX "Tạo tóm tắt báo cáo" đã có) — tổng hợp feature theo từng nhân viên (`completionRate`, `overdueTasks`, `attendanceRate` — tỷ lệ chấm công là XẤP XỈ, chia số ngày có check-in cho số ngày lịch của range, không loại trừ cuối tuần/ngày lễ vì ml-service không có dữ liệu Lịch công ty riêng) từ chính fact table của nó, chuẩn hoá (`StandardScaler`) rồi chạy `IsolationForest`. **Quyết định kỹ thuật quan trọng phát hiện qua viết test:** `contamination='auto'` (ngưỡng cố định trên decision_function, không phải "top N%") được XÁC MINH THỰC TẾ flag tới 25-44% nhân viên trên dữ liệu nhiễu gaussian thuần (không có bất thường rõ rệt nào) — đổi sang `contamination=0.1` (tỷ lệ cố định 10%) để có kết quả dự đoán được/kiểm soát được, đúng mục đích "làm nổi bật một số ít trường hợp đáng chú ý" của 1 dashboard cảnh báo.
@@ -531,9 +554,12 @@ Hai hạng mục độc lập triển khai cùng đợt: (1) nhập nhân viên 
 
 ### 19.4 Layer 5 Recommendation Engine — mở rộng "Nhận xét AI" (`apps/analytics-service/src/ai-insights`)
 
+> Trạng thái hiện tại: `actionPlan` vẫn được sinh, nhưng trong bản nhận xét chạy nền (§36.6), không qua route
+> `POST /analytics/ai-insights` nữa.
+
 - Tận dụng nguyên vẹn pipeline có sẵn (`AiInsightsService`, `callGemini()`/`callGroq()`, nguyên tắc "AI không bao giờ tự tính số liệu") — không xây lại. **`POST /analytics/ai-insights`** (route MỚI, `GET /analytics/ai-insights` cũ giữ nguyên 100% không đổi) nhận thêm `anomalies` (kết quả từ `POST /ml/anomalies` mà FRONTEND đã tự gọi trước đó — Analytics Service không tự gọi HTTP sang ml-service, đúng quy ước database-per-service) để làm giàu prompt, yêu cầu AI bổ sung trường tuỳ chọn `actionPlan` (`action`/`priority`/`reason`/`expectedEffect`/`effort`) cho các insight có liên hệ hợp lý.
 - **Cố ý bỏ `userId` khỏi dữ liệu bất thường gửi vào prompt** (`AnomalyInput`, chỉ giữ `metrics`/`topDeviation`) — AI chỉ nhận bối cảnh tổng quan (bao nhiêu trường hợp, lệch chỉ số gì), không tiếp xúc danh tính cụ thể, giữ đúng nguyên tắc AI không xử lý dữ liệu cá nhân chi tiết ngoài mức cần thiết.
-- Request kèm `anomalies` không rỗng CHỦ ĐỊNH bỏ qua cache Redis 30 phút (cả đọc lẫn ghi) — đây là đường gọi "làm giàu" theo yêu cầu ngay sau 1 lần quét Anomaly Detection mới, không nên trả về/ghi đè 1 kết quả đã cache từ lần gọi không có bối cảnh bất thường.
+- Request kèm `anomalies` không rỗng CHỦ ĐỊNH bỏ qua cache 30 phút (cả đọc lẫn ghi) — đây là đường gọi "làm giàu" theo yêu cầu ngay sau 1 lần quét Anomaly Detection mới, không nên trả về/ghi đè 1 kết quả đã cache từ lần gọi không có bối cảnh bất thường.
 - `parseInsightsJson()` lọc riêng `actionPlan` (không hợp lệ → `null`, không huỷ hoại cả insight nếu các trường còn lại severity/headline/detail vẫn hợp lệ) — mirror đúng nguyên tắc "lọc từng phần tử không hợp lệ, không ném lỗi cả mảng" đã có.
 - **Frontend:** `AiInsightCard.tsx` thêm khối "Kế hoạch hành động" (badge mức ưu tiên cao/vừa/thấp) hiển thị dưới khối gợi ý cũ, chỉ xuất hiện khi `actionPlan !== null`.
 
@@ -599,7 +625,7 @@ ngang hàng, không phải quản trị), `message:manage_group` (chỉ Org Admi
 ### 20.3 Thời gian thực
 
 `MessagingGateway` mirror đúng `notifications.gateway.ts`: xác thực JWT thủ công lúc handshake,
-kiểm tra blacklist Redis (fail-open). Mỗi client join phòng `user:<id>`; join thêm
+kiểm tra danh sách tài khoản bị thu hồi (§34.2). Mỗi client join phòng `user:<id>`; join thêm
 `conversation:<id>` khi mở đúng cửa sổ chat đó (`joinConversation`/`leaveConversation`, có kiểm
 tra là thành viên thật trước khi cho join). Gửi tin → phát `message:new` tới cả 2 loại phòng trên
 (không theo dõi trạng thái "đang mở hay không", đơn giản hơn — client tự khử trùng lặp theo id).
@@ -994,17 +1020,20 @@ là nơi DUY NHẤT biết đúng "ai được xem tài liệu này". Chatbot kh
   trước khi giải nén — từ chối nếu tổng dung lượng giải nén > 30MB (chống "zip bomb"). PDF quét ảnh
   (không có lớp chữ) cho 0 đoạn — giới hạn đã biết.
 - **Chia đoạn:** ~800 ký tự, chồng lấn 100 ký tự, ưu tiên cắt ở ranh giới đoạn/câu/từ.
-- **Nhúng:** Gemini `gemini-embedding-001` (768 chiều), dùng chung `GEMINI_API_KEY` — `text-embedding-004`
-  trong kế hoạch đã bị Google ngừng (404). Thiếu API key là trạng thái HỢP LỆ: service vẫn chạy, chỉ tắt
-  RAG (tìm kiếm trả `ragEnabled: false`).
+- **Nhúng:** model cục bộ `multilingual-e5-small` (int8, 384 chiều) chạy trong `ml-service`, không cần khoá AI.
+  `document-service` gọi `POST /api/v1/internal/embeddings` (header `x-internal-secret`), lô 16 đoạn, câu hỏi hết
+  hạn sau 8 giây, tài liệu sau 60 giây. Đây là ngoại lệ duy nhất của quy ước "service chỉ giao tiếp qua Kafka": câu
+  hỏi tìm kiếm cần vector ngay trong lúc chat bot chờ, không đợi được vòng sự kiện. Chi tiết model: §36.6.
+- **Đổi model:** mỗi tệp lưu `rag_embedding_model` (mã model lúc nhúng). Mã model của `ml-service` khác mã đã lưu
+  thì job tự lập chỉ mục lại tệp đó; trong lúc chờ, tìm kiếm chỉ dùng đoạn của đúng model hiện tại.
 - **Job lập chỉ mục:** chạy mỗi 10 giây, tối đa 3 tệp/lượt, tuần tự từng tệp, không bao giờ chặn luồng
   tải lên. Tiến độ theo dõi bằng 2 cột ẩn trên `file_metas`: `rag_indexed_version` (phiên bản đã lập
   chỉ mục) và `rag_extract_attempt_version` (đánh dấu TRƯỚC khi trích xuất — nếu service sập/OOM giữa
   chừng, lần khởi động sau bỏ qua phiên bản đó thay vì lặp vô hạn). Tệp hỏng được đánh dấu "đã lập
-  chỉ mục, 0 đoạn" (không thử lại mãi). Lỗi Gemini (sai key/hết hạn ngạch) tạm dừng cả job, bắt đầu
-  60 giây và nhân đôi tới tối đa 30 phút.
+  chỉ mục, 0 đoạn" (không thử lại mãi). Lỗi của cả `ml-service` (đang tắt hoặc khởi động lại, thiếu model,
+  sai bí mật nội bộ, hết thời gian chờ) tạm dừng cả job, bắt đầu 60 giây và nhân đôi tới tối đa 30 phút.
 - **Tìm kiếm `POST /api/v1/files/search-chunks`** `{query, topK?}` (quyền `document:view`): nhúng câu
-  hỏi (hết hạn sau 8 giây), lọc tệp người gọi được mở rồi mới xếp hạng, bỏ kết quả có điểm < 0.6, trả
+  hỏi (hết hạn sau 8 giây), lọc tệp người gọi được mở rồi mới xếp hạng, bỏ kết quả có điểm < 0,85, trả
   `{ragEnabled, results:[{fileId,fileName,content,score}]}`. Câu hỏi chỉ có khoảng trắng bị từ chối 400.
 - **Phân quyền thư mục lồng nhau (sửa cùng đợt):** kiểm thử phát hiện thư mục con thường nằm trong
   thư mục `restricted` trước đây mở cho mọi người (mã chỉ xét thư mục trực tiếp chứa tệp) — RAG làm
@@ -1033,8 +1062,9 @@ tương ứng.
 
 ### 23.5 Model AI và giới hạn vòng lặp
 
-- **Sinh câu trả lời:** mặc định Gemini `gemini-flash-lite-latest` (đo sống 1–2 giây/lượt; bản
-  `gemini-flash-latest` mất > 40 giây), dự phòng Groq. Không tự train gì — model có sẵn gọi qua API.
+- **Sinh câu trả lời:** thử lần lượt các nhà cung cấp có khoá theo `LLM_PROVIDER_ORDER` (§36.6); với Gemini, chat
+  bot dùng `CHATBOT_GEMINI_MODEL` (mặc định `gemini-flash-lite-latest`, đo sống 1–2 giây/lượt; bản
+  `gemini-flash-latest` mất > 40 giây). Không có khoá nào thì chat bot tắt.
 - **Giới hạn:** tối đa 4 vòng gọi tool, 4 tool/vòng; mỗi lượt gọi LLM ≤ 15 giây, mỗi tool ≤ 10 giây,
   tổng ≤ 45 giây/câu hỏi. Kết quả tool cắt còn 6.000 ký tự. Lịch sử đưa vào prompt: 10 tin gần nhất,
   mỗi tin ≤ 2.000 ký tự.
@@ -1065,7 +1095,7 @@ tương ứng.
 - Nút gửi khoá trong lúc chờ trả lời (bấm đúp nhanh vẫn chỉ gửi 1 lần). Esc đóng panel; đóng panel
   không mất hội thoại, kể cả khi đang chờ trả lời. Không streaming token (tool-calling nhiều bước).
 - Lớp hiển thị: trên nội dung trang, dưới Topbar/menu/modal/toast; toast tự dời để không che panel.
-- i18n namespace mới `chatbot.json` (vi/en/ja) + 6 mã lỗi mới trong `errors.json`.
+- i18n namespace mới `chatbot.json` (vi/en) + 6 mã lỗi mới trong `errors.json`.
 
 ### 23.8 Kiểm thử chéo và các lỗi đã vá (24/10/2026)
 
@@ -1098,9 +1128,10 @@ không lộ, `get_my_tasks` khớp đúng dữ liệu DB, ranh giới hạn ng�
 tiếng Nhật/emoji, không lộ API key hay stack trace trong phản hồi/log.
 
 **Giới hạn đã biết (chưa xử lý):**
-- Lập chỉ mục và chatbot dùng chung hạn ngạch Gemini miễn phí; mỗi đoạn trong 1 lô nhúng tính là 1
-  request — 1 tệp lớn tốn tới 100 request. (Đã thêm 24/10/2026 sau rà soát cuối: tìm kiếm giới hạn 40 lần/10 phút/người dùng, vượt trần trả `429 DOCUMENT_SEARCH_RATE_LIMITED`, vì API key Gemini dùng chung cho toàn nền tảng.)
-- Ngưỡng liên quan 0,6 còn yếu: câu hỏi toàn emoji/chuỗi vô nghĩa vẫn đạt 0,60–0,64.
+- Tìm kiếm giới hạn 40 lần/10 phút/người dùng (`429 DOCUMENT_SEARCH_RATE_LIMITED`) để một người không chiếm hết
+  CPU của model nhúng dùng chung.
+- Ngưỡng liên quan 0,85 đo trên 22 tài liệu demo (điểm cosine của e5 dồn trong khoảng hẹp nên ngưỡng cao hơn bản
+  dùng Gemini trước đây); dữ liệu thật có thể cần chỉnh `MIN_RELEVANCE_SCORE`.
 - Sau khi tải phiên bản mới, tìm kiếm vẫn dùng văn bản cũ ~10 giây cho tới khi lập chỉ mục lại.
 - ~~Rate limit của Gateway tính các lệnh gọi tool theo IP container analytics + tổ chức~~ — **đã sửa
   24/10/2026**: Gateway nay đếm theo người dùng (§8), mỗi lệnh gọi tool mang JWT của người hỏi.
@@ -1281,7 +1312,7 @@ nằm trong luồng demo), chỉ tinh chỉnh hạ tầng. Các phương án đ�
 | Thành phần | Thay đổi | Nơi cấu hình |
 |---|---|---|
 | Máy ảo WSL2 | Giới hạn `memory=5GB`, `swap=4GB`, `autoMemoryReclaim=gradual` (trả page cache cho Windows khi rảnh) | `%USERPROFILE%\.wslconfig` (ngoài repo, áp dụng bằng `wsl --shutdown`) |
-| MongoDB | `--wiredTigerCacheSizeGB 0.25`, `mem_limit: 640m` | `infra/docker-compose.yml` |
+| MongoDB | Đã bỏ khỏi hệ thống (§34) | — |
 | Kafka | `KAFKA_HEAP_OPTS=-Xms256m -Xmx384m`, `mem_limit: 768m` | `infra/docker-compose.yml` |
 | ml-service | `mem_limit: 1g` | `infra/docker-compose.yml` |
 | Prometheus, Alertmanager, kafka-exporter, Grafana | Chuyển sang `profiles: ["observability"]` — không chạy mặc định, bật bằng `docker compose --profile observability up -d` | `infra/docker-compose.yml` |
@@ -1954,7 +1985,7 @@ cả hai; GĐ 4 cần GĐ 3. Lệnh nặng chạy tuần tự qua 1 khoá dùng 
    động (`backfillDefaultRoles()`, idempotent).
 5. Đổi mật khẩu ở Hồ sơ là giả lập → `PATCH /users/me/password` thật (kiểm tra mật khẩu hiện tại, thu hồi mọi
    refresh token).
-6. Kích hoạt lại tài khoản vẫn 401 → `reactivate()` xoá khoá `blacklist:user:<id>` trong Redis.
+6. Kích hoạt lại tài khoản vẫn 401 → `reactivate()` xoá bản ghi thu hồi của tài khoản (nay là bảng `revoked_users`, §34).
 7. UX trình nhập: dòng trùng chỉ đánh lỗi từ dòng thứ 2, ô ảnh dòng lỗi không treo "Đang kiểm tra…", nút
    báo cáo lỗi chỉ hiện khi có lỗi.
 8. Ảnh mẫu CI là ảnh đã vẽ khung → đổi ảnh (bảng trên).
@@ -2568,182 +2599,725 @@ vượt giới hạn 300 request/phút/người dùng (có chủ đích). Test c
 mới) thì cả 4 đều gom theo giờ Việt Nam. Đổi trên máy demo cần `DROP` và tạo lại 3 view (dữ liệu tính lại từ bảng gốc) —
 không làm trước buổi bảo vệ để giữ nguyên dữ liệu demo.
 
-## Lịch sử thay đổi tài liệu
+## 32. Vai trò theo phạm vi dữ liệu, cây phòng ban, vai trò tự tạo, bản demo tách riêng *(08/12/2026)*
 
-- **18/07/2026** — Khởi tạo tài liệu `Technical_Spec.md`: xác định kiến trúc tổng thể, tech stack, chi tiết 6 service MVP, event-driven design (Outbox + Kafka), schema DB tổng quan, AuthN/AuthZ, quy ước API, hạ tầng Docker, bảo mật, kiểm thử, CI/CD, NFR, cấu trúc repo và giới hạn/hướng phát triển.
-- **21/07/2026** — Cập nhật sau đợt code review toàn diện (vai trò giảng viên phản biện) trên bản build MVP hoàn chỉnh:
-  - §3.3: bổ sung entity `TaskStatusHistory`, event `task.deleted`/`project.deleted`.
-  - §3.4: bucket MinIO chuyển sang **private** (bỏ anonymous download); làm rõ `FileShare` trong MVP chỉ mang tính hiển thị, không phải access-control.
-  - §3.5: bổ sung trường `eventId` (unique) vào schema `notifications` để đảm bảo idempotency, khớp với yêu cầu ở §4.1.
-  - §4.1: mở rộng yêu cầu idempotent-by-`eventId` cho mọi consumer (không chỉ Analytics).
-  - §4.4: sửa mô tả rollup — dùng `add_continuous_aggregate_policy` nội tại của TimescaleDB thay vì cron job tầng ứng dụng (khớp với thiết kế thực tế, bền hơn qua restart).
-  - §5: ghi chú `Project`/`Task` không có `departmentId` — KPI theo phòng ban ngoài phạm vi MVP.
-  - §6: bổ sung xác thực nội bộ Gateway→Service bằng `x-internal-secret`, cơ chế thu hồi access token qua Redis khi deactivate, refresh token chuyển sang httpOnly cookie, và yêu cầu RBAC guard phải áp dụng cho cả endpoint GET.
-  - §8: sửa quy tắc mạng — chỉ `web`/`gateway` expose port nghiệp vụ ra host; 5 service nghiệp vụ còn lại chỉ giao tiếp qua `internal-net`.
-  - §14: bổ sung 4 giới hạn đã biết phát hiện qua review (KPI phòng ban, FileShare hiển thị-only, MinIO orphan cleanup, Kafka DLQ).
-  - Chi tiết đầy đủ của đợt review (danh sách lỗi theo mức độ nghiêm trọng, file:line, kịch bản tái hiện) được lưu trong lịch sử làm việc giữa sinh viên và trợ lý AI ngày 21/07/2026; không tạo file riêng để tránh trùng lặp nội dung với tài liệu này.
-  - **Bổ sung sau khi rebuild và kiểm thử toàn bộ stack (cùng ngày 21/07/2026):** phát hiện thêm 2 lỗi không nằm trong danh sách review ban đầu (do chỉ lộ ra khi chạy thật, không thấy được qua đọc code) — đã sửa luôn: (1) Document Service dùng chung một endpoint MinIO cho cả thao tác nội bộ (`minio:9000`) lẫn ký presigned download URL, khiến link tải file không thể phân giải được từ trình duyệt thật; tách riêng biến môi trường `MINIO_PUBLIC_ENDPOINT`/`MINIO_PUBLIC_PORT` (mặc định `localhost:9010`, khớp cổng host đã map) chỉ dùng để ký URL tải xuống. (2) Healthcheck của container `web` (`wget http://localhost:80/`) bị phân giải nhầm sang `::1` (IPv6) trong khi Nginx chỉ lắng nghe IPv4, gây báo "unhealthy" giả dù ứng dụng hoạt động bình thường; sửa bằng cách trỏ thẳng `127.0.0.1` thay vì `localhost`.
-- **22/07/2026** — Sửa 4 lỗi phát hiện qua kiểm thử thật của người dùng trên bản build đã rebuild (không phải lỗi thiết kế, không đổi hành vi đã đặc tả — chỉ ghi nhận lại để có dấu vết sửa lỗi):
-  - `packages/common-dto` `PaginationQueryDto.limit`: nâng trần `@Max(100)` → `@Max(500)` — nhiều màn hình frontend (danh sách dự án/nhân viên/công việc/thư mục/tệp, picker chọn người phụ trách) chủ động gọi `limit=200`/`500` để lấy toàn bộ dữ liệu 1 lần (quy mô SME ~10-200 nhân sự, xem General_idea.md §7); trần cũ khiến các request này bị từ chối ngay với `400 Bad Request` trước khi chạm tới tầng nghiệp vụ.
-  - IAM `GET /roles`: bổ sung field `permissionKeys: string[]` (suy ra từ quan hệ `permissions`) vào response — trước đó chỉ trả về `permissions: Permission[]`, không khớp với field frontend đọc để vẽ ma trận Vai trò & Phân quyền (Wireframe.md §8), gây `TypeError` sập toàn bộ trang khi vào mục Quản trị > Vai trò.
-  - Notification Service: bật `toJSON.virtuals` cho Mongoose schema để response có field `id` (không chỉ `_id`) — thiếu field này khiến "đánh dấu đã đọc" cho từng thông báo riêng lẻ luôn gọi API với `id=undefined` (trong khi "đánh dấu tất cả đã đọc" không cần id nên vẫn hoạt động bình thường).
-  - Frontend `fetchFolders()`: sửa giả định sai về hình dạng response của `GET /folders` (endpoint này trả về mảng thô, không bọc trong `{data, meta}` như các endpoint có phân trang khác) — dùng lại tiện ích `unwrapList()` đã có sẵn trong codebase thay vì giả định cứng.
-- **22/07/2026 (bổ sung)** — Sau khi rebuild với 4 bản sửa ở trên, trang Tài liệu vẫn không hiển thị thư mục/tệp. Kiểm thử trực tiếp qua API (curl qua Gateway, mô phỏng lại đúng logic frontend bằng script Node độc lập) xác nhận API trả dữ liệu đúng, nhưng lộ ra 2 lỗi *lệch hợp đồng field name* giữa Document Service và frontend — tồn tại từ trước, không liên quan tới 4 lỗi đã sửa cùng ngày, chỉ vô tình chưa bị phát hiện vì dữ liệu mẫu ban đầu toàn nằm ở cấp gốc (`parentFolderId: null`):
-  - Thư mục: backend dùng field `parentFolderId`, frontend (kiểu `Folder`, `DocumentsPage.tsx`, `NewFolderModal.tsx`) đọc/ghi field `parentId` — khiến cây thư mục con và breadcrumb không bao giờ khớp (`f.parentId` luôn `undefined`), và tạo thư mục con bên trong một thư mục khác luôn bị đẩy nhầm ra cấp gốc do body `POST /folders` thiếu field `parentFolderId` mà DTO backend yêu cầu.
-  - Tệp: backend dùng `fileName`/`sizeBytes`/`currentVersion`, frontend (kiểu `FileItem`) đọc `name`/`size`/`version` — khiến bảng tệp hiển thị tên rỗng, kích thước rỗng, luôn "v1".
-  - Sửa bằng cách thêm lớp chuẩn hoá (`mapFolder`/`mapFile`/`mapFileVersion`) trong `apps/web/src/features/documents/api.ts` — quy ước response thô của backend về đúng model frontend đã dùng ở các component (`FolderGrid`, `FileTable`, `VersionHistoryModal`...), không đổi field name ở tầng backend (đã đúng theo entity `Folder.parentFolderId`/`FileMeta.fileName` từ đầu) để tránh phá vỡ các consumer nội bộ khác.
-  - Phát hiện thêm (không phải nguyên nhân của lỗi trên, nhưng cùng đợt rà soát): 4/5 service nghiệp vụ nội bộ (Document, Notification, Project & Task, Analytics) gọi `app.enableCors()` không tham số → mặc định phát `Access-Control-Allow-Origin: *`; header này bị `http-proxy-middleware` của Gateway chuyển tiếp nguyên vẹn, kết hợp với `Access-Control-Allow-Credentials: true` của Gateway thành tổ hợp **vi phạm Fetch/CORS spec** (đã ghi chú ngay trong code `apps/web/src/lib/api-client.ts` rằng không được dùng wildcard cùng credentials) — vô hại với triển khai hiện tại (trình duyệt gọi qua Nginx cùng-origin nên trình duyệt không áp dụng kiểm tra CORS) nhưng sẽ phá vỡ CORS thật khi chạy chế độ dev (Vite, khác origin). Đã gỡ `enableCors()` khỏi 4 service này — chỉ Gateway (đã cấu hình đúng whitelist qua `CORS_ORIGIN`) mới xử lý CORS, đúng nguyên tắc "Gateway là origin duy nhất trình duyệt giao tiếp trực tiếp" đã nêu ở §9.
-- **22/07/2026 (bổ sung lần 2)** — Kiểm thử tiếp trên bản build đã sửa, phát hiện 4 vấn đề mới (3 lỗi + 1 yêu cầu bổ sung tính năng, xem Wireframe.md §2/§5/§11 để biết mô tả UI đầy đủ):
-  - **Menu tuỳ chọn tệp không hiện gì khi bấm:** nguyên nhân gốc là component dùng chung `Dropdown` (`apps/web/src/components/ui/Dropdown.tsx`) định vị panel bằng `position: absolute` bên trong DOM cha; khi cha là `Table` (component dùng chung ở nhiều trang: `FileTable`, `MembersPage`, `DepartmentsPage`...) có `md:overflow-x-auto`, theo CSS spec việc đặt `overflow-x` khác `visible` ép `overflow-y` tính toán thành `auto` — panel dropdown (nằm ngoài luồng bình thường nên không được tính vào chiều cao phần tử cha) bị chính khung bảng chứa nó cắt mất, dù state vẫn "mở". Sửa bằng cách đưa panel ra ngoài qua React Portal tới `document.body` (cùng kỹ thuật `createPortal` đã dùng ở `Modal.tsx`) và tự tính vị trí bằng `getBoundingClientRect()` của nút kích hoạt — áp dụng chung cho MỌI nơi dùng `Dropdown`, không chỉ riêng bảng tệp.
-  - **Mở và đọc tệp trực tiếp trên web:** trước đó chỉ có 1 hành động "Tải xuống", hành vi mở-hay-tải phụ thuộc "tình cờ" vào `Content-Type` vì presigned URL của MinIO chưa từng đặt `Content-Disposition`. Bổ sung tham số `respHeaders` cho `MinioService.presignedGetObject()` (dùng tham số override chuẩn `response-content-disposition` của S3 GetObject — được đưa vào chữ ký nên không thể giả mạo phía client) và query `?disposition=inline|attachment` trên `GET /files/:id/download` (`files.controller.ts`/`files.service.ts`, hàm dựng header mới `files/utils/content-disposition.util.ts`, có `filename*` theo RFC 5987 cho tên tệp tiếng Việt). Frontend (`FileTable.tsx`) tách 2 hành động rõ ràng: click tên tệp hoặc mục "Xem tệp" → `disposition=inline` (mở tab mới, trình duyệt tự render PDF/ảnh/text); mục "Tải xuống" → `disposition=attachment` (luôn ép hộp thoại Lưu tệp).
-  - **Nút Back trình duyệt thoát hẳn khỏi trang Tài liệu thay vì lùi 1 cấp thư mục:** `DocumentsPage.tsx` trước đó giữ `currentFolderId` bằng `useState` nội bộ — mỗi lần vào 1 thư mục chỉ đổi state React, KHÔNG tạo history entry nào, nên nút Back của trình duyệt bỏ qua toàn bộ quá trình "đi sâu vào thư mục" và thoát thẳng ra trang trước đó người dùng đã vào Documents. Sửa bằng cách chuyển `currentFolderId` sang query param `?folderId=` qua `useSearchParams` (react-router-dom v6, `setSearchParams` mặc định PUSH 1 history entry mới) — Back/Forward giờ lùi/tới đúng từng cấp thư mục, đồng thời cho phép chia sẻ link trực tiếp tới 1 thư mục.
-  - **Thanh tìm kiếm không hoạt động:** ô tìm kiếm trên Topbar trước đó là `<input>` tĩnh, không `onChange`, có sẵn `title="Tính năng tìm kiếm tổng hợp sẽ sớm ra mắt"` — chưa từng được nối với bất kỳ nguồn dữ liệu nào (khác với ô tìm kiếm trong trang Dự án, vốn đã hoạt động thật qua tham số `search` lọc server-side bằng `ILike`). Xây `useGlobalSearch()` (`apps/web/src/features/search/useGlobalSearch.ts`) tái sử dụng các query "lấy toàn bộ 1 lần" đã có sẵn và đang được cache bởi các trang khác (danh sách dự án/công việc/thành viên, thư mục cấp gốc) — lọc so khớp chuỗi con không phân biệt hoa/thường hoàn toàn ở client, debounce 300ms, không thêm endpoint tìm kiếm mới ở service nào. Giới hạn đã biết: chỉ tìm theo tên thư mục cấp gốc, chưa tìm theo tên tệp/nội dung bên trong thư mục con (Document Service chưa có endpoint liệt kê toàn bộ tệp xuyên thư mục để phục vụ việc này).
-  - **Trang Hồ sơ cá nhân (tính năng mới):** trước đó mục "Hồ sơ cá nhân" trong menu user ở Topbar bị khoá cứng (`disabled`) và không có route `/profile` nào tồn tại. Bổ sung `apps/web/src/features/profile/` (route `/profile`), lấy dữ liệu qua `GET /users/:id` (IAM Service — endpoint đã tồn tại sẵn, không yêu cầu quyền quản trị, mọi thành viên tự xem được chính mình) join với `GET /departments` để hiện tên phòng ban. Cố ý **không** thêm field mới ngoài entity `User` hiện có (`fullName`, `email`, `departmentId`, `roles`, `isActive`, `createdAt`) — chưa có avatar ảnh thật/số điện thoại/tiểu sử trong phạm vi MVP; dữ liệu hiển thị là dữ liệu thật của tổ chức demo đã tạo qua `npm run seed`, không phải field bịa đặt. Trang chỉ-đọc — đổi phòng ban/vai trò vẫn thực hiện ở Quản trị > Thành viên (yêu cầu quyền `user:manage`) để tránh trùng lặp logic phân quyền.
-- **22/07/2026 (review toàn dự án)** — Thực hiện một đợt walkthrough toàn bộ dự án (vai trò giảng viên phản biện, đúng quy ước ClaudeRule.md mục 6), độc lập với các báo cáo lỗi cụ thể trước đó — 7 hướng rà soát song song (IAM, Project & Task, Document, Notification + Analytics, Gateway + gói dùng chung + hạ tầng, Frontend, và một hướng rà soát xuyên suốt kiến trúc/quy trình làm việc), đối chiếu trực tiếp với mã nguồn hiện tại và toàn bộ `Doc/`. Sau khi trình bày phát hiện, sửa theo đúng thứ tự mức độ nghiêm trọng rồi mới cập nhật tài liệu — mục này ghi lại toàn bộ các lỗi đã sửa (194/194 test qua trên toàn bộ workspace sau khi gộp, không có xung đột giữa các nhóm sửa lỗi chạy song song).
+Trước đây phạm vi dữ liệu suy ra từ quyền của từng module: có `USER_MANAGE` thì thấy cả tổ chức, có quyền duyệt của
+module thì thấy phòng mình, còn lại chỉ thấy của mình. Cách này không có chỗ cho Giám đốc (thấy hết nhưng không quản
+trị người dùng) hay Kế toán (thấy cả công ty nhưng chỉ ở vài module). Phòng ban cũng chỉ có một cấp.
 
-  **Lỗi mức Nghiêm trọng (Critical):**
-  - **IAM — Đăng xuất không thực sự thu hồi phiên:** `AuthController.logout()` trước đó đọc refresh token từ `@Body()`, nhưng từ khi refresh token chuyển sang httpOnly cookie (21/07/2026) frontend không còn giữ token thật để gửi trong body — nó gửi 1 chuỗi placeholder không bí mật, khiến `verifyAsync()` luôn thất bại, bị bắt lỗi và coi như "đã đăng xuất" MÀ KHÔNG BAO GIỜ gọi tới `revokeRefreshToken()`. Kết quả: bấm "Đăng xuất" chỉ xoá cookie phía trình duyệt, phiên đăng nhập thật vẫn còn hiệu lực đủ 7 ngày. Sửa: đọc token từ cookie httpOnly giống hệt `refresh()`. Đồng thời sửa luôn 2 vấn đề liên quan lộ ra cùng lúc: cookie refresh token trước đó hardcode `secure: false` (nay suy ra từ `NODE_ENV`), và `/api/v1/auth/logout` chưa nằm trong `PUBLIC_GATEWAY_ROUTES` nên Gateway đòi access token còn hiệu lực trước khi cho qua — đúng lúc người dùng nhiều khả năng muốn đăng xuất nhất (access token 15 phút đã hết hạn) thì bị chặn ngay tại Gateway.
-  - **Project & Task — `GET /tasks` không bao giờ trả về người phụ trách:** `TasksService.findAll()` không nạp quan hệ `assignees` (không `eager`), khiến bảng Kanban và modal chi tiết công việc luôn nhận `assignees === undefined`, hiển thị "Chưa có ai được phân công" dù dữ liệu thật đã có — một tính năng cốt lõi của Kanban coi như chưa từng hoạt động ở màn hình danh sách. Sửa bằng 1 truy vấn gộp `TaskAssignee WHERE taskId IN (...)` cho cả trang kết quả (kỹ thuật batch giống `ProjectsService.computeProjectStats()`), thống nhất shape `assignees: { userId }[]` giữa `findAll()` và `findById()` (trước đó 2 endpoint dùng 2 field khác nhau: `assignees`/`assigneeIds`).
-  - **Project & Task — Tên người viết bình luận không bao giờ hiển thị:** entity trả về field `authorUserId`, frontend đọc `authorId` — cùng dạng lỗi lệch tên field đã gặp ở Document Service (`parentFolderId`/`fileName`) nhưng chưa được rà soát lại ở service khác sau lần sửa đầu tiên. Sửa bằng cách thêm field `authorId` (alias của `authorUserId`) vào response, giữ nguyên tên cột/entity nội bộ.
+### 32.1 Phạm vi dữ liệu gắn vào vai trò
 
-  **Lỗi mức Nghiêm trọng vừa (Major) — theo service:**
-  - **IAM:** race condition khi rotate refresh token (2 request đồng thời cùng 1 token có thể cùng thành công) — sửa bằng `DELETE ... RETURNING`/kiểm tra `affected` nguyên tử; kênh timing side-channel ở đăng nhập (email không tồn tại phản hồi nhanh hơn sai mật khẩu) — sửa bằng `bcrypt.compare` giả định trên nhánh không tìm thấy user; thiếu guard `RequirePermissions` trên `GET /roles`/`GET /roles/permissions` — đã thêm `ROLE_MANAGE`; `departmentId` khi mời/sửa người dùng không được xác minh thuộc đúng `organizationId` (khác với `roleIds` đã kiểm) — đã thêm kiểm tra; không có rào chắn tự-vô-hiệu-hoá tài khoản của chính mình và không có đường quay lại (`reactivate`) cho tài khoản đã bị vô hiệu hoá — đã thêm cả hai, kèm nút "Kích hoạt lại" mới ở Quản trị > Thành viên (`MembersPage.tsx`) để tính năng backend thực sự dùng được từ giao diện; `RolesService.updateRolePermissions` trả 500 thay vì 404 khi `roleId` sai — sửa; đăng ký email trùng do race hiếm gặp trả 500 thay vì 409 — sửa bằng bắt mã lỗi Postgres `23505`. Riêng `GET /users` (danh sách) và `GET /departments` **cố ý** không gắn permission quản trị sau khi xác nhận qua rà soát frontend rằng cả hai đang phục vụ nhiều màn hình không-phải-quản-trị cho MỌI nhân viên (xem §6 để biết lý do đầy đủ) — đây là điểm lệch có ghi chú rõ so với đề xuất ban đầu của đợt review, không phải bỏ sót.
-  - **Project & Task:** `ProjectsService.complete()`/`remove()` và `TasksService.remove()` có race condition đọc-rồi-ghi không khoá, có thể ghi trùng Outbox event khi 2 request đồng thời — sửa bằng khoá `pessimistic_write` + tái kiểm tra trạng thái sau khi khoá (đúng mẫu đã có sẵn ở `TasksService.updateStatus()`); xoá Project không phát `task.deleted` cho các Task bị xoá cascade theo (dù đây chính là lý do event này được thêm ngày 21/07/2026) — đã sửa, phát 1 event `task.deleted` cho mỗi Task bị cascade; `GET /projects/:id` thiếu `completionRate`/`memberCount` so với `GET /projects` — đã thống nhất. Bổ sung thêm (đánh giá là hoàn thiện tính năng dở dang, không phải lỗi độc lập): endpoint `POST /projects/:id/archive` (trạng thái `ARCHIVED` trước đó không route nào có thể đạt tới dù frontend đã có bộ lọc cho nó) và cột `dueDate` trên `Project` (trước đó bị `ValidationPipe({whitelist:true})` âm thầm loại bỏ dù frontend đã thu thập và hiển thị).
-  - **Document Service:** tên file gốc từ client không được làm sạch trước khi ghép vào object key MinIO/header `Content-Disposition` — thêm `sanitize-filename.util.ts` (loại bỏ `/`, `\`, chuỗi `..`, ký tự điều khiển, giới hạn độ dài, áp dụng nhất quán cho cả object key lẫn `FileMeta.fileName` lưu DB); race condition ở `uploadNewVersion` (đọc `currentVersion` không khoá, 2 lần tải phiên bản mới đồng thời có thể ghi đè cùng 1 object MinIO và trùng `versionNumber`) — sửa bằng khoá `pessimistic_write` trong transaction + ràng buộc `UNIQUE(fileId, versionNumber)`; `GET /folders` thiếu guard `DOCUMENT_VIEW` — đã thêm; MIME-type chỉ tin `Content-Type` client khai báo — đã bổ sung đối chiếu magic-byte thật của nội dung (xem §9); `folderId`/`parentFolderId` query param chưa validate UUID (lỗi 500 thay vì 400 với giá trị rác) — đã bọc DTO; hoàn thiện RFC 5987 cho `filename*=UTF-8''...` (thiếu mã hoá `! * ' ( )`) và ASCII fallback (thiếu strip `\`).
-  - **Analytics + Notification:** cả 2 event `task.deleted`/`project.deleted` (thêm 21/07/2026 với mục đích rõ ràng "để Analytics không đếm nhầm entity đã xoá cứng") **chưa từng được Analytics Service tiêu thụ** — task/project đã xoá vẫn bị đếm vĩnh viễn trong KPI; đã sửa ở tầng câu truy vấn (`NOT EXISTS` với event xoá) cho 3/4 endpoint KPI, còn 1 giới hạn đã biết ghi lại ở §14; cả 2 consumer (Kafka) trước đó không phân biệt được lỗi vĩnh viễn (payload sai định dạng) với lỗi tạm thời (DB down) — một message hỏng có thể làm kẹt cả partition mãi mãi, trái với hành vi §14 đã mô tả — đã thêm bước validate envelope + phân loại mã lỗi Mongo/Postgres cụ thể để log-và-bỏ-qua thay vì retry vô hạn; WebSocket real-time của Analytics phát trùng khi nhận event đã xử lý (Notification Service đã tránh được điều này, Analytics thì chưa) — sửa bằng `RETURNING` để biết chắc có dòng mới thật sự được ghi trước khi phát; cache Redis của `/analytics/summary` không có xử lý lỗi kết nối (biến 1 tối ưu cache thành phụ thuộc cứng) — đã bọc try/catch, lỗi thì tính lại từ TimescaleDB; `notification-service` thiếu đăng ký `PermissionsGuard` so với 4 service còn lại (vô hại hiện tại, chỉ là scaffolding lệch) — đã đồng bộ.
-  - **Gateway + gói dùng chung + hạ tầng:** `INTERNAL_SHARED_SECRET` (bí mật nội bộ Gateway↔Service) trước đó fail-open về giá trị hardcode nếu biến môi trường bị thiếu — nay ném lỗi ngay lúc khởi động khi `NODE_ENV=production` mà thiếu biến (đã xác minh cả 6 service đặt `NODE_ENV: production` trong `docker-compose.yml` nên đường ném lỗi này thực sự có hiệu lực ở triển khai thật, không phải code chết); `PaginationQueryDto.page` không có trần trên — thêm `@Max(100000)` chặn `OFFSET` khổng lồ; proxy REST của Gateway thiếu `onError`, lỗi kết nối downstream trả về text thô thay vì đúng khuôn dạng lỗi chuẩn — đã thêm; Nginx phục vụ SPA (`apps/web/nginx.conf`) chưa có header bảo mật nào — thêm `X-Frame-Options`/`X-Content-Type-Options`/`Referrer-Policy`/`server_tokens off` (CSP hoãn lại, xem §14); `packages/common-dto` chưa có test nào dù được cả 6 service dùng chung — đã thêm bộ test cho `paginate()`/`PaginationQueryDto`; `.env.example` chưa cảnh báo "đổi trước khi dùng thật" cho mật khẩu Postgres/Mongo/Redis/MinIO như đã làm với JWT/internal secret — đã bổ sung.
-  - **Frontend (tự rà soát lại chính các tính năng mới thêm cùng ngày 22/07/2026 — không phải lỗi tồn đọng lâu):** hành động "Xem tệp"/"Tải xuống" thêm buổi sáng cùng ngày gọi `window.open()` BÊN TRONG `onSuccess` của mutation (tức SAU 1 lệnh `await` mạng) — nằm ngoài phạm vi "user gesture" đồng bộ mà trình duyệt yêu cầu để cho phép mở tab mới, gần như chắc chắn bị popup blocker chặn âm thầm; sửa bằng cách mở sẵn 1 tab trống đồng bộ ngay trong `onClick`, gán lại `location` khi có URL thật (không gọi `window.open` lần 2 nên không còn bị chặn). `Dropdown` (vừa chuyển sang React Portal buổi sáng cùng ngày để sửa lỗi menu bị cắt) tự đóng khi cuộn ngay bên trong nội dung của chính nó (ví dụ danh sách thông báo dài trong `NotificationBell`) do listener `scroll` capture-phase không phân biệt được nguồn cuộn — đã thêm kiểm tra `panelRef.contains(target)`. `GlobalSearchBox` (tính năng tìm kiếm mới thêm buổi sáng cùng ngày) gọi 4 query "lấy toàn bộ tổ chức" ngay khi mount, mà `Topbar` (chứa nó) mount ở MỌI trang — mọi trang, kể cả không liên quan tìm kiếm, đều âm thầm trả thêm 4 request; đã gate 4 query này sau lần focus đầu tiên vào ô tìm kiếm. Ngoài ra: `ProfilePage` không xử lý lỗi riêng của `GET /departments`; sửa department/vai trò của chính mình qua Quản trị > Thành viên không làm mới cache trang Hồ sơ cá nhân; định dạng ngày/giờ (`lib/utils.ts`) chưa từng cố định múi giờ GMT+7 dù ClaudeRule.md mục 4 và Wireframe.md §0 đều yêu cầu rõ — đã thêm `timeZone: 'Asia/Ho_Chi_Minh'`; `ProjectDetailPage`/`DashboardPage` coi lỗi tải dữ liệu như "chưa có dữ liệu" thay vì hiện thông báo lỗi kèm nút thử lại — đã bổ sung nhất quán với các phần khác của 2 trang này.
+- `roles` thêm `data_scope` (`organization` | `department` | `self`), `system_key`, `description`. `system_key` giữ
+  định danh ổn định của 4 vai trò hệ thống: Org Admin, Director, Manager, Employee. Vai trò tự tạo có `system_key` null.
+- Vai trò mặc định: Quản trị viên và Giám đốc có phạm vi `organization`, Trưởng phòng `department`, Nhân viên `self`.
+- Giám đốc có mọi quyền trừ `ADMIN_ONLY_PERMISSIONS`: `ORG_MANAGE`, `USER_INVITE`, `USER_MANAGE`, `ROLE_MANAGE`,
+  `DEPARTMENT_MANAGE`, `SYSTEM_MANAGE`.
+- Lúc khởi động, `PermissionsSeederService` điền `system_key`/`data_scope` theo tên cho vai trò cũ, rồi thêm vai trò
+  Giám đốc cho tổ chức chưa có.
+- JWT mang `dataScope`, là phạm vi rộng nhất trong các vai trò của người dùng.
+- JWT cũng mang `departmentIds`: phòng mình thuộc, phòng mình là trưởng (`managerId`) và mọi phòng con của chúng.
+  Gateway chuyển tiếp hai giá trị này qua header `x-data-scope` / `x-department-ids`.
+- `resolveDataScope()` (`@app/common-dto`) quyết định phạm vi: thiếu hoặc sai thì tính là `self`; `department`
+  không có phòng nào thì cũng hạ về `self`.
+- Quyền vẫn quyết định module nào được dùng; phạm vi chỉ quyết định rộng hẹp.
+- Các service đã chuyển sang phạm vi theo vai trò: CRM, HRM (danh sách, bảng công, quyền duyệt đơn), Project-Task,
+  Document, Notification, Analytics (KPI, hoạt động gần đây, phòng WebSocket) và ml-service (bất thường, ảnh nhận diện).
+- Quyền quản trị tài liệu vẫn chỉ của `ORG_MANAGE`: thư mục RESTRICTED và việc ghi vào cây toàn công ty.
 
-  Chi tiết đầy đủ của đợt review (danh sách lỗi theo từng dòng file:line, kịch bản tái hiện cụ thể, và các đoạn code trước/sau khi sửa) được lưu trong lịch sử làm việc giữa sinh viên và trợ lý AI ngày 22/07/2026; không tạo file riêng để tránh trùng lặp nội dung với tài liệu này, theo đúng quy ước đã áp dụng cho đợt review 21/07/2026.
-- **25/07/2026 (review vòng 2)** — Thực hiện lại đúng quy trình của đợt 22/07/2026 (vai trò giảng viên phản biện, ClaudeRule.md mục 6): 7 hướng rà soát song song, MỖI hướng vừa xác minh lại toàn bộ các sửa lỗi của đợt trước (đọc trực tiếp mã nguồn hiện tại, không chỉ tin báo cáo cũ) vừa rà soát mới hoàn toàn độc lập. Kết quả xác nhận: không có sửa lỗi nào của đợt 22/07/2026 bị revert/làm dở dang, nhưng phát hiện thêm 2 lỗi mức Nghiêm trọng mới và một loạt lỗi Major/nợ kiểm thử. Sửa theo đúng thứ tự mức độ nghiêm trọng rồi mới cập nhật tài liệu — mục này ghi lại toàn bộ các lỗi đã sửa.
+### 32.2 Cây phòng ban
 
-  **Lỗi mức Nghiêm trọng (Critical):**
-  - **IAM — Leo thang đặc quyền qua `POST /users/invite`:** xem chi tiết đầy đủ ở §6 (mục "Gán vai trò khi mời/sửa người dùng"). Tóm tắt: một Manager (chỉ có `user:invite`) có thể tự đọc UUID vai trò Org Admin qua `GET /users` (cố ý mở cho mọi người) rồi mời tài khoản mới với vai trò đó, không hề bị chặn ở tầng nào — bypass RBAC hoàn chỉnh. Đã sửa bằng cách yêu cầu `user:manage` cho bất kỳ `roleIds` non-empty nào trong `invite()`/`update()`, trả `403 Forbidden` rõ ràng thay vì âm thầm bỏ qua.
-  - **Gateway — Một request có thể làm sập toàn bộ tiến trình:** `jwt-auth.middleware.ts` (đoạn xử lý SAU khi verify JWT thành công — kiểm tra blacklist Redis rồi gọi `next()`) trước đó nằm trong một promise chain lồng nhau nhưng KHÔNG được `return` ra ngoài, nên bị "rời" khỏi `.catch()` bao ngoài; bất kỳ lỗi đồng bộ nào ném ra trong nhánh đó (vd `next()` lan lỗi từ middleware/proxy phía sau) trở thành "unhandled promise rejection" — mặc định Node.js (từ bản 15) là LÀM SẬP TOÀN BỘ TIẾN TRÌNH, ảnh hưởng MỌI người dùng đang kết nối chỉ vì một request lỗi. Đây là lỗi mức Nghiêm trọng dù xác suất kích hoạt tự nhiên thấp, vì hậu quả (sập toàn Gateway) không tương xứng với một request đơn lẻ. Sửa bằng cách chuyển toàn bộ middleware sang `async`/`await` + `try/catch` bao trọn (mẫu đã áp dụng đúng sẵn ở `rate-limit.middleware.ts`), kèm test riêng mô phỏng lỗi đồng bộ trong nhánh này và xác nhận không còn unhandled rejection nào lọt ra ngoài.
+- `departments.parent_id` cho phép xếp Khối → Phòng → Tổ. Phòng cha phải cùng tổ chức và không được tạo vòng
+  (`DEPARTMENT_PARENT_CYCLE`). Phòng còn phòng con thì không xoá được (`DEPARTMENT_HAS_CHILDREN`).
+- Phạm vi `department` gồm cả phòng con, nên trưởng khối thấy mọi phòng trong khối.
+- Đổi cây hoặc đổi vai trò có hiệu lực từ lần làm mới token kế tiếp, giống cơ chế của permissions.
 
-  **Lỗi mức Nghiêm trọng vừa (Major) — theo khu vực:**
-  - **Gateway:** rate-limit bị bypass qua giả mạo `X-Forwarded-For` (xem §9) — sửa bằng ưu tiên `X-Real-IP`; traffic nâng cấp WebSocket không qua rate-limit — ghi nhận là giới hạn đã biết (§14), không sửa trong đợt này.
-  - **Document Service:** rủi ro sniff-XSS qua file `text/plain`/`text/csv` không kiểm chứng được magic-byte (xem §9) — sửa bằng ép `disposition=attachment`; `folderId` trong `POST /files/upload` (trích trực tiếp từ `@Body('folderId')`, không qua DTO nên `ValidationPipe` không kiểm) — một giá trị UUID sai dạng gây `500` thô thay vì `400` sạch như các endpoint GET cùng chức năng đã sửa ở đợt trước — đã thêm kiểm tra UUID tường minh; `FilesService.share()` không xác minh user mục tiêu cùng tổ chức — ghi nhận là giới hạn đã biết (§14).
-  - **Analytics:** KPI "tỷ lệ hoàn thành" (`/analytics/summary`) có thể vượt quá 100% — `total_tasks_created`/`total_tasks_completed` trước đó lọc độc lập từ 2 loại event khác nhau trên cùng cửa sổ thời gian, một task hoàn thành TRONG cửa sổ nhưng tạo TRƯỚC cửa sổ (tính năng "mở lại công việc rồi hoàn thành lại" cho phép điều này) sẽ tính vào "đã hoàn thành" mà chưa từng tính vào "đã tạo" — khiến số liệu lệch khỏi 2 endpoint KPI còn lại (vốn đã dùng đúng phương pháp cohort). Sửa bằng cách viết lại SQL của `computeSummary()` theo đúng phương pháp cohort đã dùng ở `getTaskStatusBreakdown()`/`getProjectProgress()`. Đồng thời: WebSocket real-time có thể mất vĩnh viễn 1 lần phát nếu một event thất bại giữa chừng (ghi `fact_user_activity` thành công nhưng `fact_task_events`/`fact_document_events` thất bại) rồi Kafka gửi lại — lần gửi lại đó bị coi nhầm là "đã xử lý" (do `fact_user_activity` đã tồn tại từ lần trước) nên bỏ qua phát WS dù dữ liệu giờ mới thực sự đầy đủ — sửa bằng cách gộp toàn bộ các lệnh ghi của một event vào 1 transaction, chỉ phát WS sau khi transaction commit thành công.
-  - **Hạ tầng:** `document-service` không chờ job `minio-init` hoàn tất trước khi khởi động (§8.1); `iam-service`/`gateway`/`analytics-service` dùng Redis nhưng không khai báo `depends_on` (§8.1); `scripts/seed.js` không idempotent — mỗi lần chạy tạo 1 tổ chức demo mới với tên gắn timestamp, chạy lỗi giữa chừng để lại tổ chức mồ côi vĩnh viễn, không có cách khôi phục. Sửa bằng cố định tên tổ chức/email admin demo (`Demo SME (Seed Script)` / `admin@demo-sme.vn`) — chạy lại sẽ đăng nhập vào tổ chức đã tồn tại thay vì tạo mới; dữ liệu lịch sử KPI backfill (trước đó tích luỹ trùng lặp vô hạn qua các lần chạy do khoá `ON CONFLICT` dùng `event_id` ngẫu nhiên mỗi lần) nay tự xoá dữ liệu backfill cũ trước khi chèn lại. Đã xác minh bằng cách chạy `npm run seed` 2 lần liên tiếp trên stack thật — lần 2 tái sử dụng đúng 1 tổ chức, không nhân đôi dữ liệu.
-  - **Xuyên suốt (Validation tiếng Việt):** `ValidationPipe` của cả 5 service nghiệp vụ trả thông báo lỗi mặc định bằng tiếng Anh, vi phạm ClaudeRule.md mục 1 trên MỌI response `400` validate lỗi của toàn nền tảng — xem chi tiết ở §7.
-  - **Frontend:** Sidebar không tự thu gọn ở độ rộng tablet (768–1023px) như Wireframe.md §10 yêu cầu — `ui.store.ts` đã có sẵn hạ tầng (`setSidebarCollapsed(collapsed, byUser)`, cờ `hasUserSidebarPreference`) nhưng chưa từng được gọi; đã thêm listener `matchMedia` tôn trọng lựa chọn thủ công của người dùng. `apps/web` trước đó KHÔNG có bất kỳ test tự động nào (không test runner, không dependency `@testing-library`) — đã thiết lập Vitest + Testing Library và viết bộ test ban đầu cho các hành vi vừa sửa ở đợt trước (định dạng giờ theo múi giờ, `Dropdown` không tự đóng khi cuộn bên trong, tìm kiếm chỉ kích hoạt sau khi tương tác, `KpiCard` báo lỗi + thử lại) cùng tính năng tự thu gọn sidebar mới thêm. Ngoài ra: dọn dẹp một số điểm không thể thao tác bằng bàn phím (`TaskCard`, vùng kéo-thả tải tệp) và code chết còn sót từ lần chuyển sang cookie httpOnly (21/07/2026).
-  - **Nợ kiểm thử đóng lại từ đợt trước:** IAM (`users.service.spec.ts`/`roles.service.spec.ts` mới, test riêng cho nhánh `DUMMY_PASSWORD_HASH` với email không tồn tại), Project & Task (sửa assertion cũ còn dùng field `assigneeIds` đã đổi tên, thêm test cho `remove()`/`archive()`/`findById()`), Document (`files.service.spec.ts` mới xác nhận `upload()`/`uploadNewVersion()` thực sự gọi `sanitizeFileName`/kiểm tra magic-byte), Analytics (`fact-writer.service.spec.ts` mới), Gateway (test cho `inject-auth-headers.ts` và `on.error` của `rest-proxy.factory.ts`).
+### 32.3 Vai trò tự tạo, chức danh
 
-  **Xác minh:** build + test toàn bộ workspace sau khi gộp 8 nhóm sửa lỗi chạy song song — **298/298 test qua** (tăng từ 194 của đợt trước, không tính trùng), không có xung đột file giữa các nhóm. Rebuild lại toàn bộ 14 container Docker — tất cả healthy theo đúng thứ tự phụ thuộc mới (`document-service` chờ `minio-init`, 3 service chờ `redis`). Xác minh trực tiếp qua API thật (không chỉ tin unit test) cho 2 lỗi Nghiêm trọng: dựng lại đúng kịch bản khai thác ở IAM (tài khoản Manager thật cố gắng tự gán vai trò Org Admin) — nhận `403` với thông báo tiếng Việt rõ ràng thay vì tạo được tài khoản Admin giả; đồng thời xác nhận luồng mời hợp lệ (không gửi `roleIds`) vẫn hoạt động bình thường, và thông báo lỗi validate (vd sai định dạng email) nay đúng là tiếng Việt.
+- API mới: `POST/PATCH/DELETE /roles`, gồm tên, mô tả, phạm vi và tập quyền ban đầu.
+- Lỗi trả về:
+  - `ROLE_NAME_TAKEN`: tên vai trò đã có;
+  - `SYSTEM_ROLE_LOCKED`: vai trò hệ thống chỉ sửa được mô tả;
+  - `ROLE_IN_USE`: còn người giữ vai trò thì không xoá được.
+- Đổi phạm vi của vai trò phát `USER_ROLES_CHANGED`.
+- `users.job_title` (chức danh) chỉ để hiển thị, không ảnh hưởng quyền.
+- Tên vai trò tự tạo có thể có dấu ("Kế toán"), mà header HTTP chỉ nhận ASCII: Node ném `ERR_INVALID_CHAR` và
+  Gateway sập. Vì vậy Gateway mã hoá từng tên trong `x-roles` bằng `encodeURIComponent`, mã hoá luôn dấu phẩy
+  trong tên. `InternalAuthGuard` và `app/auth.py` của ml-service giải mã lại.
+  Lỗi này tìm ra khi chạy thật bản demo: lần đầu tài khoản Kế toán gọi API làm Gateway khởi động lại.
+- Web:
+  - trang Vai trò & quyền có danh sách vai trò kèm số người giữ, cùng modal tạo/sửa (có tuỳ chọn sao chép quyền
+    từ vai trò khác);
+  - trang Phòng ban hiển thị dạng cây và cho chọn phòng cha;
+  - Dashboard/Phân tích lọc phòng ban theo phạm vi (`useDepartmentFilter`).
+- Mobile: hồ sơ hiển thị chức danh, tên vai trò tiếng Việt và phạm vi dữ liệu.
 
-  Chi tiết đầy đủ của đợt review (danh sách lỗi theo từng dòng file:line, kịch bản tái hiện cụ thể) được lưu trong lịch sử làm việc giữa sinh viên và trợ lý AI ngày 25/07/2026; không tạo file riêng để tránh trùng lặp nội dung với tài liệu này.
-- **28/07/2026 (nâng cấp chất lượng Frontend)** — Thực hiện đợt nâng cấp đầu tiên trong loạt nâng cấp đã lên kế hoạch (Frontend trước, sau đó tới Dead Letter Queue/ACL tài liệu/KPI theo phòng ban, tính năng AI để sau cùng). Ba hạng mục theo đúng thứ tự đã thống nhất:
-  - **Chia nhỏ bundle theo route (code splitting):** toàn bộ 13 trang cấp route (`App.tsx`) chuyển sang `React.lazy()` + `Suspense` (2 lớp: 1 ở gốc `App.tsx` cho lần chuyển route đầu tiên trước khi `AppShell` mount, 1 lồng bên trong `AppShell.tsx` quanh `<Outlet/>` để Sidebar/Topbar không bị gỡ khi chuyển trang). Bundle chính giảm từ 1 chunk duy nhất ~954KB (vượt cảnh báo mặc định của Vite) xuống ~347KB + các chunk riêng theo từng trang (1-110KB) — xác minh qua build thật và kiểm tra trực tiếp các chunk được container `web` phục vụ đúng (HTTP 200, đúng `Content-Type`).
-  - **Bộ kiểm thử E2E (Playwright) mới — `e2e/` (workspace riêng, xem §10/§13):** 7 kịch bản luồng vàng chạy trên trình duyệt Chromium thật, nhắm thẳng vào stack Docker đang chạy (không mock). **Phát hiện 1 lỗi thật đang tồn tại trong production ngay trong lần chạy đầu tiên** (không phải lỗi giả lập để test) — xem chi tiết ngay dưới. Không tích hợp vào CI (§11) do CI hiện không dựng stack Docker đầy đủ.
-    - **Lỗi tìm thấy — "Xem tệp"/"Tải xuống" (fix 22/07/2026) thực chất chưa từng hoạt động đúng:** `useDownloadFile().openFile()` gọi `window.open('', '_blank', 'noopener,noreferrer')` để mở sẵn 1 tab trống TRƯỚC khi biết URL thật (đúng kỹ thuật để tránh popup blocker). Nhưng theo đúng đặc tả WHATWG HTML, khi có `noopener` (hoặc `noreferrer`, vốn kéo theo `noopener`), trình duyệt **LUÔN LUÔN trả về `null`** cho lệnh gọi đó — không có ngoại lệ, đây là hành vi đúng đặc tả của mọi trình duyệt hiện đại, không phải lỗi môi trường kiểm thử. Hệ quả: biến `tab` luôn là `null`, nhánh dự phòng (`window.open(url,...)` gọi LẦN 2 sau khi mutation bất đồng bộ hoàn tất) luôn được kích hoạt — đúng là tình huống "mở tab ngoài phạm vi user gesture" mà bản sửa 22/07/2026 định loại bỏ từ đầu, khiến bản sửa đó vô hiệu từ lúc viết ra cho tới khi bị E2E test thật phát hiện (unit test dùng jsdom không mô phỏng được hành vi popup blocker/`window.open` thật của trình duyệt nên không thể bắt được lỗi này). Sửa: mở tab KHÔNG kèm `noopener/noreferrer` để giữ được tham chiếu thật, rồi tự gán `tab.opener = null` ngay sau đó — đạt cùng mục tiêu chống "reverse tabnabbing" mà không mất khả năng điều hướng tab sau này (`apps/web/src/features/documents/hooks.ts`).
-    - Trong lúc viết test cũng xác nhận lại (không phải lỗi) rằng backend **chặn đúng** việc chuyển trạng thái công việc thẳng từ `TODO` sang `DONE` (bắt buộc qua `DOING`) — ban đầu tưởng là lỗi ứng dụng khi Kanban không cập nhật, debug bằng cách log trực tiếp response mạng mới xác định được đây là state machine đã định nghĩa từ trước hoạt động đúng, chỉ có giả định sai trong chính kịch bản test.
-  - **Đợt rà soát khả năng tiếp cận (a11y):** `Modal.tsx` (dùng chung cho toàn bộ modal/dialog trong ứng dụng) bổ sung quản lý focus đầy đủ — focus vào phần tử có thể nhận focus đầu tiên khi mở, "nhốt" Tab/Shift+Tab trong phạm vi dialog (focus trap), trả focus về phần tử đã mở dialog khi đóng. `FormField` (`components/ui/Input.tsx`, dùng chung cho mọi form) tự động gắn `aria-describedby`/`aria-invalid`/`role="alert"` giữa control và thông báo lỗi của nó — áp dụng ngay cho MỌI form hiện có mà không cần sửa từng nơi gọi. `AppShell.tsx` bổ sung liên kết "Bỏ qua tới nội dung chính" (skip-to-content) và tự chuyển focus vào vùng nội dung chính mỗi khi đổi route (SPA điều hướng phía client không tự làm điều này như điều hướng trang truyền thống). Ngoài ra còn 10 điểm nhỏ hơn: tên truy cập (`aria-label`) cho ma trận checkbox phân quyền (Quản trị > Vai trò), `MobileSidebar` (Escape + focus khi mở), Sidebar thu gọn, `AssigneePicker`, `EditMemberModal`, đổi tên thư mục, 2 ô tìm kiếm, ngữ nghĩa combobox/listbox cho kết quả tìm kiếm tổng hợp, `ProgressBar` (`role="progressbar"`), `Avatar`/`AvatarStack` (tên người được gán việc cho trình đọc màn hình).
+### 32.4 Hệ thống trống và bản demo tách riêng
 
-  Kiểm thử: `npm run typecheck/lint/build/test -w apps/web` đều sạch (18/18 unit test qua) sau mỗi thay đổi; bộ E2E mới **7/7 kịch bản qua** trên bản build cuối cùng (đã rebuild lại container `web`). Chi tiết đầy đủ (toàn bộ log debug dẫn tới phát hiện lỗi `window.open`, danh sách file:line của từng điểm a11y) lưu trong lịch sử làm việc ngày 28/07/2026; không tạo file riêng.
-- **28/07/2026 (Dead Letter Queue)** — Hạng mục đầu tiên trong loạt nâng cấp sau MVP đã lên kế hoạch (thứ tự: Frontend → **DLQ** → access-control tài liệu/KPI theo phòng ban → tính năng AI). Chi tiết kỹ thuật đầy đủ ở §4.5 (mới). Tóm tắt thay đổi hệ thống:
-  - `packages/common-dto`: thêm `KAFKA_TOPICS.DLQ`, `KAFKA_CONSUMER_GROUPS.NOTIFICATION_SERVICE_DLQ`, kiểu `DeadLetterEnvelope`, và quyền mới `PERMISSIONS.SYSTEM_MANAGE` (tự động thuộc về Org Admin qua `DEFAULT_ROLE_PERMISSIONS.ORG_ADMIN = Object.values(PERMISSIONS)` — **lưu ý vận hành:** tổ chức đã đăng ký TRƯỚC thời điểm này cần được cấp quyền thủ công qua `PATCH /roles/:id/permissions` vì việc gán quyền cho vai trò chỉ diễn ra lúc tạo tổ chức, không tự động hồi tố cho tổ chức đã tồn tại — đã xác minh đúng như vậy trên tổ chức demo khi kiểm thử).
-  - Analytics Service và Notification Service: thêm Kafka producer (trước đây chỉ là consumer thuần), giới hạn 5 lần retry cho lỗi tạm thời (thay vì retry vô hạn), tự động đẩy vào `domain-events.dlq` cho cả lỗi dữ liệu vĩnh viễn/envelope không hợp lệ/JSON hỏng (trước đây các lỗi này chỉ log rồi mất) lẫn lỗi hết lượt retry.
-  - Notification Service: module `failed-events` mới (MongoDB collection `failed_events`, Kafka consumer riêng đọc `domain-events.dlq`, `GET /api/v1/failed-events` — quyền `system:manage`, lọc theo tổ chức).
-  - Gateway: thêm route `/api/v1/failed-events` → Notification Service.
-  - Frontend: tab mới "Sự kiện lỗi hệ thống" trong Quản trị (chỉ đọc, không có thao tác "thử lại" — nằm ngoài phạm vi đợt này theo lựa chọn của người dùng khi bàn bạc phương án).
-  - **Phát hiện qua quá trình làm (không phải lỗi, một quyết định kỹ thuật đúng):** agent triển khai Notification Service phát hiện nếu subscribe theo `Object.values(KAFKA_TOPICS)` (cách cũ) thì consumer sự kiện domain gốc sẽ VÔ TÌNH tự đọc lại chính topic `domain-events.dlq` (coi `DeadLetterEnvelope` là "envelope không hợp lệ" vì thiếu các trường bắt buộc của `DomainEvent`), rồi lại tự đẩy nó vào DLQ — một vòng lặp tự nuôi chính nó. Đã sửa bằng khai báo tường minh 3 topic domain event gốc, tách biệt khỏi consumer DLQ riêng.
-  - **Xác minh trực tiếp trên hệ thống thật** (không chỉ tin unit test): build+test toàn workspace (339 test backend/dùng chung + 18 test frontend, tất cả qua), rebuild 4 container liên quan (`analytics-service`, `notification-service`, `gateway`, `web` — kéo theo rebuild luôn `iam-service`/`project-task-service`/`document-service` do phụ thuộc `packages/common-dto` vừa đổi), tất cả 14 container healthy. Phát trực tiếp 1 message qua `kafka-console-producer.sh` vào topic `project-task.events` với `eventId`/`taskId`/`projectId` không phải UUID hợp lệ — Analytics Service bắt đúng lỗi Postgres `22P02`, tự đẩy vào `domain-events.dlq`, Notification Service lưu vào `failed_events`, và `GET /api/v1/failed-events` trả về đúng bản ghi sau khi cấp quyền `system:manage` cho tài khoản demo.
-- **28/07/2026 (Access-control tài liệu theo thư mục)** — Hạng mục thứ 3 trong loạt nâng cấp (thứ tự: Frontend → DLQ → **access-control tài liệu** → KPI theo phòng ban → AI). Chi tiết đầy đủ ở §3.4/§6/§14. Tóm tắt:
-  - **Nền tảng dùng chung trước tiên:** JWT/`AuthContext`/header nội bộ (`x-department-id`) nay mang thêm `departmentId` của người gọi — bổ sung tại `packages/common-dto`, `packages/common-guard` (`InternalAuthGuard`), Gateway (`inject-auth-headers.ts`), IAM (`AuthService.issueTokenPair()`). Đây là thay đổi CHUNG đầu tiên chạm tới toàn bộ chuỗi xác thực, làm trước khi đụng tới Document Service.
-  - **Document Service:** `Folder` có thêm `visibility: 'organization' | 'restricted'` (mặc định `'organization'` — opt-in, không đổi hành vi dữ liệu đã có nhờ cơ chế DEFAULT của cột mới trong Postgres). Entity mới `FolderShare` (chia sẻ cả thư mục cho 1 người dùng HOẶC 1 phòng ban). `FileShare` (đã có) bổ sung `sharedWithDepartmentId` bên cạnh `sharedWithUserId` (nay đúng 1 trong 2, không còn bắt buộc phải là user). Enforcement: `findAll()` thư mục tự lọc bỏ thư mục hạn chế không có quyền xem; sửa/xoá/đổi visibility/quản lý chia sẻ 1 thư mục cụ thể trả `403` (không phải `404` — thư mục thực sự tồn tại trong tổ chức, chỉ là bị hạn chế) nếu không đủ quyền; chỉ người TẠO thư mục hoặc Org Admin được đổi `visibility`/quản lý danh sách chia sẻ. Tệp kế thừa hạn chế của thư mục cha, CỘNG THÊM 1 ngoại lệ "link trực tiếp": 1 tệp được chia sẻ riêng (`FileShare`) vẫn truy cập được dù thư mục cha đang hạn chế và người đó không có quyền duyệt cả thư mục.
-  - **API mới:** `PATCH /folders/:id` nhận thêm `visibility?`; `POST/GET/DELETE /folders/:id/shares`. **Sửa lệch hợp đồng phát hiện khi đối chiếu 2 phía (backend/frontend triển khai song song):** `name` trong `PATCH /folders/:id` trước đó vẫn BẮT BUỘC trên mọi lần gọi (hành vi cũ từ khi endpoint này chỉ dùng để đổi tên) — 1 lần PATCH chỉ đổi `visibility` (không kèm `name`) sẽ bị `400` ngay tại tầng validate. Sửa: chuyển `name` sang optional đúng ngữ nghĩa PATCH (chỉ gửi trường muốn đổi), `FoldersService.update()` chỉ gán lại `name` khi trường này thực sự được truyền.
-  - **Frontend:** biểu tượng khoá trên thư mục hạn chế (`FolderGrid.tsx`); menu thư mục có thêm "Hạn chế truy cập"/"Mở cho cả tổ chức" và "Quản lý chia sẻ" (chỉ hiện với người tạo thư mục/Org Admin); modal chia sẻ thư mục mới (`FolderShareModal.tsx`) và modal chia sẻ tệp đã có (`ShareModal.tsx`) đều có lựa chọn chia sẻ theo Người dùng hoặc Phòng ban.
-  - **Xác minh trực tiếp trên hệ thống thật:** build+test toàn workspace (334 test backend/dùng chung + 18 test frontend, tất cả qua), rebuild `document-service`/`iam-service`/`gateway`/`web`, 14 container healthy. Kịch bản kiểm thử thật: tạo thư mục (mặc định `organization`) → chuyển `restricted` (xác nhận đúng lỗi hợp đồng ở trên rồi xác nhận bản sửa hoạt động) → nhân viên khác tổ chức xem `GET /folders` KHÔNG thấy thư mục → chia sẻ thư mục cho đúng phòng ban của nhân viên đó → nhân viên đó xem `GET /folders` THẤY được thư mục → nhân viên khác phòng ban (không được chia sẻ) vẫn KHÔNG thấy — cả 2 chiều đều đúng như thiết kế.
-- **28/07/2026 (KPI theo phòng ban)** — Hạng mục thứ 4 và cũng là hạng mục cuối cùng đã thống nhất trước tính năng AI (thứ tự: Frontend → DLQ → access-control tài liệu → **KPI theo phòng ban**). Chi tiết kỹ thuật đầy đủ ở §4.6 (mới). Tóm tắt:
-  - IAM Service: sự kiện mới `USER_DEPARTMENT_CHANGED`, phát khi `PATCH /users/:id` đổi `departmentId`, VÀ phát lại toàn bộ (mọi user, mọi tổ chức) mỗi lần khởi động (tự chữa lành, an toàn lặp lại — xem lý do đầy đủ ở §4.6).
-  - Analytics Service: bảng chiều `dim_user` mới (không phải hypertable) + cột `fact_task_events.assignee_id` mới; DDL áp dụng cả ở `infra/timescale-init/001-init.sql` (cài mới) lẫn tự chạy lúc khởi động ứng dụng (tự vá cho database đang chạy sẵn — 2 nơi cùng nội dung, có chủ đích). 3 endpoint (`/analytics/summary`, `/task-status-breakdown`, `/project-progress`) nhận thêm query param tùy chọn `departmentId`; `/task-trend` không hỗ trợ (giới hạn continuous aggregate đã ghi nhận trước đó).
-  - Frontend: bộ lọc "Phòng ban" xuất hiện lại trên Dashboard và trang Báo cáo & Phân tích (Wireframe.md §3/§7) — đã từng bị gỡ ngày 21/07/2026 với lý do "chưa có departmentId trên Project/Task", nay quay lại đúng cách (qua `dim_user`, không gắn cứng lên Project/Task). KHÔNG áp dụng cho biểu đồ "Xu hướng hoàn thành công việc" (dùng `/task-trend`, không hỗ trợ lọc).
-  - **Lưu ý vận hành 1 lần (đã thực hiện trên môi trường demo):** vì `assignee_id` là cột MỚI thêm vào bảng đã có ~340 dòng sự kiện `task.assigned` lịch sử, các dòng cũ có `assignee_id = NULL` cho tới khi được backfill thủ công (lệnh `UPDATE` lấy lại `assigneeId` từ `fact_user_activity.payload` — bảng này lưu nguyên payload JSONB của mọi sự kiện nên vẫn giữ được dữ liệu gốc dù `fact_task_events` thì không). Bản triển khai MỚI hoàn toàn không cần bước này.
-  - **Xác minh trực tiếp trên hệ thống thật:** build+test toàn workspace (357 test backend/dùng chung + 18 test frontend, tất cả qua), rebuild `iam-service`/`analytics-service`/`gateway`/`web`. Xác nhận `dim_user` có 115 dòng ngay sau khi `iam-service` khởi động lại (không cần thao tác gì thêm — đúng cơ chế tự đồng bộ lúc boot). Sau khi backfill lịch sử: `GET /analytics/summary?departmentId=<id phòng Kinh doanh>` trả về 19 tạo/9 hoàn thành, so với 161 tạo/64 hoàn thành toàn tổ chức (đúng là tập con nhỏ hơn, không phải 0 hay trùng khớp toàn bộ — xác nhận bộ lọc thực sự có tác dụng); `GET /analytics/project-progress?departmentId=...` trả về đúng các dự án có thành viên phòng ban đó tham gia.
-- **28/07/2026 (Kiểm tra tổng thể hệ thống — "ultimate check")** — Thực hiện một đợt kiểm tra toàn diện trước khi bắt đầu tính năng AI (hạng mục cuối cùng còn lại). Phạm vi: `typecheck`/`lint`/`build`/`test` toàn workspace, E2E, log của cả 14 container, số dư Outbox chưa publish, độ trễ (lag) từng Kafka consumer group, và kiểm thử trực tiếp lại cả 3 tính năng vừa nâng cấp (DLQ/ACL/KPI phòng ban) trên hệ thống đang chạy thật. Phát hiện và xử lý:
-  - **Lỗi thật (đã sửa):** `apps/gateway/src/proxy/jwt-auth.middleware.spec.ts` còn payload JWT giả thiếu trường `departmentId` (bổ sung từ đợt ACL) khiến `tsc --noEmit` thất bại — bỏ sót vì đợt ACL không chạy lại `typecheck` toàn workspace sau khi đổi `JwtAccessPayload`. Đã bổ sung trường, `typecheck` sạch trở lại.
-  - **Lỗ hổng thiết kế thật (đã sửa) — phạm vi hiển thị DLQ:** `GET /api/v1/failed-events` trước đó lọc CHỈ ĐÚNG `organizationId` của người gọi, khiến các bản ghi `organizationId = null` (lỗi `MALFORMED_JSON` — xảy ra ngay từ khâu đọc JSON, trước khi xác định được tổ chức) **vĩnh viễn vô hình** với mọi Org Admin — nhóm lỗi hạ tầng nghiêm trọng nhất trong toàn bộ tính năng DLQ lại không ai xem được qua giao diện. Xem chi tiết kỹ thuật và lý do đánh đổi ở §4.5. Đã sửa `FailedEventsService.findForOrganization()` (`$or` cộng thêm `organizationId: null`) + cột "Phạm vi" mới trên `FailedEventsPage.tsx` (nhãn "Không xác định tổ chức"); cập nhật 2 test đã có phản ánh filter mới. Kiểm thử thật: phát 1 message không phải JSON hợp lệ → xác nhận trước fix endpoint trả về rỗng dù MongoDB có bản ghi, sau fix trả về đúng bản ghi với nhãn "Không xác định tổ chức".
-  - **Dữ liệu demo lộn xộn (đã xử lý — không phải lỗi code):** do chạy `npm run seed` 3 lần (phòng ban/nhân viên/dự án bị nhân 3, xem giới hạn đã ghi nhận ở §14) cộng với nhiều artifact thử nghiệm thủ công còn sót lại (thư mục "ACL Test Folder E2E", phòng ban "Curl Debug Dept", tài khoản `mgr-exploit-*`/`e2e-member-*`, vài bản ghi DLQ thử nghiệm). Xử lý: `docker compose down -v` (chỉ xoá volume của project `ecap-sme`, không đụng tới stack khác trên cùng máy) → `docker compose up -d --build` (dựng lại toàn bộ image, đã bao gồm 2 fix ở trên) → `npm run seed` đúng 1 lần trên hệ thống hoàn toàn trống.
-  - **Kết quả cuối cùng trên hệ thống sạch:** 14 container healthy, 0 restart; `typecheck`/`lint`/`build` sạch; **375/375** test backend/dùng chung/frontend qua; E2E **7/7** qua (xem ghi chú lịch sử về 1 kịch bản Kanban thỉnh thoảng cần retry — timing UI, không phải lỗi ứng dụng); 0 sự kiện Outbox chưa publish ở cả 3 Postgres; lag = 0 ở cả 3 Kafka consumer group; đúng 4 phòng ban/5 dự án/45 task/17 tài liệu sau đúng 1 lần seed (không còn trùng lặp); `dim_user` = 9 dòng; `GET /analytics/summary?departmentId=...` trả về tập con hợp lý (11 tạo/4 hoàn thành so với 45/19 toàn tổ chức).
-- **28/07/2026 (Nhận xét AI)** — Hạng mục đầu tiên trong loạt nâng cấp tính năng AI, bắt đầu từ phương án ít tốn tài nguyên nhất (điều kiện hiện tại không phù hợp để tự host mô hình cục bộ). Chi tiết kỹ thuật đầy đủ ở §4.7 (mới). Tóm tắt:
-  - Chọn gọi **Google Gemini API** (gói miễn phí, `aistudio.google.com/apikey`) thay vì OpenAI/Anthropic (đều chỉ trả phí) hoặc tự host (cần GPU/RAM đáng kể) — đúng ưu tiên "chức năng trước, chấm điểm sau" và điều kiện tài nguyên đã nêu.
-  - Analytics Service: module mới `ai-insights` (`AiInsightsController`/`AiInsightsService`), endpoint `GET /analytics/ai-insights` — tái sử dụng nguyên `AnalyticsService.getSummary/getTaskStatusBreakdown/getProjectProgress` (không viết lại truy vấn), gọi thẳng REST API Gemini qua `fetch` (không thêm SDK cho 1 lệnh gọi đơn giản), cache Redis riêng 30 phút (khác TTL 8 giây của cache KPI thường — mục đích tiết kiệm hạn ngạch API, không phải giảm tải DB), chịu lỗi rõ ràng (503) khi thiếu key/timeout/rate-limit thay vì làm sập service.
-  - Frontend: thẻ "Nhận xét AI" mới trên trang Báo cáo & Phân tích, nút bấm theo yêu cầu (không tự động) — icon `SparklesIcon` mới trong bộ icon SVG viết tay của dự án.
-  - **Phát hiện phụ trong lúc kiểm thử (đã sửa):** 2 lỗi lint `react/no-unescaped-entities` (dấu ngoặc kép thẳng `"..."` trong JSX text) — 1 ở `AnalyticsPage.tsx` mới thêm, 1 ở `FailedEventsPage.tsx` sót lại từ đợt "ultimate check" trước (không chạy `lint` sau khi sửa). Cả 2 sửa bằng dấu ngoặc kép kiểu in ấn tiếng Việt (" ") thay vì escape HTML entity — vừa hết lỗi lint vừa đúng kiểu chữ hơn.
-  - **Xác minh (bản build):** build+test toàn workspace (10 test mới cho `AiInsightsService`, tổng **385** test backend/dùng chung/frontend, tất cả qua), `typecheck`/`lint` sạch.
-  - **Xác minh sống end-to-end (04/08/2026, sau khi có `GEMINI_API_KEY`):** rebuild `analytics-service` với key thật, gọi thật `GET /analytics/ai-insights?range=7d` qua Gateway. Phát hiện và xử lý 2 vấn đề trong lúc xác minh:
-    - Model mặc định `gemini-2.5-flash` trả lỗi `404` ("no longer available to new users") — Google đã ngừng cấp model này cho project mới. Dò danh sách model khả dụng cho key thật (`GET /v1beta/models`) và thử trực tiếp, chọn `gemini-flash-latest` (bí danh do Google duy trì, tự trỏ tới bản Flash mới nhất — tránh lặp lại lỗi này khi model cụ thể tiếp tục bị khai tử). Cập nhật mặc định ở `configuration.ts`/`.env`/`.env.example`/`docker-compose.yml`.
-    - Với model mới, phản hồi đầu tiên bị cắt cụt giữa câu dù trả `200 OK` (`finishReason=MAX_TOKENS`) — nguyên nhân là "thinking token" nội bộ của model chiếm gần hết ngân sách 400 token ban đầu. Xem chi tiết cơ chế và hướng xử lý (nâng `maxOutputTokens` lên 2048) ở §4.7.
-    - Sau 2 fix trên: gọi lại (đã xoá cache Redis cũ để tránh phục vụ lại bản bị cắt cụt) → nhận đúng 1 đoạn văn tiếng Việt đầy đủ dấu, 3 câu, đúng số liệu thật của tổ chức demo (46 công việc tạo/20 hoàn thành/43%, 18 tài liệu mới, 1 thành viên hoạt động, so sánh 3 dự án theo tỷ lệ hoàn thành), không bịa số liệu. Gọi lần 2 cùng tham số trả về đúng kết quả đã cache (44ms, cùng `generatedAt`) — xác nhận cơ chế cache 30 phút hoạt động đúng, không tốn thêm lượt gọi Gemini. Chạy lại bộ test `analytics-service` (94/94 qua) sau khi đổi model/`maxOutputTokens` để xác nhận không phá test hiện có.
-- **04/08/2026 (Observability hạ tầng)** — Dự án chuyển sang mô hình 3 người (xem `Doc/Script.md`); tiếp tục 2 hạng mục mở rộng còn lại theo thứ tự Observability → CRM-lite → HRM-lite. Chi tiết kỹ thuật đầy đủ ở §15 (mới). Tóm tắt: package dùng chung mới `packages/common-metrics` (bọc `prom-client`) áp dụng cho toàn bộ 6 service nghiệp vụ + Gateway; thêm `prometheus`/`grafana`/`kafka-exporter` vào `docker-compose.yml` (không thêm cAdvisor — lý do ở §15); Grafana tự động cấu hình datasource + 1 dashboard khởi điểm qua provisioning. Xác minh sống: toàn bộ container healthy, 8/8 target Prometheus ở trạng thái `up`, traffic thật qua Gateway được ghi nhận đúng số lượng ở cả tầng Gateway (middleware Express cho route proxy) và tầng service đích (`HttpMetricsInterceptor`), không đếm trùng; Grafana xác nhận datasource + dashboard provisioning thành công qua API. Build+test toàn workspace sạch sau khi gắn metrics (bao gồm 5 test mới cho `packages/common-metrics`).
-- **05/08/2026 (CRM-lite)** — Hạng mục thứ hai trong 2 hạng mục mở rộng còn lại. §6 (bảng module) và §3 (Phạm vi — Mở rộng) của `General_idea.md` chuyển CRM-lite sang đã triển khai. Chi tiết kỹ thuật đầy đủ ở §16 (mới): service mới `apps/crm-service` (Customer + Deal pipeline, 6 giai đoạn Kanban phi tuyến tính), RBAC/event Kafka mới, frontend `features/crm`. Phát hiện và sửa 1 lỗi thật lúc khởi động (thiếu `type` tường minh trên cột nullable string — xem §16). Xác minh sống đầy đủ qua Gateway: tạo khách hàng → tạo deal → chuyển giai đoạn tới `WON` → xác nhận thông báo real-time + số liệu tổng hợp cập nhật đúng.
-- **05/08/2026 (HRM-lite, tiếp)** — Hạng mục cuối cùng trong danh sách mở rộng đã thống nhất ban đầu, hoàn tất và xác minh sống ngay trong cùng ngày với CRM-lite. §3 và §6 của `General_idea.md` chuyển HRM-lite sang đã triển khai — **toàn bộ danh sách mở rộng ban đầu (trừ CDC và dự báo ML/thống kê, tạm giao Thành) nay đã hoàn tất.** Chi tiết kỹ thuật đầy đủ ở §17 (mới): service mới `apps/hrm-service` (chấm công photo-proof kèm ảnh chụp qua camera trình duyệt — quyết định KHÔNG nhận diện khuôn mặt (xem §17); nghỉ phép có quy trình duyệt), bucket MinIO riêng, RBAC/event Kafka mới, frontend `features/hrm` (bao gồm component camera đầu tiên của repo). Áp dụng ngay bài học "khai báo `type` tường minh cho cột nullable string" từ CRM-lite nên không lặp lại lỗi khởi động tương tự. Xác minh sống đầy đủ qua Gateway với ảnh JPEG thật: check-in/check-out, xem lại ảnh qua presigned URL, chặn check-in/check-out trùng ngày, chặn nội dung file giả mạo Content-Type, tạo và duyệt yêu cầu nghỉ phép, xác nhận thông báo real-time.
-- **06/08/2026 (rà soát toàn diện sau đợt HRM/CRM/Observability)** — Xác minh lại toàn bộ hệ thống, độc lập với các lần xác minh riêng lẻ theo từng hạng mục ở trên: `typecheck` (9 project TypeScript, gồm 3 package dùng chung), `lint`, `build`, và `test` (**388 test, toàn bộ qua**, 0 lỗi) trên toàn bộ workspace; toàn bộ 20 container của dự án (kể cả `kafka-exporter`, vốn không khai báo healthcheck do image scratch không có shell) ở trạng thái chạy khoẻ mạnh; cả 10 target Prometheus ở trạng thái `up`; Gateway, Grafana, và `web` phản hồi đúng qua HTTP trực tiếp trên stack đang chạy. Phát hiện 1 sai lệch tài liệu (không phải lỗi code): README.md và §7 mô tả Gateway có route `/api/docs` tổng hợp Swagger của các service — route này **chưa từng tồn tại** trong `apps/gateway/src` (không `SwaggerModule.setup()`, không có trong `REST_PROXY_ROUTES`); mọi request tới `/api/docs` bị middleware xác thực JWT của Gateway trả `401` do không nằm trong danh sách route công khai, xác nhận trực tiếp bằng `curl`. Đã sửa lại mô tả ở §7 và README.md cho khớp hành vi thực tế (xem cách xem Swagger từng service qua `internal-net`) — không xây dựng tính năng tổng hợp Swagger mới vì không nằm trong yêu cầu của đợt rà soát này.
-- **10/08/2026 (dữ liệu RBAC lệch pha của tổ chức demo cố định)** — Phát hiện khi kiểm thử `ecap-mobile` (CNA) với tài khoản Employee thật: vai trò Manager/Employee của tổ chức demo cố định (đăng ký 28/07/2026 qua `scripts/seed.js`) thiếu toàn bộ permission CRM-lite/HRM-lite (`customer:*`, `deal:*`, `attendance:*`, `leave_request:*`) — Employee chỉ có 7/13 permission đúng ra phải có, Manager 13/26. Nguyên nhân không phải lỗi code: `RolesService.seedDefaultRoles()` (§6) chỉ gán permission cho vai trò một lần duy nhất tại thời điểm tổ chức đăng ký, không có cơ chế đồng bộ lại khi `DEFAULT_ROLE_PERMISSIONS` trong code thay đổi sau đó — tổ chức demo này đăng ký trước khi CRM-lite (04/08) và HRM-lite (05/08) tồn tại. Vai trò Org Admin của CHÍNH tổ chức này không gặp vấn đề vì đã được cập nhật thủ công qua `PATCH /roles/:id/permissions` trong đợt xác minh CRM-lite/HRM-lite trước đó (§16, §17) — Manager/Employee thì chưa. Đã sửa bằng đúng API đó (không thao tác trực tiếp lên DB), đưa cả hai vai trò khớp `DEFAULT_ROLE_PERMISSIONS` hiện hành. Đây là hành vi RBAC đúng thiết kế (permission theo tổ chức là dữ liệu riêng, không tự động ghi đè khi code đổi để tránh mất tuỳ chỉnh của Org Admin) chứ không phải lỗi cần vá ở tầng code — nhưng là điều cần rà soát cho bất kỳ tổ chức nào đăng ký trước 04-05/08/2026 nếu phát sinh. Chi tiết đầy đủ (danh sách permission thiếu, lệnh sửa) ở `Doc/ECAP_Mobile.md` §12.
-- **10/08/2026 (dữ liệu thật cho trang Tài liệu + sửa sót sơ đồ §1)** — Thay dữ liệu minh hoạ ở trang Tài liệu (Document Service) của tổ chức demo bằng tài liệu THẬT của chính dự án: 4 thư mục gốc mirror đúng cấu trúc repo thật (`Enterprise Collaboration and Analytics Platform for SMEs` kèm thư mục con `e2e`, `ecap-mobile`, `Doc`), chứa toàn bộ `README.md` của 3 repo/thư mục con và 5 tài liệu đặc tả (`General_idea.md`, `Technical_Spec.md`, `Wireframe.md`, `Script.md`, `ECAP_Mobile.md` — không gồm `ClaudeRule.md`, vì đây là chỉ dẫn nội bộ cho trợ lý AI, không phải tài liệu dự án). Mỗi file Markdown được chuyển sang PDF (`md-to-pdf`, dựng trên Puppeteer/Chromium để đảm bảo render đúng tiếng Việt có dấu và bảng biểu) trước khi tải lên qua đúng `POST /files/upload` hiện có — tận dụng NGUYÊN tính năng "Xem tệp trực tiếp" (`disposition=inline`, đã có từ 22/07/2026) vốn đã khiến trình duyệt/điện thoại tự mở PDF bằng trình xem PDF gốc, không cần thêm code mới ở Document Service hay frontend. Script chuyển đổi/tải lên là công cụ dùng một lần (không thêm `md-to-pdf`/Puppeteer làm dependency thường trực của dự án, tương tự cách `cloudflared` không trở thành một phần của repo) — không tạo thêm file trong `scripts/` vì không cần chạy lại định kỳ như `seed.js`. Xác minh: liệt kê đúng 4 thư mục gốc mới + 5 file trong `Doc/` qua API; tải file `Technical_Spec.pdf` qua URL inline trả về đúng `Content-Type: application/pdf`, `Content-Disposition: inline`, đúng kích thước byte. Tiện thể sửa 1 sai sót nhỏ sót lại từ lần sửa §7 ngày 06/08/2026: sơ đồ Mermaid ở §1 vẫn ghi chú Gateway có "Swagger aggregation" — đã bỏ cụm này cho khớp với phần văn xuôi ở §7 đã sửa trước đó.
-- **12/08/2026 (CNA mở rộng phạm vi — Công việc & Tài liệu)** — Sau khi dùng thử `ecap-mobile` (CNA), nảy sinh câu hỏi vì sao ứng dụng thiếu nhiều chức năng so với web dù không cần biểu đồ; trước khi sửa code, cân nhắc lại phạm vi, đối chiếu trực tiếp `DEFAULT_ROLE_PERMISSIONS` của vai trò `Employee` (`packages/common-dto/src/enums/permission.enum.ts`) thay vì suy đoán — xác nhận Employee có sẵn `PROJECT_VIEW`/`TASK_CREATE/UPDATE/VIEW`/`DOCUMENT_UPLOAD/VIEW/SHARE` trên web, tức phạm vi CNA ban đầu (chỉ Chấm công/Nghỉ phép/Thông báo) hẹp hơn mức Employee thực sự được phép làm. Không đụng tới bất kỳ service backend nào — hai endpoint nhóm này (`/tasks`, `/projects`, `/folders`, `/files`) đã tồn tại sẵn và `apps/web` đã dùng từ trước, chỉ thêm 2 màn hình mới trong `ecap-mobile`: `TasksPage` (xem công việc được giao cho mình + đổi trạng thái theo `TASK_STATUS_TRANSITIONS`, không Kanban/không tạo) và `DocumentsPage` (duyệt thư mục, xem file inline qua đúng cơ chế `disposition=inline` vừa xác minh ở mục trên, tải file lên — không quản trị thư mục). CRM (Deal) bị loại khỏi phạm vi có chủ đích dù Employee cũng có quyền `customer:view`/`deal:*` — quản lý pipeline bán hàng không phải thao tác tự nhiên trên điện thoại. Sự cố công cụ build gặp phải (không phải lỗi thiết kế): gói `file_picker` mới thêm kéo theo yêu cầu `compileSdk >= 36` (sửa bằng ép cứng `compileSdk = 36` ở `android/app/build.gradle.kts`, trước đó kế thừa mặc định 34 của Flutter SDK cài trên máy) và bản `file_picker` mới nhất (11.x) build lỗi trên máy phát triển hiện tại (thiếu class lúc biên dịch, liên quan Kotlin Gradle Plugin) — hạ về bản `10.3.10` (bản `10.3.11` đã bị rút khỏi pub.dev) thì build ổn định trở lại. Chi tiết kỹ thuật đầy đủ, gồm danh sách endpoint và giới hạn đã biết, ở `Doc/ECAP_Mobile.md` §12 (mới — cũng lấp khoảng trống đánh số §10 còn sót từ lần sửa 10/08/2026). Xác minh: `flutter analyze`/`flutter test` sạch (không đổi số ca test, cả hai đều là hàm thuần không phụ thuộc mạng), `flutter build apk --debug` build thành công (~164 MB).
-- **12/08/2026 (đưa `ecap-mobile/` và `Doc/` vào repo Git; rà soát mã nguồn mobile)** — (1) Rà soát lại toàn bộ mã nguồn `ecap-mobile` sau đợt mở rộng Công việc/Tài liệu ở trên, phát hiện và sửa 1 lỗi thật (`.files.single` không được bọc `try/catch`, có thể ném `StateError` không được bắt khi tải tài liệu lên — cùng dạng lỗi đã sửa ở `Doc/ECAP_Mobile.md` §8) và 1 nội dung lỗi thời (tagline màn hình đăng nhập chưa liệt kê Công việc/Tài liệu); (2) commit `ecap-mobile/` và `Doc/` (trừ `ClaudeRule.md`, thêm vào `.gitignore` của repo — tài liệu nội bộ cho trợ lý AI, không phải tài liệu dự án) vào repo Git của chính dự án này. Máy phát triển không có `git` cài đặt độc lập (xem hạn chế đã ghi nhận trước đó) — dùng bản `git` đi kèm GitHub Desktop đã có sẵn trên máy thay vì cài mới. Vì `Doc/` và `ecap-mobile/` trước đó nằm CÙNG CẤP với thư mục gốc repo (không phải bên trong — repo chỉ có 1 thư mục `.git` duy nhất, tại `Enterprise Collaboration and Analytics Platform for SMEs/`), cả hai được di chuyển vật lý vào làm thư mục con ở gốc repo trước khi `git add`/`commit`. Cập nhật lại `Doc/ECAP_Mobile.md` §1 và đoạn mở đầu cho khớp thực tế mới: ranh giới "tách biệt" của `ecap-mobile` là ở TẦNG MÃ NGUỒN/BUILD (không import, không chung dependency, không chung Docker image), độc lập với việc nó có nằm trong cùng lịch sử Git hay không — quyết định vị trí vật lý (06/08/2026: cùng cấp; 12/08/2026: thư mục con) không ảnh hưởng ranh giới đó. `ecap-mobile/.gitignore` (Flutter tự sinh) tiếp tục loại trừ đúng `build/`/`.dart_tool/`/... nhờ Git áp dụng `.gitignore` lồng nhau theo thư mục chứa nó, không cần sửa `.gitignore` gốc của repo ngoài việc thêm dòng loại trừ `ClaudeRule.md`. Xác minh: `git status` trước khi commit khớp đúng tập file dự kiến.
-- **13/08/2026 (địa chỉ Gateway không cần build lại APK + cờ "on-site"/"off-site" cho chấm công)** — Hai hạng mục riêng, cùng ngày. (1) `ecap-mobile` không còn hardcode địa chỉ Gateway trong APK — `GatewayConfig.resolveBaseUrl()` (mới) đọc 1 file JSON công khai nhỏ lúc khởi động app (thứ tự ưu tiên: fetch remote → cache cục bộ từ lần fetch thành công gần nhất → hằng số fallback), URL đó có thể sửa trực tiếp trên `gist.github.com` (kể cả từ điện thoại) khi tunnel Cloudflare khởi động lại — APK đã cài trước đó tự nhận địa chỉ mới ở lần mở tiếp theo, không cần build lại/cài lại. Chi tiết đầy đủ ở `Doc/ECAP_Mobile.md` §13 (mới). (2) Chấm công (web lẫn `ecap-mobile`) nay gửi kèm toạ độ GPS tuỳ chọn, gắn cờ "on-site"/"off-site" (soft flag, không chặn check-in/out) để Manager đối chiếu qua bảng "Chấm công toàn tổ chức" mới ở `AttendancePage.tsx` — chi tiết kỹ thuật đầy đủ ở §17 (mục bổ sung 13/08/2026). Xác minh: build+test toàn workspace sạch (3 test mới cho `haversineDistanceMeters`), `ecap-mobile` (`flutter analyze`/`flutter test`/`flutter build apk --debug` đều sạch), `apps/web` (`typecheck`/`lint`/`test` đều sạch, 0 test mới — logic GPS không có nhánh nào tách được thành hàm thuần dễ test ở tầng component).
-- **20/08/2026 (5 báo cáo lỗi thủ công trên bản build đang chạy)** — Kiểm tra 5 báo cáo lỗi ghi nhận trực tiếp khi dùng thử ứng dụng. 2/5 hoá ra không phải lỗi backend mà là 1 lỗi frontend chung gốc; 2/5 là lỗi frontend thật riêng biệt; 1/5 (tìm kiếm không khớp theo "chữ cái đầu") là hành vi đúng thiết kế (so khớp chuỗi con, xem §4.2/Wireframe.md §2), giữ nguyên sau khi cân nhắc.
-  - **Lỗi gốc chung cho "tài khoản admin tổ chức khác sau khi đăng nhập lại thấy dữ liệu của tổ chức cũ" (nhân viên/tài liệu):** KHÔNG phải lỗ hổng cách ly tenant ở backend (đã rà soát lại toàn bộ Guard/Middleware liên quan — mọi truy vấn vẫn lọc đúng `organizationId` từ JWT của phiên hiện tại). Nguyên nhân thật: `QueryClient` (TanStack Query, `lib/query-client.ts`) là 1 singleton cấp module, KHÔNG BAO GIỜ được xoá cache khi chuyển đổi phiên đăng nhập (đăng xuất rồi đăng nhập tài khoản khác, hoặc đăng ký tổ chức mới, trong CÙNG 1 tab trình duyệt) — dữ liệu đã cache của phiên trước (thành viên, tài liệu...) vẫn còn nguyên trong bộ nhớ và hiển thị lại cho phiên sau cho tới khi tự hết hạn (`staleTime`). Sửa: `queryClient.clear()` gọi tại `onSuccess` của `useLogin`/`useRegisterOrganization` và `onSettled` của `useLogout` (`features/auth/hooks.ts`).
-  - **Modal mất focus liên tục khi gõ (vd hộp thoại "Thêm nhân viên mới"):** `Modal.tsx` có `useEffect` xử lý phím Esc với mảng phụ thuộc `[open, onClose]` — hầu hết component cha truyền `onClose={() => setShowModal(false)}` dạng arrow function MỚI mỗi lần render, khiến effect (và listener `keydown` bên trong) bị gỡ-và-gắn-lại liên tục mỗi khi state cha đổi (vd mỗi ký tự gõ vào ô input bên trong modal) — trong khoảnh khắc gỡ-gắn lại đó, focus bị đẩy ra khỏi input về nút đóng modal. Sửa bằng mẫu ref ổn định (`onCloseRef`, cập nhật qua 1 effect riêng không phụ thuộc `onClose`), mảng phụ thuộc của effect chính chỉ còn `[open]` — sửa 1 lần ở component dùng chung, có lợi cho MỌI modal của ứng dụng, không chỉ riêng màn hình đã báo cáo.
-  - **Nút "hiện mật khẩu" ngừng phản hồi sau khi bấm ra ngoài ô nhập:** xác nhận đây là hành vi nút "reveal password" CÓ SẴN của trình duyệt (Edge/Chromium, `::-ms-reveal`), không phải code của dự án vẽ ra — trình duyệt quản lý nút này độc lập với state controlled của React nên có thể mất đồng bộ. Giải pháp: tự vẽ nút hiện/ẩn riêng bằng React state (`PasswordInput`, `components/ui/Input.tsx`, dùng lại ở `LoginPage`/`RegisterPage`/`InviteMemberModal`), ẩn nút có sẵn của Edge qua CSS (`::-ms-reveal`/`::-ms-clear`, `index.css`) để không chồng 2 nút cùng lúc.
-  - **Yêu cầu mới — cảnh báo (không chặn) khi mật khẩu có dấu tiếng Việt:** nguyên nhân thực tế thường gặp là bộ gõ tiếng Việt (Unikey/EVKey) tự động ghép dấu trong lúc gõ mà người dùng không nhận ra vì ô mật khẩu che ký tự. `containsVietnameseDiacritics()` (`lib/utils.ts`, dùng vùng combining-mark NFD `̀-ͯ` + kiểm tra riêng `đ/Đ`) hiển thị 1 dòng cảnh báo nhỏ trong `PasswordInput`, KHÔNG lọc/chặn ký tự — hạn chế bộ ký tự cho phép trong mật khẩu làm giảm độ mạnh mật khẩu, đi ngược mục tiêu bảo mật thật sự.
-  - Xác minh: `typecheck`/`lint`/`test` toàn bộ `apps/web` sạch sau cả 4 thay đổi.
-- **20/08/2026 → 21 (Đa ngôn ngữ Việt/Anh/Nhật)** — Ngay sau đợt sửa lỗi ở trên, triển khai yêu cầu thêm nút chọn ngôn ngữ ở màn đăng nhập — mở rộng thành rollout đầy đủ toàn bộ giao diện + thông báo lỗi backend sau khi nhận ra chỉ dịch phần đăng nhập sẽ để lộ chuỗi tiếng Việt lẫn lộn ở mọi trang khác khi chọn EN/JA. Chi tiết kỹ thuật đầy đủ ở §18 (mới, gồm cả 2 lỗi thật phát hiện qua xác minh trực tiếp — lệch vị trí nút chọn ngôn ngữ ở màn đăng nhập, và 1 test E2E cũ trở nên mơ hồ sau khi có tính năng "hiện mật khẩu" — cả hai đã sửa). `General_idea.md` mục "Ngoài phạm vi" và `Wireframe.md` §0 cập nhật theo (không còn coi đây là non-goal). Quy mô: ~101 file frontend, 82 mã lỗi backend, 12 namespace × 3 ngôn ngữ, không đổi bất kỳ hành vi/chuỗi tiếng Việt nào đã có (nguyên tắc xuyên suốt cả đợt: mọi giá trị `vi` phải là bản sao y nguyên văn của chuỗi cũ). Xác minh cuối: `typecheck`/`test --workspaces`/`build` sạch, Playwright e2e 7/7 qua trên image Docker đã rebuild đúng code mới.
-- **22/08/2026 (Vá 4 hạng mục ưu tiên cao sau đợt rà soát kiến trúc/bảo mật/testing toàn dự án)** — Rà soát riêng biệt (không phải sửa lỗi báo cáo thủ công như các đợt trên) phát hiện 4 hạng mục chi phí thấp, ảnh hưởng rõ — đã xử lý ngay:
-  - **`npm audit fix`:** giảm từ 13 xuống còn 7 lỗ hổng phụ thuộc (đã vá brace-expansion/fast-uri/js-yaml trong `@nestjs/swagger`/nanoid/postcss, không phá vỡ tương thích). 7 lỗ hổng còn lại (esbuild/Vite, react-router, uuid) đòi hỏi nâng phiên bản có breaking change (`--force`) — cố tình để lại chưa xử lý trong đợt này, cần kiểm thử riêng, không phù hợp một đợt vá nhanh.
-  - **Xác minh `infra/.env` chưa từng lộ lên Git:** dùng bản `git` đi kèm GitHub Desktop có sẵn trên máy, kiểm tra `git log --all --full-history -- infra/.env` trên toàn bộ lịch sử/nhánh của repo đã push lên GitHub — không có commit nào từng chứa file này (`.gitignore` đã loại trừ đúng từ đầu).
-  - **Phân trang thật cho danh sách Dự án và Khách hàng:** `ProjectsListPage.tsx`/`CustomersListPage.tsx` trước đây gọi API với `limit: 100` cố định, không có cách nào xem tiếp nếu tổ chức có hơn 100 dự án/khách hàng — mất dữ liệu về mặt hiển thị, không phải lỗi backend (`PaginationQueryDto` dùng chung đã hỗ trợ `page`/`limit` sẵn từ trước). Nối dây component `Pagination.tsx` có sẵn (đã dùng ở `MembersPage`) vào cả 2 trang, đổi bộ lọc/tìm kiếm thì tự quay về trang 1.
-  - **Quản lý focus bàn phím cho `Dropdown.tsx`:** trước đây mở menu bằng bàn phím không chuyển focus vào panel (panel qua Portal nằm cuối DOM, Tab từ nút trigger đi thẳng qua phần còn lại của trang thay vì vào menu) — ảnh hưởng mọi nơi dùng Dropdown (menu tài khoản, chuông thông báo, hành động theo dòng trong bảng). Sửa theo đúng mẫu đã dùng ở `Modal.tsx`: focus phần tử đầu tiên trong panel khi mở, nhốt Tab/Shift+Tab trong panel, trả focus về nút trigger khi đóng.
-  - Xác minh: `lint`/`typecheck`/`test --workspaces` sạch (không thêm cảnh báo mới), rebuild lại cả 9 image Docker liên quan để nạp đúng lockfile đã vá và mã nguồn frontend mới, Playwright e2e 6/7 qua ngay lần đầu + 1 qua ở lần thử lại (lỗi lặp lại đúng như mô tả đã biết ở `projects-and-tasks.spec.ts` — race điều kiện cập nhật cột Kanban, không liên quan các thay đổi trên).
-- **22/08/2026 (Vá toàn bộ hạng mục còn lại sau đợt rà soát kiến trúc/bảo mật/testing — testing, cứng hoá backend, hạ tầng)** — Tiếp nối đợt vá 4 hạng mục ưu tiên cao ở trên trong cùng ngày, xử lý toàn bộ danh sách còn lại từ cùng đợt rà soát:
-  - **Testing:** thêm unit test service-level cho 2 service từng gần như không có coverage: `customers.service.spec.ts`/`deals.service.spec.ts` (mở rộng) ở `crm-service` (tenant-scoping, cascade xoá deal khi xoá customer, race-condition khi xoá đồng thời), `attendance.service.spec.ts`/`leave-requests.service.spec.ts` ở `hrm-service` (race-condition check-in trùng ngày qua unique-constraint, khoá pessimistic khi duyệt/từ chối, chặn quyết định lại yêu cầu đã quyết định). Bổ sung 3 e2e spec mới (`e2e/tests/crm.spec.ts`, `hrm.spec.ts`, `analytics.spec.ts`) cho 3 module trước đây chưa có bất kỳ Playwright coverage nào — cả 3 đều xác minh sống, ổn định qua nhiều lần chạy lại (đã sửa 1 lỗi race thật phát hiện khi chạy chung cả bộ test trong `hrm.spec.ts`: neo vào response API thật thay vì đoán thời điểm UI cập nhật sau khi duyệt nghỉ phép — mirror cách `projects-and-tasks.spec.ts` đã làm với check-in). Thêm `coverageThreshold` (đặt theo số liệu coverage thực đo được, làm sàn chặn thụt lùi chứ không phải mục tiêu lý tưởng) vào 8 service backend + 3 package dùng chung; `apps/web` chỉ bật báo cáo coverage (cài `@vitest/coverage-v8`) KHÔNG đặt ngưỡng — coverage thực tế còn quá thấp (~10% do phần lớn `features/*` chưa có test) nên một ngưỡng ở đây sẽ không có ý nghĩa thực chất. CI (`.github/workflows/ci.yml`) đổi sang chạy `npm run test:coverage` (script mới ở root) để ngưỡng backend thực sự chặn CI khi coverage tụt.
-  - **Cứng hoá backend:** (1) `/health` của cả 8 service (7 service nghiệp vụ + Gateway) chuyển từ liveness-only (`{status:'ok'}` cứng) sang `@nestjs/terminus` — ping thật kết nối chính (Postgres/TimescaleDB qua `TypeOrmHealthIndicator`, MongoDB qua `MongooseHealthIndicator`, Redis qua indicator tự viết cho Gateway/`analytics-service`) — đã xác minh sống bằng cách tắt hẳn dependency thật (Postgres/Redis) và xác nhận endpoint trả đúng 503 thay vì 200 giả; phát hiện và sửa luôn 1 lỗi thật trong lúc làm: `ioredis` mặc định xếp hàng lệnh khi mất kết nối (`enableOfflineQueue`) thay vì từ chối ngay, khiến health check dựa vào Redis "treo" vô thời hạn nếu không bọc timeout — đã bọc timeout ở cả 2 nơi dùng Redis cho health check. (2) Chặn brute-force đăng nhập THEO TÀI KHOẢN cụ thể (5 lần sai/15 phút, khác với rate-limit theo IP đã có ở Gateway) — đặt tại `iam-service` (nơi `dto.email` thực sự được parse) chứ không phải Gateway, vì Gateway chủ động tắt `bodyParser` để giữ tính chất reverse-proxy thuần (không tiêu thụ stream body trước khi forward). (3) Correlation ID xuyên suốt request: Gateway gán 1 ID duy nhất cho mọi request (giữ nguyên nếu client tự gửi sẵn), forward qua toàn bộ 7 service phía sau, `AllExceptionsFilter` dùng chung tự đọc lại và ghi kèm vào cả log lỗi lẫn body response (field cộng thêm `correlationId`, không đổi hành vi cũ) — xác minh sống: 1 request lỗi xuyên qua Gateway → `iam-service` giữ đúng 1 ID duy nhất ở cả 2 tầng. Phát hiện và sửa thêm 1 lỗi thật trong lúc làm: `rate-limit.middleware.ts` (đã có từ trước, không phải mới) thiết kế "fail-open" khi Redis lỗi nhưng chỉ xử lý được trường hợp Redis từ chối NGAY — một kết nối Redis "treo" (cùng nguyên nhân `enableOfflineQueue` ở trên) khiến middleware này không bao giờ gọi `next()`, làm TOÀN BỘ Gateway đứng im trong sự cố Redis thay vì fail-open như tài liệu code đã ghi — sửa bằng cách bọc timeout tương tự.
-  - **Hạ tầng:** (1) Bổ sung Alertmanager (`infra/alertmanager/`) + 4 luật cảnh báo (`infra/prometheus/alert-rules.yml`: service mất kết nối, tỷ lệ lỗi 5xx cao, độ trễ p95 cao, Kafka consumer lag cao) — dùng lại đúng biểu thức PromQL đã có sẵn trong dashboard Grafana, chưa có kênh thông báo thật (Slack/email) vì đây là môi trường 1 máy học viên tự quản; đã xác minh SỐNG bằng cách tắt hẳn 1 service, chờ đủ chu kỳ đánh giá, xác nhận alert thật sự chuyển trạng thái "firing" và xuất hiện ở giao diện Alertmanager (không chỉ cấu hình đọc được, mà THẬT SỰ báo). (2) Ghim 6 image trước đây dùng tag `:latest` trôi (`timescaledb`, `minio`, `minio/mc`, `prometheus`, `grafana`, `kafka-exporter`) sang đúng digest (sha256) đang chạy/đã kiểm thử — tái tạo lại được chính xác, không phụ thuộc tag có thể đổi ý nghĩa sau này. (3) Thêm `scripts/backup.js`/`scripts/restore.js` (`npm run backup` / `npm run restore -- <thư-mục>`) sao lưu/phục hồi cả 8 nguồn dữ liệu (5 Postgres + TimescaleDB + MongoDB + MinIO, 2 bucket) — sao lưu thủ công (chưa có lịch cron), đã xác minh sống bằng 1 vòng backup → restore thật trên toàn bộ hệ thống đang chạy (bao gồm MongoDB dùng `--drop` ghi đè thật). (4) Làm rõ lại mô tả "cách ly qua `internal-net`" ở README.md — cơ chế thật là "không công bố port ra host", KHÔNG phải cô lập theo mạng (toàn bộ container, kể cả CSDL/observability, vẫn chung 1 mạng bridge phẳng duy nhất).
-  - Xác minh cuối: `typecheck`/`lint`/`test:coverage --workspaces` sạch (ngưỡng coverage mới không có service nào rớt), toàn bộ 23 container (thêm `alertmanager` so với trước) healthy, Playwright e2e 11/11 qua sạch không cần thử lại (kể cả `projects-and-tasks.spec.ts`, dù trước đó trong ngày từng ghi nhận flaky nhiều lần).
-- **24/08/2026 (rà soát toàn dự án lần 2 — lỗi có thể treo/sập hệ thống)** — Đợt rà soát độc lập với Tier 1/2/3 ở trên, dùng 8 hướng rà soát song song (IAM+Gateway, Project & Task, Document, Notification+Analytics, CRM+HRM, gói dùng chung+hạ tầng, Frontend, `ecap-mobile`), cố tình chỉ nhắm vào lỗi có thể **treo hoặc sập workflow** (không phải lỗi phong cách). Phát hiện gốc rễ: bản vá "bọc timeout quanh lệnh Redis" ngày 22/08/2026 chỉ áp dụng đúng 2/9 điểm thực sự cần — nguồn gốc phần lớn lỗi Nghiêm trọng dưới đây. Từ nay chi tiết đầy đủ từng đợt rà soát được gộp vào `Doc/RevisionHistory.md` (thay cho quy ước cũ "lưu trong lịch sử làm việc, không tạo file riêng") — mục này chỉ tóm tắt.
-  - **Nghiêm trọng (7):** Kafka consumer (`notification-service`/`analytics-service`) không có `consumer.on(CRASH,...)` — Kafka mất kết nối kéo dài khiến consumer dừng vĩnh viễn, âm thầm, `/health` vẫn báo khoẻ; sửa bằng bắt sự kiện CRASH + tự khởi động lại với backoff mũ (tối đa 30s). `AuthService.login()` (iam-service) và `jwt-auth.middleware.ts` (Gateway, kiểm tra blacklist) gọi Redis không timeout — Redis lỗi khiến đăng nhập/MỌI request đã xác thực bị treo hàng chục giây; bọc timeout + fail-open. `MinioService.checkConnection()`/`putObject()` (document-service, hrm-service) không timeout (SDK `minio` tự nó không đặt timeout HTTP nào) — nghiêm trọng hơn ở `putObject()` khi giữ khoá `pessimistic_write` Postgres trong lúc "treo". `RedisService.getJson()`/`setJson()` (analytics-service) không timeout trên đúng đường dẫn nóng (`/analytics/summary`, AI insight). `ecap-mobile`: `tryAutoLogin()`/`_refresh()` ép kiểu cứng không `try/catch` bao quát — 1 response 200 sai hình dạng khiến app kẹt vĩnh viễn ở màn hình khởi động; sửa bằng bắt mọi lỗi, coi như "chưa đăng nhập".
-  - **Nghiêm trọng vừa:** `OutboxPublisherJob` (project-task-service) không cô lập lỗi từng bản ghi — 1 bản ghi lỗi chặn toàn bộ hàng đợi sự kiện mọi tổ chức; `AttendanceService.checkOut()` (hrm-service) thiếu khoá `pessimistic_write` mà `checkIn()` đã có; `FilesService.remove()` (document-service) đọc `FileVersion` ngoài transaction (cùng lớp lỗi đã sửa ở `FoldersService.remove()` 25/07/2026 nhưng chưa áp dụng lại); `scripts/backup.js`/`restore.js` có rủi ro shell-injection khi nội suy thẳng mật khẩu/tên bucket vào `sh -c`, và 1 container down làm mất backup của bucket không liên quan; Gateway proxy REST thiếu `proxyTimeout`; `UsersService.deactivate()` gọi `blacklistUser()` không `try/catch` ngay sau khi DB đã commit; 3 lỗi frontend thật (`extractErrorMessage()` thiếu `Array.isArray`, phân trang không tự lùi trang sau khi xoá hết mục trang cuối, `TaskDetailModal` xoay vòng vô hạn nếu task bị xoá); `Deal.value` (crm-service) trả chuỗi thay vì số do thiếu transformer; `iam-service` `/health` chưa kiểm tra Redis.
-  - **Cố ý chưa sửa** (không treo/sập hệ thống): cache-stampede nhẹ ở Analytics, giới hạn retry của `failed-events-consumer.service.ts`, `ParseUUIDPipe` chưa nhất quán trên mọi path param UUID, vài trang `ecap-mobile` chỉ bắt `ApiException` (chưa từng bị kích hoạt với backend thật) — và **cố ý không** thêm `proxyTimeout` cho WebSocket proxy (rủi ro cắt real-time hợp lệ lớn hơn lợi ích).
-  - Xác minh: mỗi lỗi có 1 test hồi quy riêng (fake timer mô phỏng "treo", mock tuần tự mô phỏng race condition); `typecheck`/`lint` (bằng baseline) sạch; `test:coverage` toàn workspace (503 test) sạch — 3 service tụt ngưỡng coverage do code mới được bù bằng test mới thay vì hạ ngưỡng; `build` production sạch; rebuild 9 image Docker liên quan, 22 container healthy, curl trực tiếp xác nhận `iam-service` `/health` trả cả `database`/`redis`; Playwright e2e 11/11 qua, không cần thử lại lần nào. Chi tiết đầy đủ: `Doc/RevisionHistory.md` mục "24/08/2026"; phần `ecap-mobile` thêm ở `Doc/ECAP_Mobile.md` §15.
-- **25/08/2026 (rà soát toàn dự án lần 3 — mở rộng sang mọi lỗi logic, không chỉ treo/sập)** — 6 hướng rà soát song song (mã lỗi i18n+Gateway, Frontend, Project-Task+CRM, IAM+Document, HRM+Notification+Analytics, hạ tầng+`ecap-mobile`+e2e). Phát hiện chính: bản vá "cô lập lỗi từng bản ghi outbox" (22/08/2026) chỉ từng áp dụng cho `project-task-service`, chưa lan sang 4 service outbox còn lại dù chính file đó tự nhận là "mẫu tham chiếu"; `FilesService.remove()` (document-service) bản sửa 22/08 vẫn thiếu khoá `pessimistic_write` nên vẫn còn race với `uploadNewVersion()`; continuous aggregate TimescaleDB gộp nhóm theo ngày UTC thay vì GMT+7; Sidebar bị bỏ sót hoàn toàn khỏi rollout i18n; `ecap-mobile` áp dụng bản vá "bắt mọi lỗi ép kiểu" (22/08) không đồng bộ (chỉ 2/8 hàm gọi API của `ApiClient`) và có 1 lỗi cùng lớp tái diễn ở `gateway_config.dart`. Toàn bộ đã sửa, có test/kiểm tra tĩnh xác minh; vài hạng mục cố ý ghi nhận không sửa (đã có quyết định thiết kế từ trước, hoặc là đề xuất tính năng quan sát mới ngoài phạm vi sửa lỗi). Chi tiết đầy đủ: `Doc/RevisionHistory.md` mục "25/08/2026".
-- **25/08/2026 (bổ sung — review bảo mật chuyên biệt, OWASP-style)** — 6 hướng song song (authN/session/token, authorization/IDOR, injection/XSS/deserialization, secrets+cấu hình hạ tầng, file/object storage, realtime+rate-limit+DoS), thay `security-review` skill (cần `git`, môi trường không có) bằng agent đọc mã nguồn trực tiếp. Đã sửa: rate-limit Gateway không áp dụng cho request thiếu/sai token; WebSocket 2 service không kiểm tra blacklist/quyền `analytics:view`; `GET /analytics/ai-insights?departmentId=` không xác thực thuộc tổ chức (rủi ro 1 tổ chức làm cạn hạn ngạch Gemini/Groq dùng chung của MỌI tổ chức khác); email đăng ký/mời/đăng nhập không chuẩn hoá hoa-thường; log Kafka rò email vào log thuần; ~13 cổng hạ tầng mở ra toàn mạng thay vì `127.0.0.1`; mật khẩu Grafana mặc định trùng mặc định chuẩn của chính Grafana. **Còn 1 lỗ hổng Nghiêm trọng CHƯA sửa**: rate-limit theo IP của Gateway có thể bị vô hiệu hoá hoàn toàn bằng cách kết nối thẳng cổng 3000 (bỏ qua Nginx) kèm header `X-Real-IP` tự đặt — cách sửa đúng cần đổi cấu hình mạng Docker/pipeline Nginx và kiểm thử sống, cố tình để lại cho 1 việc riêng. Chi tiết đầy đủ: `Doc/RevisionHistory.md` mục "25/08/2026 (bổ sung)".
-- **25/08/2026 (merge nhánh `frontend` của Nguyễn Lê Tiến)** — §3.3: ghi nhận đóng góp của Tiến — tính năng sắp xếp tuỳ chỉnh/lọc theo độ ưu tiên cho danh sách Dự án (`ProjectsListPage.tsx`, xem chi tiết ngay trên). Merge phát sinh xung đột ở 2 file (`Sidebar.tsx`, `ProjectsListPage.tsx`) do trùng vùng sửa với bản vá "tự lùi về trang cuối hợp lệ sau khi xoá dự án" (22/08/2026) — cả 2 bên đều được giữ lại (bổ sung cho nhau, không loại trừ nhau): `Sidebar.tsx` giữ nút thu gọn/mở rộng đã qua rà soát khả năng tiếp cận (nhánh Tiến không có thay đổi ở đoạn này); `ProjectsListPage.tsx` giữ cả state `orderedProjects`/kéo-thả của Tiến lẫn `useEffect` tự lùi trang. Nhóm thực hiện đồ án: Dương Minh Quang, Nguyễn Lê Tiến, Thiều Quang Thành.
-- **26/08/2026 (rà soát toàn dự án lần 4)** — 6 hướng song song, ~30 phát hiện mới (2 Nghiêm trọng: `completeProject()`/`reopenProject()` nuốt lỗi + fabricate thành công giả; `FoldersService.remove()` thiếu khoá cùng lớp lỗi đã sửa ở `FilesService.remove()`), toàn bộ đã sửa theo yêu cầu chủ động của người dùng — kể cả mức Nhẹ. §3.3 cập nhật field `priority`/`leadUserId` chuyển từ localStorage sang cột thật (xem ngay trên). Phát hiện phụ trong lúc sửa: `ProjectsService.complete()` có sẵn test (22/07/2026) mong đợi ném lỗi khi thua race condition nhưng implementation lại âm thầm `return` — 1 error code đã khai báo sẵn nhưng chưa từng dùng, xác nhận đây là hồi quy; đã sửa đồng bộ với `archive()`. Gate cuối: `typecheck` root sạch, `test --workspaces` 573/573 pass (không tính `e2e`, thiếu script `test` từ trước), `flutter analyze` sạch. Chi tiết đầy đủ: `Doc/RevisionHistory.md` mục "26/08/2026".
-- **26/08/2026 (bổ sung — 5 đề xuất cải thiện sau lần rà soát 4)** — triển khai toàn bộ 5 đề xuất phòng ngừa (không chỉ vá lỗi đơn lẻ): (1)+(2) rà lại `features/projects/` và toàn bộ `features/*/api.ts` tìm thêm lỗi cùng lớp — không tìm thấy, xác nhận 2 lỗi gốc là điểm đơn lẻ; (3) tái cấu trúc `jwt-auth.middleware.ts` (Gateway) về 1 checkpoint `sendGatedResponse()` duy nhất sau khi phát hiện đây là nhánh early-return rate-limit thứ 4 bị bỏ sót (3 nhánh trước đã vá riêng lẻ ở 2 đợt khác nhau) — về cấu trúc không còn cách thêm nhánh mới mà quên rate-limit; (4) viết `scripts/check-hardcoded-vietnamese.js` + bước CI mới (`lint:i18n-strings`) tự động phát hiện chuỗi tiếng Việt sót ngoài i18n — chạy lần đầu bắt được 24 vi phạm thật (2 báo động giả đã suppress), phần lớn phát sinh mới từ chính tính năng priority/lead vừa thêm; (5) thêm prop `preventCloseWhilePending` dùng chung cho `Modal.tsx`, áp dụng cho 4 modal đã tự vá + 8 modal khác cùng lỗ hổng vừa tìm thêm khi rà toàn bộ `<Modal`. Gate cuối không đổi: 573/573 test, `check-hardcoded-vietnamese.js` thoát mã 0. Chi tiết đầy đủ: `Doc/RevisionHistory.md` mục "26/08/2026 (bổ sung)".
-- **27/08/2026 (rà soát riêng phần vừa triển khai + kiểm tra bảo mật)** — chỉ nhắm vào các file thay đổi ở 2 mục trên (không lặp lại rà soát toàn dự án lần 5). Tự viết script đối chiếu key/placeholder i18n phát hiện 25 key sót TỪ TRƯỚC (không liên quan đợt sửa gần đây) ở `dashboard.json`/`projects.json` — đã dịch bổ sung vi/en/ja. 5 hướng song song (1 hướng riêng cho bảo mật theo yêu cầu): bảo mật sạch (1 ghi nhận Nhẹ — `leadUserId` không xác minh thuộc đúng tổ chức, cùng hạn chế đã ghi nhận từ 25/07 tại `TasksService.assign()`, bổ sung chú thích tương tự); backend logic sạch trừ 1 lỗi Nhẹ còn sót ở `AttendanceService.checkOut()` (biến `workDate` dùng cho object-key/outbox-payload vẫn tính lại độc lập thay vì lấy từ bản ghi thật — cùng lớp lỗi "sai ngày qua nửa đêm" vừa sửa hôm qua, chỉ không còn ảnh hưởng việc tìm bản ghi nên chưa lộ ra); frontend Projects và Modal rollout đều sạch (Modal có 2 ghi nhận Nhẹ không sửa — `ConfirmDialog` chưa có guard nhưng vô hại, và đánh đổi "không đóng được modal nếu request treo vô thời hạn" nay được ghi chú rõ); **phát hiện 1 lỗi Nghiêm trọng vừa trong chính công cụ `check-hardcoded-vietnamese.js` mới hôm qua** — bộ xoá comment không nhận biết regex literal, khiến 1 pattern như `/^https?:\/\//` bị hiểu nhầm là mở đầu comment `//`, âm thầm làm mất mọi nội dung còn lại của dòng (kể cả chuỗi tiếng Việt thật sự) mà không báo lỗi — đã sửa bằng cách nhận diện regex literal theo ngữ cảnh (ký tự/từ khoá đứng trước dấu `/`), có test riêng xác nhận. Gate cuối: 573/573 test, `check-hardcoded-vietnamese.js` thoát mã 0, script đối chiếu i18n mới sạch tuyệt đối. Chi tiết đầy đủ: `Doc/RevisionHistory.md` mục "27/08/2026".
-- **27/08/2026 (bổ sung — push GitHub thất bại)** — nguyên nhân là `npm run lint` (bước bắt buộc trong CI) có 5 lỗi thật, không chỉ warning: `no-useless-catch` ở `features/projects/api.ts` (try/catch chỉ để rethrow, từ Fix CRITICAL 1 ngày 26/08), `prefer-const` ở `ProjectsListPage.tsx` (code gốc từ nhánh merge Tiến), `react/no-unescaped-entities` ở `RecentActivityFeed.tsx` (dấu `"` thẳng trong JSX text). Bài học quy trình: 2 đợt sửa gần đây (26-27/08) chỉ gate bằng `typecheck`+`test`, chưa từng chạy `lint` — 2 công cụ kiểm tra độc lập, qua cái này không đảm bảo qua cái kia. Từ nay gate cuối luôn gồm cả 3. Chi tiết đầy đủ: `Doc/RevisionHistory.md` mục "27/08/2026 (bổ sung)".
-- **29/08/2026 (bổ sung — unit test thất bại sau khi lint đã sạch)** — không phải test hỏng: cả 573 assertion cũ vẫn pass 100%, `jest` thoát mã 1 vì `coverageThreshold.global.branches` (55%) của `notification-service` tụt xuống 49.57%. 3 khoảng trống cộng dồn: `event-notification-builder.ts` (3 case CRM-lite/HRM-lite thêm 04-05/08 chưa từng có test), `notifications.service.ts` (`markAsRead`/`markAllAsRead` chưa từng có test), `redis.service.ts` (nhánh reject thật của `withTimeout()` chưa test) — 2 trong 3 có từ trước, 1 phát sinh từ đợt thêm cơ chế tự khởi động lại Kafka consumer (26/08). Sửa bằng 14 test mới, không đổi code sản phẩm nào; nhánh lên 60.68%, `test:coverage` root sạch cả 12 workspace. Chi tiết đầy đủ: `Doc/RevisionHistory.md` mục "29/08/2026".
-- **29/08/2026 (bổ sung — merge nhánh frontend của Tiến lần 2)** — 7 file conflict Git thật (`Modal.tsx`, `ProjectsListPage.tsx`, `RecentActivityFeed.tsx`, 4 file JSON i18n dashboard/projects en+ja) cộng 5 hồi quy ngữ nghĩa KHÔNG có dấu conflict (Git tự gộp sai vì 2 bên sửa không chồng dòng): `EditProjectModal.tsx` merge tự lặp đôi JSX gây lỗi cú pháp (`TS2657`); `ProjectCard.tsx`/`ProjectDetailPage.tsx` bị lùi về đọc `priority`/`leadUserId` từ `localStorage` thay vì trường thật `project.priority`/`project.leadUserId` (đúng lớp lỗi MAJOR Fix 3 26/08 tái xuất hiện) và tự khai báo lại `priorityMeta` thay vì gọi `projectPriorityMeta()` dùng chung; `EditProjectModal.tsx.handleSubmit()` không gửi `priority`/`leadUserId` lên server (chỉ ghi localStorage) — sửa dự án qua modal báo thành công nhưng không đổi gì thật; 4 chuỗi tiếng Việt hardcode mới (`Sidebar.tsx`/`TaskCard.tsx`/`TaskDetailModal.tsx`/`TaskStatusDonut.tsx`); `DashboardPage.tsx` dùng khoá `'90d'`/`'1y'` cho `daysMap` trong khi `DateRangeOption` đã đổi thành `'7d'|'30d'|'quarter'` ở nơi khác (backend từ chối `'1y'` bằng `BadRequestException`, xác nhận qua `range.util.spec.ts`). Riêng `RecentActivityFeed.tsx`: 2 bên độc lập viết 2 cách dịch khác nhau cho cùng tính năng — chọn giữ bản badge màu của Tiến, xoá `verbs`/`targets`/`activityCount` (key chết). Gate cuối: `lint`+`lint:i18n-strings`+`typecheck` sạch, `test -w apps/web` 18/18, `test:coverage` root 12/12 workspace pass. Bài học: bắt buộc chạy đủ lint+typecheck+test ngay sau resolve conflict, không chỉ xoá dấu `<<<<<<<`. Chi tiết đầy đủ: `Doc/RevisionHistory.md` mục "29/08/2026 (bổ sung)".
-- **15/09/2026 (rà soát lại sau khoảng nghỉ 2 tuần)** — quay lại dự án, gate `lint:i18n-strings` phát hiện 102 chuỗi tiếng Việt hardcode trên 16 file `apps/web` — một đợt code mới của Tiến (thuần frontend: Documents thêm chế độ xem lưới/danh sách + thao tác hàng loạt + `FolderShareModal.tsx` mới; HRM thêm badge đi muộn/đúng giờ + xem ảnh chấm công người khác; CRM thêm cảnh báo deal sắp quá hạn; vài chỗ nhỏ ở Notifications/Kanban) merge sạch không xung đột Git nhưng chưa từng qua `lint:i18n-strings`. Dịch toàn bộ bằng 3 agent song song theo khu vực tính năng, thêm khoá mới vào cả vi/en/ja theo đúng quy ước namespace hiện có. Đọc kỹ để dịch phát hiện thêm 5 lỗi thật, đã sửa: `DealCard.tsx` tô đỏ "sắp quá hạn" cả deal đã `WON`/`LOST`; `DashboardPage.tsx` có 1 khối tính lại KPI/2 biểu đồ hoàn toàn phía client (đè lên kết quả Analytics Service) không hề có chú thích giải thích — bổ sung chú thích, đồng thời sửa `allProjectsQuery` cứng `limit: 100` (đúng lớp lỗi đã sửa ở Tier 1 22/08 cho trang Dự án, tái diễn ở đây) lên `limit: 500`, và sửa 1 dòng chú thích cũ (28/07) nay đã sai (khẳng định bộ lọc phòng ban không ảnh hưởng biểu đồ Xu hướng — thực ra khối tính lại phía client khiến nó CÓ ảnh hưởng); `FileTable.tsx` không xoá `selectedFileIds` khi đổi thư mục — thao tác hàng loạt có thể âm thầm nhắm vào tệp không còn hiển thị; `DocumentsPage.tsx` kéo-thả nhiều tệp cùng lúc chỉ âm thầm lấy tệp đầu tiên, không báo — thêm toast; `AttendancePage.tsx` tính giờ check-in theo timezone trình duyệt thay vì GMT+7 dù chú thích khẳng định ngược lại — đúng lớp lỗi đã rà soát/sửa TOÀN DỰ ÁN ngày 22/07/2026 (`formatDate`/`formatTime`, `lib/utils.ts`) nhưng tái diễn ở component mới, sửa bằng `Intl.DateTimeFormat({timeZone: 'Asia/Ho_Chi_Minh'})`. Vài phát hiện khác cố ý ghi nhận không sửa (mức Nhẹ/rủi ro thấp) — xem chi tiết đầy đủ ở `Doc/RevisionHistory.md` mục "15/09/2026". Gate cuối: `lint`+`lint:i18n-strings`+`typecheck`+`test:coverage` (root) đều sạch, không hồi quy so với 29/08/2026.
-- **15/09/2026 (phản hồi GVHD)** — Giảng viên hướng dẫn (GVHD) gửi 4 góp ý sau khi xem báo cáo/demo, người dùng phê duyệt triển khai cả 4 trong cùng 1 lượt:
-  1. **Lỗi logic "Nghỉ phép" cho phép chọn ngày trong quá khứ** — `NewLeaveRequestModal.tsx` trước đó gọi `DatePicker` với prop `minDate` nhưng component `DatePicker.tsx` **khai báo `minDate` trong kiểu props mà không hề dùng tới trong thân component** (dead prop) — không ô ngày nào bị khoá, người dùng chọn tự do bất kỳ ngày nào kể cả đã qua; backend (`LeaveRequestsService.create()`) cũng không có kiểm tra tương ứng. Sửa ở cả 2 tầng (không chỉ chặn UI — theo đúng nguyên tắc "backend không bao giờ tin dữ liệu chỉ được validate ở frontend" đã áp dụng xuyên suốt dự án): (a) `DatePicker.tsx` — nối lại `minDate` vào cả lưới ngày (khoá + làm mờ ô trước `minDate`), `handleSelectDay()`, và nhánh gõ tay `handleManualInput()`; (b) `NewLeaveRequestModal.tsx` — tính `minDate` bằng `getTodayGmt7DateString()` (hàm mới trong `lib/utils.ts`, mirror `toGmt7DateString()` backend đã có từ 22/07/2026, dùng `Intl.DateTimeFormat({timeZone:'Asia/Ho_Chi_Minh'})` — không dùng `Date.getHours()`/`.getFullYear()` theo đúng kỷ luật múi giờ đã lập từ đợt sửa lỗi toàn dự án 22/07/2026), thêm kiểm tra `startDate < todayGmt7`/`endDate < startDate` trước khi gọi API; (c) `LeaveRequestsService.create()` (hrm-service) — thêm kiểm tra tương đương (so sánh chuỗi ISO, không parse `Date`), mã lỗi mới `LEAVE_START_DATE_IN_PAST`. Phát hiện phụ khi viết test: 1 test có sẵn hardcode `startDate: '2026-09-01'` — do đồng hồ hệ thống thật của môi trường đã tiến sang 09/2026, giá trị này vô tình trở thành ngày QUÁ KHỨ thật, sẽ bị chính bản vá này chặn nhầm; sửa bằng helper `futureDateStr(daysFromNow)` tính ngày tương đối lúc chạy test thay vì hardcode tuyệt đối.
-  2. **Nhầm lẫn RBAC — "Admin" vs "Org Admin"** — không phải lỗi code: rà soát trực tiếp `packages/common-dto/src/enums/permission.enum.ts` (`DefaultRoleName`) và `RolesService.seedDefaultRoles()` xác nhận hệ thống chỉ có đúng 3 vai trò được lập trình (`Org Admin`/`Manager`/`Employee`); không có vai trò nào tên "Admin" độc lập — nhãn "Quản trị" chỉ là tên mục menu, không phải tên vai trò. "Super Admin" (vai trò thứ 4 trong bảng cũ) chưa từng được lập trình, chỉ là khái niệm định hướng ghi từ lúc khởi tạo tài liệu (18/07/2026). Đã làm rõ tại `General_idea.md` §4 (bổ sung cột "Trạng thái" cho bảng vai trò + đoạn giải thích), xem chi tiết đầy đủ ngay tại `General_idea.md` §4 (không lặp lại ở đây vì bản chất là sửa tài liệu, không phải sửa mã nguồn).
-  3. **Lịch công ty (ngày lễ + sự kiện, dành cho Org Admin)** — tính năng hoàn toàn mới, thiết kế MVP có chủ đích: 1 permission duy nhất `calendar:manage` (không tách VIEW/MANAGE — chỉ Org Admin cần dùng, kế thừa tự động qua `Object.values(PERMISSIONS)`, không thêm vào mảng quyền của Manager/Employee), 1 entity `CalendarEvent` (`apps/hrm-service/src/entities/calendar-event.entity.ts`: `organizationId`, `title`, `description?`, `type: CalendarEventType` enum mới `HOLIDAY | EVENT`, `startDate`/`endDate` kiểu `date`, `createdByUserId`) đặt trong `hrm-service` (không tạo service mới — cùng nhóm "HRM-lite" với chấm công/nghỉ phép, tái dùng hạ tầng Outbox/module sẵn có). CRUD đầy đủ (`calendar-events.controller.ts`/`.service.ts`/`.module.ts`, DTO mirror `leave-requests`), `findAll()` lọc chồng lấn khoảng ngày bằng `LessThanOrEqual`/`MoreThanOrEqual` của TypeORM. 2 event Kafka mới (`calendar_event.created`/`calendar_event.deleted`, topic `KAFKA_TOPICS.HRM`) — chỉ phát, chưa có consumer nào tiêu thụ (để ngỏ cho tính năng thông báo tương lai, không phải thiếu sót). Route Gateway `/api/v1/calendar-events` thêm vào nhóm proxy hrm-service có sẵn. Frontend: `CalendarPage.tsx` (lưới tháng, dưới `/admin/calendar`, tab mới trong `AdminPage.tsx`) + `CalendarEventModal.tsx`, hook TanStack Query chuẩn (`useCalendarEventsQuery`/`useCreate`/`useUpdate`/`useDeleteCalendarEvent`) trong `features/admin/`. **Giới hạn đã biết**: tổ chức đã tồn tại từ trước (kể cả tổ chức demo) sẽ KHÔNG tự động có quyền `calendar:manage` trên vai trò Org Admin của họ — đúng tiền lệ đã áp dụng cho các đợt bổ sung permission mới của CRM-lite/HRM-lite trước đây (quyền mới không tự "vá ngược" vào role đã seed sẵn) — cần `PATCH /roles/:id/permissions` thủ công 1 lần nếu muốn thử tính năng trên tổ chức demo cũ.
-  4. **"Quên mật khẩu"** — luồng hoàn toàn mới, cả trang lẫn logic, theo đúng mẫu bảo mật chống-dò-email (anti-enumeration) đã thiết lập từ đợt review 22/07/2026 (`DUMMY_PASSWORD_HASH` ở `login()`). Backend (`iam-service`): entity `PasswordResetToken` (mirror `RefreshToken` — id bản ghi CHÍNH LÀ `tokenId` nhúng trong JWT, nhưng ký bằng secret RIÊNG `jwt.resetSecret`/`JWT_RESET_SECRET`, khác hẳn access/refresh secret; dùng 1 lần qua cột `usedAt`, không cần Redis blacklist vì token sống ngắn ~30 phút và không có khái niệm "thu hồi sớm"). `EmailService` mới (`nodemailer`) — constructor chỉ dựng transporter khi `SMTP_HOST` khác rỗng, mirror đúng triết lý "cấu hình ngoài tuỳ chọn, rỗng là trạng thái hợp lệ" đã áp dụng cho `GEMINI_API_KEY`/`GROQ_API_KEY` (analytics-service) — khác ở chỗ SMTP chưa cấu hình/gửi thất bại KHÔNG được phép làm `forgotPassword()` thất bại (nuốt lỗi, chỉ ghi log link reset thẳng ra log server — vẫn demo được đầy đủ không cần tài khoản email thật). `AuthService.forgotPassword()` LUÔN trả về thành công chung chung bất kể email có tồn tại hay không (không tạo token/không gửi email nếu không tìm thấy user hoặc user đã bị vô hiệu hoá, nhưng response ra ngoài giống hệt nhau). `AuthService.resetPassword()` dùng 1 mã lỗi CHUNG DUY NHẤT `PASSWORD_RESET_TOKEN_INVALID` cho cả 3 nguyên nhân (sai chữ ký/hết hạn/đã dùng rồi) — cố ý không tách riêng để không lộ trạng thái token trên 1 endpoint công khai; đặt lại mật khẩu thành công sẽ xoá TOÀN BỘ `RefreshToken` hiện có của user (đăng xuất khỏi mọi thiết bị — chỉ cần xoá bản ghi Postgres, không cần ghi thêm Redis blacklist vì đây vẫn là nguồn sự thật chính theo đúng thiết kế `revokeRefreshToken()` có sẵn). Hạ tầng: thêm service `mailhog` (`infra/docker-compose.yml`) — SMTP giả lập cho dev/demo, có giao diện web (`127.0.0.1:8025`) xem lại email đã "gửi", không gửi ra ngoài thật; `iam-service` trỏ `SMTP_HOST=mailhog` mặc định trong compose. Frontend: `ForgotPasswordPage.tsx`/`ResetPasswordPage.tsx` mới (route `/forgot-password`, `/reset-password?token=...`), liên kết "Quên mật khẩu?" mới ở `LoginPage.tsx`; `ForgotPasswordPage` luôn chuyển sang màn xác nhận "đã gửi" sau khi submit thành công (không phân biệt được email có tồn tại hay không, đúng thiết kế backend); `ResetPasswordPage` đọc `token` từ query string, thiếu token thì hiện hướng dẫn xin liên kết mới thay vì 1 form chắc chắn sẽ lỗi khi gửi.
-  - **Xác minh:** mục 1 — 10/10 test `leave-requests.service.spec.ts` pass (bổ sung 2 test mới). Mục 3 — 10/10 test `calendar-events.service.spec.ts`, `tsc --noEmit` sạch cho `hrm-service`/`gateway`/`apps/web`. Mục 4 — 19/19 test mới trong `auth.service.spec.ts` (forgotPassword 3 case, resetPassword 6 case, cộng 10 test `login`/`parseDurationMs` có sẵn), route dev-server `/forgot-password`/`/reset-password`/`/login` xác nhận trả `200`. Gate cuối cùng cho toàn bộ 4 mục: `npm run build:libs` sạch, `npm run typecheck` (root, cả 9 service + `apps/web`) sạch, `npm run lint` (root) 0 lỗi (chỉ còn warning nền cũ không đổi), `npm run lint:i18n-strings` sạch (125 file), `npm run test` (root, `--if-present`, đúng script CI dùng) — toàn bộ workspace pass (iam-service 64/64, hrm-service 53/53, các service/gói còn lại không đổi so với 29/08/2026), `npm run build -w apps/web` production thành công (2 chunk mới `ForgotPasswordPage`/`ResetPasswordPage` tách riêng đúng theo `React.lazy()`).
-  - Chi tiết đầy đủ: `Doc/RevisionHistory.md` mục "15/09/2026 (phản hồi GVHD)".
-- **16/09/2026 (merge nhánh frontend của Tiến lần 3)** — 23 file conflict Git thật (69 khối, `AttendancePage.tsx` một mình 23 khối — hoá ra chỉ 1 nguyên nhân lặp lại: cả 2 phía đặt tên khác nhau cho cùng khái niệm i18n) trải khắp HRM/Documents/CRM/Notifications/i18n `apps/web`, xử lý bằng 4 agent song song theo khu vực tính năng + 2 file (`DatePicker.tsx`, `NewLeaveRequestModal.tsx`) tự giải quyết trực tiếp vì gắn liền bản vá "Nghỉ phép chọn được ngày quá khứ" 15/09. Phát hiện 1 hồi quy "im lặng" ngay trong lúc gộp (`DatePicker.tsx`: 2 bên độc lập thêm cùng 1 cơ chế disable ngày, merge sạch để lại `const isDisabled` khai báo trùng — lỗi biên dịch thật) và 2 bug thật do các agent tìm thấy khi đọc kỹ để merge (`LeaveRequestsPage.tsx` gọi `parseLeaveReason()` thiếu tham số `t`; `notifications/utils.tsx`'s `cleanNotificationMessage()` gọi `.toUpperCase()` lên sai vị trí, không viết hoa được mã hash UUID). Chạy lại toàn bộ gate sau khi gộp xong lộ thêm 3 vấn đề KHÔNG nằm trong vùng conflict nào: `NotificationBell.tsx` dùng sai 2 prop của `Dropdown` (`align="end"` không tồn tại, đúng phải `"right"`; `contentClassName` đúng phải `panelClassName`) — lỗi biên dịch thật; 2 test trong `notification-service` lỗi thời so với tính năng lọc-theo-tiền-tố bằng RegExp đã có sẵn trong `findForUser()`; 83 chuỗi tiếng Việt hardcode mới trên 10 file `apps/web` khác (cùng lớp phát hiện như đợt "rà soát lại sau khoảng nghỉ" 15/09) — xử lý bằng 4 agent song song khác, xác nhận và xoá hẳn (không chỉ ignore) các nhánh so-khớp-tên-vai-trò-tiếng-Việt vì `Role.name` không bao giờ có thể là tiếng Việt trong hệ thống hiện tại. Cuối cùng, `coverageThreshold.functions` (30%) của `packages/common-dto` tụt xuống 28.57% do cấu trúc (mỗi enum mới thêm theo thời gian mà không có test kéo % xuống dần) — lấp bằng 1 file test mới xác nhận giá trị của toàn bộ enum/hằng số dùng chung. Gate cuối: `lint:i18n-strings` sạch (129 file), `typecheck`/`lint`/`test`/`test:coverage` (root) sạch toàn bộ 12 workspace, `build -w apps/web` production thành công. Chi tiết đầy đủ: `Doc/RevisionHistory.md` mục "16/09/2026".
-- **16/09/2026 (tính năng mới: Super Admin)** — Lần đầu triển khai vai trò "Super Admin" (định hướng từ 18/07/2026, xác nhận chưa lập trình lúc rà soát 15/09/2026). Phạm vi cố ý giới hạn ở quản lý vòng đời entity `Organization` trong `iam-service` — không mở rộng sang dữ liệu nghiệp vụ của 6 service còn lại, giữ nguyên bất biến đa-tổ-chức hiện có. Tránh sửa `InternalAuthGuard` (bắt buộc `x-org-id` không rỗng) bằng cách tạo 1 Organization "hệ thống" (`isSystem: boolean`, cột mới) chỉ để an cư tài khoản Super Admin, cộng cột `User.isSuperAdmin: boolean` (tách biệt hoàn toàn khỏi Role/Permission theo tổ chức). `AuthContext`/`JwtAccessPayload` thêm field `isSuperAdmin`, forward qua header nội bộ mới `x-is-super-admin`. Guard mới `SuperAdminGuard`/`@RequireSuperAdmin()` (`packages/common-guard`, mirror `PermissionsGuard` nhưng tách riêng), chỉ đăng ký `APP_GUARD` trong `iam-service`. Khoá/mở khoá 1 tổ chức qua `Organization.isActive` (cột mới) — `AuthService.login()`/`refresh()` gộp kiểm tra vào chung nhánh chống-đoán-tài-khoản hiện có (không lộ "tổ chức bị khoá" khác "sai mật khẩu"), khoá còn chủ động blacklist Redis access token của mọi user trong tổ chức (mirror `UsersService.deactivate()`). Bootstrap tài khoản Super Admin đầu tiên hoàn toàn qua biến môi trường (`SUPER_ADMIN_EMAIL`/`PASSWORD`, để trống = tắt tính năng) lúc `iam-service` khởi động, không có luồng đăng ký qua API. API mới `/api/v1/platform-admin/*` (list/get/deactivate/reactivate organizations, stats). Frontend: khu vực hoàn toàn riêng `/platform-admin` (`PlatformAdminPage.tsx`), không dùng `AppShell` hiện có; `ProtectedRoute.tsx` tự điều hướng 2 chiều giữa Super Admin và người dùng thường. Gate: `platform-admin.service.spec.ts`/`super-admin-bootstrap.service.spec.ts`/`super-admin.guard.spec.ts` mới (16 test), `iam-service` 13 suite/77 test pass, gate tổng chạy chung với mục merge ở trên. Chi tiết đầy đủ: `Doc/RevisionHistory.md` mục "16/09/2026 (bổ sung)".
-- **16/09/2026 (bổ sung lần 3 — container Docker cũ + lỗi mojibake + thay dữ liệu E2E)** — Người dùng báo "không thấy thay đổi vừa merge/Super Admin" — nguyên nhân là 9 container ứng dụng đang chạy image build từ 24/08/2026 (3 tuần trước), không phải lỗi merge. Rebuild lộ thêm 1 lỗi thật: `notification-service` (image cũ) còn dùng quy ước `MONGO_URI` ghép sẵn, không đọc được 5 biến `MONGO_HOST/PORT/...` mà `docker-compose.yml` đã đổi sang từ 26/08. Sửa lỗi tên file tải lên bị mojibake (Busboy giải mã `filename` multipart theo Latin-1 nhầm byte UTF-8) bằng `decodeMulterFilename()` (`apps/document-service`), chạy trước `sanitizeFileName()`. Thay 22 dự án + 12 khách hàng rác do Playwright e2e sinh ra bằng 12 khách hàng + 24 deal CRM thật (tên công ty Việt Nam đa dạng, phục vụ demo tính năng AI Insight — xác nhận lại dùng Gemini + Groq, không phải Grok/xAI); vá nốt dấu tiếng Việt còn thiếu ở phòng ban/dự án/tên nhân viên sót từ trước khi Tiến sửa dấu. Chi tiết đầy đủ: `Doc/RevisionHistory.md` mục "16/09/2026 (bổ sung lần 3)".
-- **17/09/2026 (phân quyền 3 cấp + 15 nhân viên mới)** — Phát hiện vai trò "admin" người dùng mô tả chính là `Manager` sẵn có (`DEFAULT_ROLE_PERMISSIONS`) — vấn đề thật chỉ là gate `/admin/*` (`hasAdminRole()`) so khớp theo TÊN vai trò thay vì QUYỀN, chặn nhầm Manager. Đổi sang `canAccessAdminArea(permissions)`, đọc quyền thật qua `usePermissions()` (giải mã trường `permissions[]` có sẵn trong JWT access token, trước đây chưa từng đọc ở frontend). Giới hạn Project/Task/Customer hiển thị theo "được giao" cho Employee, tái dùng `PROJECT_CREATE`/`TASK_DELETE`/`CUSTOMER_CREATE` làm tín hiệu phân biệt Employee/Manager thay vì thêm permission mới; `Department` thêm cột thật `managerId` (thay suy đoán sai trước đây theo tên vai trò). `Customer.ownerUserId` (đã có, chỉ gán lúc tạo) nay đổi được + hiển thị "Phụ trách". Phát hiện + sửa 1 lỗi 500 thật ở `PATCH /users/:id` (`User.roles` eager + `pessimistic_write` → Postgres từ chối khoá dòng qua outer join). Mở rộng 8 → 23 nhân viên kèm lịch sử chấm công 6 tuần (chèn thẳng `hrm_db`, API check-in không thể lùi ngày) + đơn nghỉ phép thật (phát hiện luật chặn ngày quá khứ qua chính lúc chạy). Kiểm thử sống bằng tài khoản Employee/Manager/Org Admin thật, không chỉ đọc code. Chi tiết đầy đủ: `Doc/RevisionHistory.md` mục "17/09/2026".
-- **24/09/2026 (nhập Excel hàng loạt + Analytics nâng cao: Diagnostic/Anomaly Detection/Recommendation Engine)** — Bổ sung §19: nhập nhân viên hàng loạt qua Excel (`ImportEmployeesModal.tsx`, tái dùng nguyên vẹn `POST /users/invite`); Layer 2 Diagnostic drill-down (`GET /analytics/drill-down`, cột `fact_task_events.due_date` mới); Layer 3 Anomaly Detection — service **Python/FastAPI đầu tiên** của dự án (`apps/ml-service`, scikit-learn `IsolationForest`, Postgres riêng `postgres-ml`); Layer 5 Recommendation Engine mở rộng "Nhận xét AI" có sẵn (`POST /analytics/ai-insights` mới, `GET` cũ không đổi) thêm "Kế hoạch hành động" khi có dữ liệu bất thường. 2 lỗi thật phát hiện qua viết `pytest` tích hợp cho `ml-service` (thiếu ép kiểu `::uuid[]` khi bind mảng vào `ANY()`; `contamination='auto'` của scikit-learn flag 25-44% nhân viên trên dữ liệu nhiễu thuần túy — đổi sang tỷ lệ cố định 10%). Layer 4 (Forecasting)/Layer 6 (What-if)/Demo Data Scenario Generator cố ý chưa làm, ghi nhận Tier 4 trong `Doc/Upgrade.md`. Gate cuối sạch toàn workspace + `pytest` 18/18; Playwright e2e xác nhận sống cả 4 luồng qua Gateway. Chi tiết đầy đủ: `Doc/RevisionHistory.md` mục "24/09/2026".
-- **25/09/2026 (bổ sung §19.6 — khắc phục sau phản hồi trực tiếp trên hệ thống thật)** — Người dùng phản hồi 2 vấn đề khi xem tổ chức demo thật: dữ liệu rác E2E tích luỹ trong Quản trị > Thành viên/Chấm công, và không thấy tính năng Anomaly Detection/Recommendation Engine đâu cả. Điều tra ra 4 nguyên nhân độc lập: (1) 4 khoá dịch trong "Hoạt động gần đây" viết thể bị động trong khi feed luôn hiển thị tên theo `actorId` — đọc ngược nghĩa; (2) gốc rễ dữ liệu rác — bộ E2E test đăng nhập thẳng bằng tài khoản Org Admin demo, mọi dữ liệu test tạo ra ghi vào chính tổ chức đang trình bày; tách hẳn sang 1 tổ chức E2E riêng (`scripts/seed-e2e.js`); (3) permission `ml:view` không cách nào tự cấp được cho tổ chức chỉ có 1 Org Admin (guard chặn tự nâng quyền không có lối thoát) — thêm route Super Admin mới (`PATCH /platform-admin/organizations/:id/roles/:roleId/permissions`) giải quyết triệt để, không làm yếu guard; (4) `User` là entity duy nhất chưa có API xoá cứng — bổ sung `DELETE /users/:id` (chỉ cho tài khoản đã vô hiệu hoá). Đã dọn 5 khách hàng + 17 tài khoản rác thực tế trong tổ chức demo. Chi tiết đầy đủ: `Doc/RevisionHistory.md` mục "25/09/2026".
-- **28/09/2026 (§20 — Nhắn tin nội bộ)** — Tính năng mới hoàn toàn: nhắn tin 1:1 + nhóm/kênh giữa thành viên cùng tổ chức, mục từng được nêu 17/09/2026 nhưng chưa từng đặc tả/lập trình. Service mới `apps/messaging-service` (NestJS, Postgres riêng, mirror scaffold `crm-service`) — cố ý KHÔNG dùng Kafka/Outbox (không service nào khác cần tiêu thụ) và KHÔNG xây `dim_user` cục bộ (rút kinh nghiệm trực tiếp từ đợt dọn dữ liệu ma `USER_DELETED` §19.6). WebSocket riêng (`/ws/messaging`, mirror `notifications.gateway.ts`). 3 permission mới (`message:view`/`send`/`manage_group`). Frontend cả web lẫn `ecap-mobile` (tab thứ 7, lần đầu dùng real-time thay vì polling trên mobile). Xác minh sống qua Gateway thật: dedup 1:1, tạo nhóm 3 người, gửi tin, đếm/đánh dấu đã đọc, đúng luật uỷ quyền quản lý nhóm. 2 phát hiện thật khi xác minh: thiếu `createdBy` trong `GET /conversations` (đã sửa) và permission mới cần rebuild `iam-service` + cấp thủ công 1 lần cho tổ chức demo (đúng lớp giới hạn đã biết như `ml:view`). Chi tiết đầy đủ: `Doc/RevisionHistory.md` mục "28/09/2026 (tiếp — Nhắn tin nội bộ)".
-- **03/10/2026 (§21 — Tái cấu trúc điều hướng, Lịch công ty, phát hiện nghỉ phép qua chat, ERR_EMPTY_RESPONSE)** — 6 hạng mục theo yêu cầu trực tiếp, triển khai song song bằng 6 agent: (1) Sidebar chính đổi thành icon-rail cố định, mở rộng khi trỏ chuột vào; "Trang chủ" gộp Dự án/Tài liệu/Khách hàng qua 1 sidebar phụ, route giữ nguyên. (2) Trang Thông báo riêng bị xoá, dropdown chuông trở thành giao diện duy nhất (phân trang, đánh dấu đã đọc + điều hướng SPA, mở rộng tại chỗ nếu không có link). (3) Lịch công ty rời khỏi Quản trị, gộp vào Nghỉ phép (60:40) — đổi hẳn mô hình phân quyền: ai cũng xem/tạo được sự kiện thường, chỉ Org Admin/Manager tạo được ngày lễ chính thức, sửa/xoá dựa trên so sánh cấp bậc snapshot lúc tạo (không so tên vai trò); thêm 2 trang xem lịch sử theo từng nhân viên (`/attendance/:userId`, `/leave-requests/:userId`) dùng tham số `userId` đã có sẵn ở backend từ trước. (4) Phát hiện cụm từ ngày/giờ tiếng Việt trong tin nhắn (cả web lẫn `ecap-mobile`) bằng regex thuần, hiện chip "Hẹn lịch nghỉ" chỉ trên tin của chính người gửi, tạo đơn nghỉ thật qua API sẵn có. (5) Gateway tắt hẳn HTTP keep-alive (ép `Connection: close` mọi response) để chấm dứt lỗi `ERR_EMPTY_RESPONSE` sau khi hệ thống chạy rảnh rỗi. Gate cuối sạch toàn bộ 6 nhánh gộp lại (34 test mới ở web, 14 ở hrm-service, 14 ở ecap-mobile); kiểm thử sống xác nhận đúng ma trận phân quyền lịch + tra cứu lịch sử theo nhân viên. Chi tiết đầy đủ: `Doc/RevisionHistory.md` mục "03/10/2026".
-- **16/10/2026 (§22 — Danh mục sản phẩm + Kho hàng, gán mặt hàng cho khách hàng, xu hướng thị trường)** — Bổ sung theo yêu cầu trực tiếp: thiếu phần phân tích xu hướng thị trường nên xây mới toàn bộ chuỗi "sản phẩm → kho → mua hàng của khách → phân tích" chứ không chỉ 1 danh mục đơn lẻ. Service mới `apps/inventory-service` (NestJS, Postgres riêng `postgres-inventory`, mirror scaffold `crm-service`) với 6 entity: `ProductCategory`, `Product` (ảnh lưu MinIO bucket riêng `inventory-products`, presigned URL mirror `document-service`), `Warehouse`, `WarehouseStock`, `StockMovement` (`StockMovementType` mới: `IN`/`OUT`/`ADJUSTMENT`), `CustomerPurchase` (gán mặt hàng cho từng khách hàng CRM — `customerId` tham chiếu chéo service qua Kafka, không gọi HTTP nội bộ, đúng quy ước toàn dự án). Logic kho dùng đúng mẫu khoá bi quan + re-check trong transaction đã có tiền lệ ở `DealsService.updateStage()`/`TasksService.updateStatus()` (`StockService.recordMovementInTransaction()`): `INSERT ... ON CONFLICT DO NOTHING` để "upsert rồi khoá" 1 dòng tồn kho có thể chưa tồn tại, từ chối tạo `OUT`/giảm tồn khi số dư sẽ âm (`STOCK_INSUFFICIENT`), xoá Kho/Danh mục/Sản phẩm đều có guard chặn khi còn tồn kho hoặc còn lịch sử mua hàng tham chiếu. 8 permission mới (`product:view/manage`, `warehouse:view/manage`, `customer_purchase:view/create/update/delete`) gán cho Manager (đầy đủ) và Employee (xem + tạo/sửa mua hàng, không xoá), seed tự động qua `DEFAULT_ROLE_PERMISSIONS` có sẵn. Tích hợp Analytics: 2 event Kafka mới (`product.created/deleted`, `customer_purchase.created/deleted`, topic `inventory.events`) được `analytics-service` tiêu thụ ghi vào hypertable TimescaleDB mới `fact_product_sales` (tự khởi tạo qua `schema-bootstrap.ts`, cùng mẫu idempotent `ON CONFLICT (time, event_id) DO NOTHING` như các fact-table khác), 2 endpoint phân tích mới `GET /analytics/product-sales-trend` (7d/30d) và `GET /analytics/top-products`; frontend thêm 2 biểu đồ mới (`ProductSalesTrendChart`, `TopProductsChart`) vào `AnalyticsPage.tsx` và 1 khối lịch sử mua hàng (`CustomerPurchaseHistory.tsx`) vào `CustomerDetailPage.tsx`. Gateway: route proxy mới nhóm `inventory` (xác nhận không trùng tiền tố qua `matchesPrefix()`), healthcheck + Prometheus scrape job riêng. Frontend web: 2 trang mới `/products` (lưới sản phẩm, tìm kiếm debounce 300ms + lọc không dấu tiếng Việt phía client, lọc danh mục phía server, mirror `CustomersListPage.tsx`) và `/warehouse` (bảng tồn kho + lịch sử biến động, modal ghi nhận nhập/xuất/điều chỉnh tự tính dấu số lượng phía client trước khi gửi — backend vẫn là nơi thực thi quy tắc dấu thật sự), cả 2 không gặp lại lỗi sidebar đè nhau đã sửa ở §21.1 (xác nhận bằng cách tái dùng đúng layout `AppShell`/`nav-items.ts` có sẵn, không tự viết sidebar riêng). Dữ liệu demo: `scripts/seed-inventory.js` mới (19 sản phẩm máy tính/linh kiện PC-laptop cùng 1 chủ đề theo đúng yêu cầu, 5 danh mục, ảnh thật tải từ Wikimedia Commons chuyển sang WebP để giảm dung lượng — tổng 944 KB cho 19 ảnh, có bảng nguồn/giấy phép đầy đủ trong báo cáo agent — 26 lượt mua hàng trải 30 ngày để biểu đồ xu hướng có dữ liệu thật). Gate cuối: 41 test mới `inventory-service`, ~26 test mới/sửa `analytics-service` (151 tổng), `typecheck`/`lint`/`lint:i18n-strings` sạch toàn bộ 11 project TypeScript (kể cả service mới), `docker compose config` xác nhận cú pháp/biến môi trường đúng. **Giới hạn đã biết**: chưa xác minh SỐNG qua Gateway thật (Docker Desktop không chạy được trong môi trường làm việc lúc hoàn thành tính năng) — xem §22.8.
-- **24/10/2026 (§23 — Chat bot nội bộ RAG + tool-calling, KẾ HOẠCH)** — Theo yêu cầu bàn bạc trước khi code: chốt mô hình lai sau khi thảo luận trực tiếp — RAG thật (vector search qua `pgvector`) chỉ cho Tài liệu, còn Dự án/Task/Chấm công/Nghỉ phép dùng tool-calling của LLM gọi thẳng API Gateway công khai bằng JWT người hỏi (không vector-hoá dữ liệu đổi liên tục, không tái tạo RBAC ở nơi thứ hai). §23 viết chi tiết: service mới `apps/chatbot-service` (Conversation/Message, permission `chatbot:use`), endpoint `search-chunks` mới đặt trong `document-service` (giữ logic phân quyền tài liệu đúng 1 nơi), 5 tool MVP, dùng lại Gemini/Groq + `text-embedding-004` đã có. Chưa có dòng code nào — mục này thuần kế hoạch, theo dõi thêm ở `Upgrade.md` Tier 5.
-- **24/10/2026 (§24 — Nhận diện khuôn mặt cho Chấm công)** — Đảo ngược có chủ đích quyết định "KHÔNG nhận diện khuôn mặt" ở §17, theo yêu cầu trực tiếp, bàn bạc trước (verify 1:1 + cảnh báo mềm, không chặn check-in/out — không phải identify 1:N hay chặn cứng). `apps/ml-service` bổ sung `app/face.py` (model pretrained có sẵn, không tự train) + bảng `face_enrollments` + 4 endpoint `/api/v1/ml/face/*` (dùng lại permission `attendance:checkin`, không thêm permission mới). `hrm-service`: `Attendance` thêm 4 cột `checkIn/checkOutFaceMatchScore`/`checkIn/checkOutFaceMatched`, mirror chính xác mô hình cờ mềm GPS on-site/off-site đã có (client gửi điểm thô, server tự tính lại cờ `matched` từ ngưỡng riêng, không tin thẳng boolean từ client). Frontend: khối "Nhận diện khuôn mặt" mới ở `ProfilePage.tsx` (opt-in bắt buộc tick đồng ý), tái dùng `CheckInCamera.tsx` (`mode="enroll"`) cho bước chụp ảnh đăng ký, `FaceMatchBadge` mới mirror `OnSiteBadge` ở `AttendancePage.tsx`/`AttendanceDetailPage.tsx`. 1 lỗi thật phát hiện khi tự kiểm thử sống: điểm tự-so-khớp-với-chính-mình (ca phổ biến nhất) vượt nhẹ khoảng `[-1,1]` lý thuyết do sai số làm tròn float32, bị validate từ chối thẳng bằng lỗi 400 — vô hiệu hoá hoàn toàn check-in thật; sửa bằng cách kẹp (clamp) giá trị lệch nhỏ về đúng biên. Sau đó kiểm thử chéo bằng 2 agent độc lập (backend/bảo mật + frontend/UX) theo yêu cầu — phát hiện **1 lỗi NGHIÊM TRỌNG mà toàn bộ gate trước đó không bắt được**: chuẩn hoá đầu vào 2 LẦN (model ONNX đã tự chứa `Sub(127.5)→Mul(1/128)` trong graph, code lại áp thêm lần nữa) khiến verify() báo "khớp" với BẤT KỲ ai (~0.9+) — test tự-so-khớp không thể phát hiện vì 2 phía cùng 1 embedding; sửa + thêm test hồi quy so 2 người khác nhau (điểm 0.02–0.22 sau khi sửa). Cùng đợt sửa: từ chối JPEG cắt cụt (tránh giải mã trên vùng nhớ cũ), giới hạn 5MB + thu nhỏ 640px + đổi endpoint sang `def` thường (chống chậm/treo cả service), timeout 5s cho verify ở frontend, dọn `face_enrollments` khi xoá tài khoản, `extractErrorMessage()` nhận dạng lỗi `{detail}` của FastAPI, ghim commit SHA + checksum cho model lúc build. Cố ý không ký HMAC điểm khớp (cùng mức tin cậy như cờ GPS đã chấp nhận). Gate cuối: 36 test `ml-service` (pipeline thật với model/ảnh mẫu thật, không mock), 115 test `hrm-service`, 38 test `apps/web`, `typecheck`/`lint`/`lint:i18n-strings`/`build` sạch toàn workspace. Xác minh sống qua Gateway thật (tài khoản demo + 1 tổ chức thử nghiệm riêng): đăng ký → xem trạng thái → verify tự-so-khớp (score ~1.0, matched=true) → xoá đăng ký, và check-in thật có đúng điểm khớp trong cả 2 trường mới. Chi tiết đầy đủ: §24.
-- **24/10/2026 (§23 triển khai + §25 giảm tải RAM + 2 lỗi cũ phát hiện qua kiểm thử sống)** — §23 viết lại từ kế hoạch thành mô tả thực tế: chatbot đặt trong `analytics-service` (không tạo service mới), RAG trong `document-service` lưu vector dạng mảng số thực (không `pgvector`), job lập chỉ mục định kỳ thay cho sự kiện Kafka, bảng kiểm thử chéo + lỗi đã vá ở §23.8. Sửa lỗ hổng phân quyền thư mục con trong thư mục `restricted` (§23.3, cập nhật §3.4). §25 mới: giới hạn RAM máy ảo WSL2/MongoDB/Kafka/ml-service, profile `observability`, cổng chỉ IPv4. Sửa 2 lỗi có từ 15/09/2026 của "Quên mật khẩu": thiếu `/auth/forgot-password`/`/auth/reset-password` trong danh sách route công khai của Gateway (người chưa đăng nhập bị 401) và `JWT_RESET_SECRET` rỗng trong `infra/.env`. Chi tiết: `RevisionHistory.md` mục 24/10/2026.
-- **24/10/2026 (rà soát cuối toàn hệ thống)** — §8: rate limit Gateway chuyển sang đếm theo người dùng (300 request/phút; chưa đăng nhập vẫn theo IP, 100 request/phút). §23.8 bổ sung 6 lỗi phát hiện ở rà soát cuối (4 lỗi phân quyền tài liệu, giới hạn tần suất `search-chunks`, 2 lỗi giao diện chatbot). §25 bổ sung nhịp healthcheck Kafka. Dữ liệu kiểm thử tái sử dụng: `Mock_data.md`. Chi tiết: `RevisionHistory.md` mục 24/10/2026 (tiếp).
-- **25/10/2026 (merge Frontend2 + khắc phục CI)** — Merge 6 commit nhánh Frontend2 (tách component frontend, endpoint mới `PATCH /leave-requests/:id/cancel` để nhân viên tự hủy đơn nghỉ phép đang chờ duyệt). CI đỏ từ 11/10/2026 do `inventory-service` chép ngưỡng coverage 45/55/45/45% của `crm-service` trong khi số đo thật 39/35/40/29% — đặt lại theo số đo thật (quy ước §10/§11). 102 chuỗi tiếng Việt viết thẳng sau merge đã chuyển sang i18n. Chi tiết: `RevisionHistory.md` mục 25/10/2026.
-- **25/10/2026 (§26 — CDC Debezium, merge `test-cdc` + rà soát chéo)** — Merge bản thử nghiệm CDC của Thiều Quang Thành (`51dcf6b`): Debezium đọc WAL bảng `outbox_events` của `project-task-service` qua Outbox Event Router, đóng gói thành profile tuỳ chọn `cdc` (tắt mặc định) với 2 script `scripts/cdc-on.ps1`/`cdc-off.ps1` có thứ tự bước bảo đảm không mất sự kiện. Sửa 2 lỗi cấu hình khiến bản thử nghiệm chưa đưa sự kiện nào tới consumer (trường timestamp đòi INT64; converter bọc schema làm message vào DLQ). Rà soát chéo xác nhận 9 vấn đề, sửa trong `775c518` — gồm lỗi có từ trước mức CAO: Kafka chưa từng ghi vào volume (`KAFKA_LOG_DIRS`), tạo lại container là mất hết topic/offset (§26.6). Cập nhật khối trạng thái, §4.1, §14, cuối §25; thêm §26. Số đo: độ trễ CDC 0,40–0,62 giây so với polling khoảng 2,0 giây; 1.862 và 416/416 sự kiện không mất. Chi tiết: `RevisionHistory.md` mục 25/10/2026 (tiếp).
-- **26/10/2026 (§27 — Danh sách nhân viên & kho ảnh nhận diện, KẾ HOẠCH)** — Thêm §27 (chưa có dòng code nào): trả lời có bằng chứng 3 câu hỏi hiện trạng (kho khuôn mặt chỉ lưu embedding ở `ml-service`/`face_enrollments`, không lưu ảnh gốc; ảnh chấm công ở bucket `hrm-attendance` lưu vô thời hạn; chỉ chính chủ sửa được; nhập Excel §19.1 chưa có ảnh, chưa cập nhật được người đã có; hồ sơ cá nhân web còn giả lập số điện thoại/nút Lưu/avatar). Chốt 15 quyết định: lưu ảnh nhận diện gốc trong bucket private `ml-face-references`, chỉ đọc qua proxy có nhật ký; avatar tách riêng (`iam-avatars`, presigned TTL ngắn); đồng ý lưu phía server, ảnh tải hộ/nhập ở trạng thái `PENDING_CONSENT` không dùng để so khớp, tự huỷ sau 30 ngày; phạm vi Manager theo `departmentId` trong JWT, chỉ với Employee phòng mình; kiểm tra trùng 1:N (≥ 0,5 chặn, 0,35–0,5 cảnh báo); nhập Excel + ZIP có bước xem trước và báo cáo lỗi; mật khẩu tuỳ chọn + email kích hoạt, bỏ `Password123!`; xoá dữ liệu khuôn mặt khi vô hiệu hoá. Cập nhật căn cứ pháp lý sang Luật 91/2025/QH15 + Nghị định 356/2025/NĐ-CP (cần đối chiếu toàn văn). Giai đoạn 0 sửa trước 2 lỗi có sẵn của `ml-service` (nạp model lười không khoá dưới giới hạn 1 GB; truy vấn khuôn mặt chưa lọc `organization_id`). Đối chiếu đủ 42 mục rà soát phản biện độc lập (§27.15). Thêm ghi chú cuối §24, cập nhật khối trạng thái. Chi tiết: `RevisionHistory.md` mục 26/10/2026.
-- **26/10/2026 (§28 — Tài liệu theo phạm vi dự án & phạm vi dữ liệu của Manager, ĐÃ TRIỂN KHAI)** — Thêm §28: định nghĩa chung "thuộc dự án" (người phụ trách/thành viên/người tạo, giao Task tự thêm thành viên) và `resolveDataScope()` 3 cấp Employee < Manager (phòng ban trong JWT) < Org Admin cho Dự án/Công việc, Tài liệu, CRM, HRM, Analytics, Danh bạ; chính sách tài liệu theo dự án (thư mục cấp gốc gắn dự án, cây toàn công ty ai cũng xem nhưng chỉ Org Admin ghi, cờ `canWrite` cho thư mục/tệp, RAG dùng chung bộ lọc); 3 read-model + 3 sự kiện mới của Document Service, backfill không chặn consumer; phạm vi ở đường ghi (lỗi cao IDOR ghi theo id, lỗi trung bình ghi đè tệp toàn công ty — tìm ra ở vòng rà soát); gỡ thành viên còn Task chưa xong → 409; 3 script dữ liệu (migration, 20 tài liệu mẫu, giao khách hàng demo cho phòng Kinh doanh); kết quả kiểm thử (92/92 đường ghi, 17/17, 28/28, mock-data 01–08) và giới hạn đã biết. Thêm dòng trỏ tới §28 ở §3.3, §3.4, §4.6, §4.7, §6, §16, §17, §19.2, §23.3 (giữ nguyên nội dung cũ).
-- **26/10/2026 (§27 — ĐÃ TRIỂN KHAI giai đoạn 0–5)** — Thêm §27.16: cách làm thực tế theo từng giai đoạn, 8 chỗ khác kế hoạch (khoá riêng cho detector, mã NV chữ hoa + index thường, resync `roles_changed` thay script 1 lần, Modal thay drawer, `fflate` thay JSZip, huỷ riêng ảnh chờ, `malloc_trim`, đổi ảnh mẫu CI sang ảnh NASA phạm vi công cộng), 8 lỗi tìm được ở vòng kiểm thử độc lập và đã sửa — nặng nhất là lỗi CAO toàn hệ thống: Gateway để lọt header tin cậy do client tự gửi khi JWT không có giá trị tương ứng (`x-department-id`), nay xoá mọi header tin cậy trước khi đặt lại từ JWT. Kết quả: pytest ml-service 64, jest Gateway 42, sống 45/45 + hồi quy 195/195 + giả mạo header 10/10 bị chặn, RAM ml-service 579–645 MiB. Thêm dòng ở §6 (xoá header tin cậy) và cuối §24; cập nhật khối trạng thái đầu file và đầu §27. Chi tiết: `RevisionHistory.md` mục 26/10/2026 (tiếp 2).
-- **28/10/2026 (§29 — Xem trước tài liệu trong ứng dụng, dọn kho tài liệu demo, chụp ảnh nhận diện bằng camera, ĐÃ TRIỂN KHAI)** — Thêm §29: mọi lối "xem tệp" (bảng, lưới, mục "Tài liệu" của dự án, chip nguồn Chat bot) mở `FilePreviewModal`; Word (`docx-preview` 0.4.0), Excel (SheetJS, 500 × 50) và PowerPoint (bản giản lược chữ) dựng ngay trong trình duyệt, kèm thiết kế an toàn (trần 15 MB, chốt ZIP + trần `word/document.xml` 5 MB và trang tính 20 MB, `.docx` trong iframe sandbox không script + CSP riêng, lọc liên kết, không `innerHTML` cho xlsx/pptx, `.txt/.csv` vẫn bị ép `attachment`); dọn kho demo (15 tệp mẫu, 2 tệp `.txt` công ty thay bằng PDF/DOCX thật, 1 thư mục rỗng, 85 object MinIO mồ côi 3,73 MiB → 22 tệp, 286 đoạn RAG); "Chụp bằng camera" cho ảnh nhận diện tải hộ và dự phòng `capture` trên điện thoại. Rà soát độc lập tìm 1 lỗi mức CAO (CSS injection qua `docx-preview` đổi giao diện cả ứng dụng, phủ lớp che nút đóng, gọi máy chủ ngoài) và 3 lỗi trung bình (spinner kẹt, Escape đóng mọi Modal chồng nhau, nội dung tài liệu công ty sai so với hệ thống) — đã sửa; vòng tích hợp sửa thêm các mục thấp và bỏ `vendor-pdf` khỏi lần tải đầu (/login 1.449 → 852 kB JS). Thêm dòng trỏ ở §3.4, cuối §27.16, §28.10, §28.11; cập nhật khối trạng thái. Chi tiết: `RevisionHistory.md` mục 28/10/2026.
-- **28/10/2026 (§23.9, §24 — điểm khuôn mặt do máy chủ ký, hiển thị phần trăm, hướng dẫn Trợ lý ECAP)** — ml-service ký điểm tương đồng kèm hash ảnh và hạn dùng, hrm-service chỉ nhận điểm qua token (đổi quyết định "không ký" cũ); giao diện báo ngay phần trăm/ngưỡng hoặc lý do sau khi chấm công, thêm nút "Thử nhận diện"; lời chào chatbot nói rõ làm được/chưa làm được, thay câu gợi ý không có dữ liệu trả lời.
-- **04/11/2026 (§30 — Loại nghỉ, kiểm tra đơn và số dư phép, lịch làm việc, kỳ công, bảng công ở máy chủ, ngoại lệ chấm công, ĐÃ TRIỂN KHAI)** — Thêm §30: `leave_type` (ANNUAL/SICK/UNPAID) và quy tắc trừ số dư; `create()` kiểm tra ngày làm việc, trùng đơn, vượt số dư trong giao dịch có khoá theo người; số dư do máy chủ tính (thực hưởng = phép cơ bản + thâm niên + điều chỉnh) và bảng `leave_balance_adjustments` chỉ thêm; `work_schedules` và loại lịch "Ngày làm bù"; bảng công tháng tính ở `hrm-service` (`computeMonth`, ký hiệu X/Q/LN/P/OM/KL/L/V), khoá và mở khoá kỳ có snapshot, sửa tay có ghi chú; tab Ngoại lệ; `dim_user.joined_at`, `dim_user.is_active`; 12 mã lỗi mới; `npm run seed:attendance` và kịch bản 11. Sửa các chỗ cũ ở §14, §17. Kiểm chứng: Jest 1.461, Vitest web 218, pytest 67 (tổng 1.746), Playwright 18/18, kịch bản 01–11 đạt (kịch bản 10 chỉ phần không dùng ảnh), `flutter test` 27/27 (chưa chạy trên thiết bị thật).
-- **29/11/2026 (§4.4, §11, §22.8, §31 — rà soát trước bảo vệ)** — §11: CI build đủ 12 image (thêm `messaging-service`, `inventory-service`, `ml-service`). §22.8 và khối trạng thái: bỏ ghi chú lỗi thời "Kho chưa xác minh sống qua Gateway" (kịch bản 05 đạt 27/27 qua Gateway từ 24/10/2026). Thêm §31: `assertOrganizationUser()` qua `dim_user` cho giao việc, thêm thành viên, người phụ trách dự án (404 `USER_NOT_FOUND`, độ trễ 1,8–2,4 giây với người vừa mời); kịch bản `12-performance.js` và số đo (13 API đọc p95 14–35 ms, dashboard trung vị 171/128 ms); sửa 3 chỗ phụ thuộc ngày chạy ở `11-timesheet.js` và 1 test web; §31.7 + §4.4: lỗi bảng tổng hợp Phân tích bị hụt dữ liệu (cửa sổ làm mới 3 ngày) — Analytics làm mới toàn bộ khi khởi động; 3 test Playwright phụ thuộc môi trường; múi giờ 3 aggregate trên máy demo giữ UTC. Tổng kiểm thử 1.754, Playwright 18/18. Chi tiết: `RevisionHistory.md` mục 29/11/2026.
+- `docker compose --env-file .env up -d` khởi động hệ thống trống, chỉ có Super Admin.
+- Bản demo chạy kèm `infra/.env.demo`. File này đặt `COMPOSE_PROJECT_NAME=ecap-demo`, nên demo có bộ volume riêng,
+  và bật profile `demo`, gồm service `demo-seed` (`infra/demo-seed/Dockerfile`).
+- `demo-seed` chờ Gateway healthy, chạy `scripts/demo-seed.js` (`seed.js` → `seed-inventory.js` →
+  `seed-attendance.js`) rồi ghi dấu vào volume `demo-seed-state`. Các lần `up` sau nó bỏ qua.
+- `seed-attendance.js` ghi qua `docker exec`, nên `demo-seed` mount `docker.sock`. Chỉ dùng trên máy demo.
+- Các service có `image: ecap-sme-<service>` cố định, nên bản demo dùng lại image đã build.
+- Hai bản dùng chung `container_name` và cổng, nên mỗi lúc chỉ chạy một bản.
+- Seed mới:
+  - cây Khối Kinh doanh (Kinh doanh, Marketing) và Khối Vận hành (Kỹ thuật, Nhân sự, Kế toán);
+  - 13 nhân viên có chức danh: Giám đốc, giám đốc khối, 4 trưởng phòng, 2 người giữ vai trò tự tạo "Kế toán"
+    (phạm vi toàn doanh nghiệp, quyền xem bảng công/đơn từ/CRM/kho), 5 nhân viên;
+  - hậu tố email cố định `+227860` (`SEED_EMAIL_SUFFIX`; tổ chức E2E dùng `e2e`).
+- Đã gỡ bộ Nội thất An Gia và cơ chế `SEED_DATASET`.
+
+## 33. Lương, hợp đồng lao động và nghỉ việc *(10/12/2026)*
+
+> Trạng thái: **ĐÃ TRIỂN KHAI, ĐÃ XÁC MINH SỐNG** (10/12/2026): kiểm thử đơn vị và luồng (hrm 424/424, web vitest
+> 220/220); trên Docker, Kế toán tính được kỳ lương 11/2026 cho 13 nhân viên demo (§34.6). Mobile chưa có màn phiếu lương.
+
+Ba phần này là một module trong `hrm-service`, không có service hay cơ sở dữ liệu mới. Lý do: lương cần đúng những
+dữ liệu hrm đã có (bảng công đã khoá, đơn nghỉ, số dư phép, lịch làm việc, `dim_user`), nên đặt cùng chỗ tránh phải
+đồng bộ chéo service. Mã nguồn: `apps/hrm-service/src/payroll`, `contracts`, `offboarding`.
+
+### 33.1 Dữ liệu
+
+| Bảng | Nội dung |
+| --- | --- |
+| `payroll_parameters` | Tham số pháp lý theo mốc hiệu lực; khoá duy nhất (tổ chức, mã, `effective_from`) |
+| `salary_components` | Thành phần lương: mã, tên, loại (`EARNING`, `DEDUCTION`, `EMPLOYER`, `INFO`), công thức, có chịu thuế, thứ tự, đang dùng |
+| `payroll_profiles` | Số người phụ thuộc và mã số thuế của từng nhân viên |
+| `payroll_runs` | Kỳ lương theo tháng (`DRAFT` → `LOCKED`), tổng hợp, danh sách người thiếu hợp đồng |
+| `payslips` | Phiếu lương: các biến đầu vào, khoản nhập tay (thưởng, khấu trừ khác), từng dòng, tổng thu nhập, thu nhập chịu thuế, khấu trừ, thực lĩnh, chi phí doanh nghiệp |
+| `labor_contracts` | Hợp đồng: số, loại, thời hạn, lương cơ bản, lương đóng bảo hiểm, phụ cấp (`PC_*`), tài liệu PDF, trạng thái, ngày đã nhắc hạn |
+| `contract_appendices` | Phụ lục: ngày hiệu lực và các giá trị thay đổi (lương, lương đóng BH, phụ cấp, ngày kết thúc) |
+| `offboarding_requests` | Đơn nghỉ việc: trạng thái, ngày làm việc cuối, danh mục bàn giao, số liệu chốt lương cuối |
+
+Mọi bảng có `organization_id`. Các thao tác dễ tranh chấp dùng advisory lock của PostgreSQL: nạp cấu hình mặc định
+theo tổ chức, tạo kỳ lương theo tháng, tạo hợp đồng và tạo đơn nghỉ việc theo nhân viên.
+
+### 33.2 Công thức lương
+
+Kế toán cấu hình thành phần lương bằng công thức kiểu Excel. `formula.ts` là bộ phân tích đệ quy xuống tự viết,
+không dùng `eval`:
+
+- số, phần trăm (`8%`), tên biến (tự viết hoa), `+ - * /`, ngoặc, so sánh trả về 1 hoặc 0;
+- hàm `IF` (chỉ tính nhánh được chọn), `MIN`, `MAX`, `ROUND` (cho phép số chữ số âm), `ABS`, `THUE_LUY_TIEN`;
+- ngăn cách đối số bằng `,` hoặc `;`; công thức dài tối đa 1000 ký tự, lồng tối đa 40 tầng.
+
+`payroll-engine.ts` tính các thành phần theo thứ tự phụ thuộc (có ghi nhớ), báo lỗi khi công thức vòng lặp hoặc dùng
+biến không tồn tại. Mỗi lần thêm hoặc sửa một thành phần, cả tập thành phần đang dùng được kiểm tra lại. Hai biến tổng
+hợp: `TONG_THU_NHAP` (tổng các khoản thu nhập) và `THU_NHAP_CHIU_THUE` (các khoản thu nhập chịu thuế). Khoản tiền làm
+tròn nửa lên ra xa số 0; thành phần `INFO` giữ nguyên độ chính xác.
+
+Biến có sẵn cho mỗi phiếu lương:
+
+- từ hợp đồng: `LUONG_CO_BAN`, `LUONG_DONG_BH`, `TONG_PHU_CAP`, `HD_THU_VIEC`, `HD_DUOI_3_THANG` và từng phụ cấp
+  `PC_*` (không có thì bằng 0);
+- từ bảng công đã khoá: `NGAY_CONG`, `CONG_CHUAN`, `NGAY_LAM_THUC_TE`, `NGAY_LAM_NGAY_NGHI`, `NGAY_PHEP`, `NGAY_LE`,
+  `NGAY_KHONG_LUONG`, `NGAY_VANG`, `NGAY_KHONG_HUONG_LUONG`, `SO_LAN_DI_MUON`, `SO_LAN_VE_SOM`, `GIO_CHUAN_NGAY`,
+  `GIO_OT_NGAY_THUONG`, `GIO_OT_NGAY_NGHI`, `GIO_OT_NGAY_LE` (giờ tăng ca xếp theo thứ tự ưu tiên lễ > nghỉ tuần > ngày thường);
+- khác: `SO_NGUOI_PHU_THUOC`, `THUONG`, `KHAU_TRU_KHAC`, `TRO_CAP_THOI_VIEC`, `TIEN_PHEP_CON_LAI`,
+  `LUONG_TOI_THIEU_VUNG` (suy ra từ `LTTV_VUNG_{VUNG_DOANH_NGHIEP}`) và mọi tham số ở §33.3.
+
+Thành phần mặc định nạp cho tổ chức mới:
+
+| Loại | Thành phần |
+| --- | --- |
+| Giá trị trung gian | `DON_GIA_GIO`, `LUONG_TINH_BH` (trần 20 × mức tham chiếu), `LUONG_TINH_BHTN` (trần 20 × lương tối thiểu vùng); cả hai bằng 0 khi `NGAY_KHONG_HUONG_LUONG ≥ 14` |
+| Thu nhập | `LUONG_THOI_GIAN`, `PHU_CAP`, `LUONG_TANG_CA` (phần 100%), `PHU_TROI_TANG_CA` (phần 50/100/200% vượt lên, miễn thuế), `THUONG_KY`, `TIEN_PHEP_CHUA_NGHI`, `TC_THOI_VIEC` (miễn thuế) |
+| Khấu trừ | `BHXH_NLD`, `BHYT_NLD`, `BHTN_NLD`, `THUE_TNCN`, `KHAU_TRU_KHAC_KY` |
+| Doanh nghiệp đóng | `BHXH_DN`, `BHYT_DN`, `BHTN_DN`, `KPCD_DN` |
+
+`THUE_TNCN`: hợp đồng dưới 3 tháng hoặc thử việc khấu trừ 10% khi thu nhập từ 2 triệu; còn lại tính lũy tiến trên thu
+nhập chịu thuế trừ bảo hiểm và giảm trừ gia cảnh.
+
+### 33.3 Tham số pháp lý theo mốc hiệu lực
+
+Mỗi tham số có nhiều mốc. Khi tính kỳ lương, hệ thống lấy mốc mới nhất có `effective_from` không sau ngày cuối tháng.
+Nhà nước đổi mức thì kế toán thêm mốc mới, không sửa mốc cũ, nên kỳ lương cũ tính lại vẫn ra đúng số cũ.
+
+| Tham số | Giá trị nạp sẵn |
+| --- | --- |
+| `VUNG_DOANH_NGHIEP` | 1 |
+| `LTTV_VUNG_1..4` | từ 01/07/2024: 4,96 / 4,41 / 3,86 / 3,45 triệu (NĐ 74/2024); từ 01/01/2026: 5,31 / 4,73 / 4,14 / 3,70 triệu (NĐ 293/2025); từ 01/01/2027: 5,70 / 5,08 / 4,45 / 4,04 triệu |
+| `LUONG_THAM_CHIEU` | từ 01/07/2024: 2,34 triệu; từ 01/07/2026: 2,53 triệu |
+| `HE_SO_TRAN_BHXH`, `HE_SO_TRAN_BHTN` | 20, 20 |
+| Tỷ lệ bảo hiểm (từ 01/07/2025) | người lao động 8% / 1,5% / 1%; doanh nghiệp 17,5% / 3% / 1%; KPCĐ 2% |
+| `GIAM_TRU_BAN_THAN`, `GIAM_TRU_PHU_THUOC` | từ 2020: 11 / 4,4 triệu (NQ 954/2020); từ 01/01/2026: 15,5 / 6,2 triệu (NQ 110/2025) |
+| `NGUONG_KHAU_TRU_10`, `TY_LE_KHAU_TRU_10` | 2 triệu, 10% |
+| Biểu thuế lũy tiến | biểu 7 bậc cũ; từ 01/01/2026 biểu 5 bậc: ngưỡng 10 / 30 / 60 / 100 triệu, thuế suất 5 / 10 / 20 / 30 / 35% |
+
+Biểu thuế lưu dạng tham số `THUE_SO_BAC`, `THUE_BAC_i_DEN`, `THUE_BAC_i_TY_LE`. Mốc 01/01/2026 cho biểu 5 bậc là lựa
+chọn của dự án: Luật Thuế TNCN sửa đổi có hiệu lực 01/07/2026 nhưng biểu 5 bậc áp dụng cho thu nhập tiền lương từ kỳ
+tính thuế 2026; nếu cách hiểu khác, kế toán chỉ cần đổi ngày của mốc. Toàn bộ giá trị trên là mặc định, kế toán cần đối
+chiếu văn bản hiện hành trước khi dùng thật.
+
+### 33.4 Kỳ lương
+
+1. Kỳ công của tháng phải ở trạng thái khoá (`PAYROLL_TIMESHEET_NOT_LOCKED`). Mỗi tháng chỉ có một kỳ lương.
+2. Tạo kỳ lương: mỗi nhân viên có hợp đồng hiệu lực trong tháng được một phiếu lương. Người không có hợp đồng được
+   liệt kê trong `missingContractUserIds`.
+3. Đổi hợp đồng giữa tháng: `LUONG_CO_BAN` là bình quân theo công thực tế của từng đoạn điều khoản. Phụ cấp, lương
+   đóng bảo hiểm và loại hợp đồng lấy theo hợp đồng còn hiệu lực ở cuối tháng.
+4. Ở trạng thái `DRAFT`, kế toán nhập thưởng và khấu trừ khác cho từng phiếu, cả kỳ được tính lại. Có thể tính lại
+   hoặc xoá kỳ nháp.
+5. Khoá kỳ (`LOCKED`) phát sự kiện `payslip.issued` cho từng nhân viên. Từ đây kỳ lương không sửa được, và kỳ công
+   của tháng đó không mở khoá được nữa (`TIMESHEET_PERIOD_HAS_PAYROLL`).
+6. Nhân viên chỉ thấy phiếu lương của kỳ đã khoá. Người có `payroll:view` thấy phiếu trong phạm vi dữ liệu của mình.
+
+### 33.5 Hợp đồng lao động
+
+- Loại hợp đồng và ràng buộc thời hạn (Bộ luật Lao động 2019 Điều 20, 25):
+  - không xác định thời hạn: không có ngày kết thúc;
+  - xác định thời hạn: tối đa 36 tháng;
+  - dưới 3 tháng: ngày kết thúc trước mốc tròn 3 tháng;
+  - thử việc: tối đa 180 ngày.
+- "Đủ N tháng" tính theo mốc tròn tháng trừ một ngày: 01/01–31/12 là đúng 12 tháng.
+- Một nhân viên không có hai hợp đồng trùng thời gian (`CONTRACT_OVERLAP`).
+- Phụ lục thay đổi lương, lương đóng bảo hiểm, phụ cấp hoặc gia hạn từ ngày hiệu lực. Phụ lục gia hạn chỉ được ký một
+  lần (NĐ 145/2020 Điều 14), ngày mới phải sau ngày cũ và vẫn đúng ràng buộc của loại hợp đồng.
+- Bản PDF đã ký lưu ở Tài liệu, hợp đồng giữ `document_id`.
+- Job `@Cron('0 8 * * *')` (giờ Việt Nam) nhắc hợp đồng hết hạn trong 30 ngày tới bằng sự kiện `contract.expiring`,
+  gửi cho nhân viên và người tạo hợp đồng, mỗi ngày kết thúc chỉ nhắc một lần.
+- Trạng thái hiển thị: chưa hiệu lực, đang hiệu lực, hết hạn, đã chấm dứt.
+
+### 33.6 Nghỉ việc
+
+Luồng: `PENDING` → `HANDOVER` → `SETTLING` → `COMPLETED`, nhánh phụ `REJECTED`, `CANCELLED`.
+
+1. Nhân viên nộp đơn với ngày nghỉ dự kiến và lý do. Người có `offboarding:approve` có thể nộp thay cho nhân viên
+   trong phạm vi của mình. Mỗi nhân viên chỉ có một đơn đang mở.
+2. Hệ thống tính thời hạn báo trước (Điều 35): 45 ngày với hợp đồng không xác định thời hạn, 30 ngày với hợp đồng xác
+   định thời hạn từ 12 tháng, 3 ngày làm việc với hợp đồng ngắn hơn, 0 khi thử việc. Đơn hiển thị ngày sớm nhất và cảnh
+   báo nếu ngày dự kiến sớm hơn.
+3. Duyệt: chốt ngày làm việc cuối và tạo danh mục bàn giao (4 mục mặc định nếu người duyệt không nhập), gửi
+   `offboarding.approved`. Từ chối bắt buộc có ghi chú, gửi `offboarding.rejected`.
+4. Bàn giao: từng mục có người nhận và trạng thái xong. Chỉ chuyển sang chốt lương khi mọi mục đã xong.
+5. Chốt lương cuối, hệ thống gợi ý:
+   - trợ cấp thôi việc (Điều 46): nửa tháng lương cho mỗi năm làm việc không đóng BHTN; cần tổng thời gian làm việc
+     từ 12 tháng; phần tháng lẻ đến 6 tháng tính nửa năm, trên 6 tháng tính một năm;
+   - phép năm chưa nghỉ (Điều 113): số ngày phép còn lại × lương / số ngày công chuẩn của tháng trước.
+   Kế toán sửa được các số này. Chúng đi vào kỳ lương của tháng nghỉ việc qua biến `TRO_CAP_THOI_VIEC` và
+   `TIEN_PHEP_CON_LAI`; kỳ đó đã khoá thì không sửa được nữa.
+6. Hoàn tất: kỳ lương của tháng nghỉ việc phải đã khoá và có phiếu của nhân viên. Hợp đồng đang hiệu lực được chấm
+   dứt vào ngày làm việc cuối.
+
+### 33.7 Quyền, API và sự kiện
+
+| Quyền | Dùng cho | Mặc định |
+| --- | --- | --- |
+| `payroll:view` | Xem kỳ lương và phiếu lương của người khác | Giám đốc; vai trò Kế toán trong bản demo |
+| `payroll:manage` | Tính, khoá kỳ lương; cấu hình thành phần, tham số, hồ sơ thuế; chốt lương cuối | như trên |
+| `contract:view` / `contract:manage` | Xem / tạo, sửa, thêm phụ lục, chấm dứt hợp đồng | như trên |
+| `offboarding:approve` | Duyệt, từ chối đơn nghỉ việc; quản lý bàn giao | Giám đốc, Trưởng phòng |
+
+Quyền mới được tạo lần đầu khi IAM khởi động sẽ tự gán cho các vai trò hệ thống theo `DEFAULT_ROLE_PERMISSIONS`, nên tổ
+chức đã có từ trước cũng nhận được.
+
+API (qua Gateway, tiền tố `/api/v1`):
+
+- `/payroll`: `GET payslips/me`, `GET payslips/:id`, `GET|POST runs`, `GET|DELETE runs/:id`, `POST runs/:id/recalculate`,
+  `PATCH runs/:id/payslips/:payslipId`, `POST runs/:id/lock`, `GET variables`, CRUD `parameters` và `components`,
+  `GET profiles`, `PUT profiles/:userId`;
+- `/contracts`: `GET me`, `GET /` (lọc trạng thái, sắp hết hạn), `GET :id`, `POST`, `PATCH :id`, `POST :id/appendices`,
+  `POST :id/terminate`;
+- `/offboarding`: `POST`, `GET me`, `GET`, `PATCH :id/cancel|approve|reject`, `PUT :id/handover`,
+  `POST :id/handover/complete`, `PATCH :id/settlement`, `POST :id/complete`.
+
+Sự kiện qua outbox, topic HRM: `payslip.issued`, `contract.expiring`, `offboarding.approved`, `offboarding.rejected`.
+notification-service dựng thông báo cho cả bốn; `contract.expiring` có câu khác nhau cho nhân viên và cho HR.
+
+Mã lỗi mới: `PAYROLL_*` (công thức sai, trùng mã, trùng mốc, kỳ đã có, kỳ đã khoá, chưa khoá kỳ công, tính lỗi),
+`PAYSLIP_NOT_FOUND`, `TIMESHEET_PERIOD_HAS_PAYROLL`, `CONTRACT_*` (không tìm thấy, sai thời hạn, trùng thời gian, không
+còn hiệu lực), `OFFBOARDING_*` (không tìm thấy, sai bước, đã có đơn mở, bàn giao chưa xong, chưa khoá kỳ lương, không có
+quyền). Web dịch đủ ba ngôn ngữ.
+
+### 33.8 Giao diện web
+
+Mục "Lương & Hợp đồng" trên thanh điều hướng, ba trang có thanh chuyển qua lại:
+
+- `/payroll`: tab Phiếu lương của tôi, Kỳ lương (tạo, tính lại, nhập thưởng/khấu trừ, khoá, xoá nháp, cảnh báo thiếu
+  hợp đồng) và Cấu hình lương (thành phần kèm danh sách biến, tham số theo mốc có đánh dấu mốc đang áp dụng, hồ sơ thuế);
+- `/payroll/contracts`: hợp đồng của tôi; quản lý hợp đồng với lọc trạng thái, lọc sắp hết hạn, thêm phụ lục, chấm dứt;
+- `/payroll/offboarding`: đơn của tôi; quản lý đơn với duyệt, danh mục bàn giao và chốt lương cuối.
+
+Trang Vai trò & quyền có nhóm mới "Lương, Hợp đồng & Nghỉ việc". Seed demo gán quyền lương và hợp đồng cho vai trò
+Kế toán và tạo hợp đồng cho 13 nhân viên; hợp đồng của Đặng Minh Khoa hết hạn 31/12/2026 để minh hoạ nhắc hạn.
+
+### 33.9 Giản lược đã biết
+
+- Phụ cấp, lương đóng bảo hiểm và loại hợp đồng lấy theo hợp đồng cuối tháng; chỉ lương cơ bản được bình quân khi đổi
+  hợp đồng giữa tháng.
+- Trợ cấp thôi việc gợi ý dùng lương hiện tại, chưa phải bình quân 6 tháng liền kề như luật quy định.
+- Thời hạn báo trước theo ngày làm việc chỉ tính gần đúng (bỏ qua ngày lễ).
+- Nhãn biến trả về từ `GET /payroll/variables` chỉ có tiếng Việt.
+- Chưa có xuất phiếu lương ra PDF và chưa có màn phiếu lương trên mobile.
+
+## 34. Một hệ quản trị CSDL: gộp PostgreSQL, bỏ MongoDB và Redis *(10/12/2026)*
+
+> Trạng thái: **ĐÃ TRIỂN KHAI, ĐÃ XÁC MINH SỐNG** (10/12/2026) trên stack Docker dựng mới: 16 container healthy, seed demo,
+> 18/18 kiểm tra chức năng qua Gateway, sao lưu, bật/tắt CDC.
+
+Mục tiêu của dự án nay không còn là minh hoạ nhiều loại CSDL (polyglot persistence) mà là để máy khách cài đặt và chạy
+ổn định, thống nhất. Trước đây lớp dữ liệu gồm 8 container PostgreSQL, 1 TimescaleDB, 1 MongoDB (chỉ cho thông báo) và
+1 Redis. Nay chỉ còn **một server PostgreSQL** (kèm extension TimescaleDB) cho mọi dữ liệu có cấu trúc, cộng MinIO cho
+tệp; Kafka vẫn là kênh sự kiện, không phải CSDL.
+
+### 34.1 Một server, mỗi service một database
+
+- Container `postgres`, image `timescale/timescaledb:latest-pg16` ghim digest (PostgreSQL 16 + extension timescaledb),
+  volume `postgres-data`, cổng host `127.0.0.1:5433`.
+- `infra/postgres-init/10-create-databases.sh` chạy khi volume còn trống, và chạy lại ở mỗi lần `up` qua service một lần
+  `postgres-provision` (script idempotent), nên service mới thêm sau này có database ngay trên volume cũ:
+  - tạo cho mỗi service một role đăng nhập và một database do chính role đó sở hữu, rồi
+    `REVOKE ALL ON DATABASE ... FROM PUBLIC` để role của service khác không kết nối được; role của service cũng
+    không vào được database bảo trì `postgres`;
+  - với analytics: tạo extension `timescaledb` bằng superuser, rồi chạy `infra/timescale-init/001-init.sql` bằng role
+    analytics để hypertable và continuous aggregate thuộc về role đó.
+- Tên database, role và mật khẩu lấy từ các biến `POSTGRES_<SERVICE>_*` và `TIMESCALE_*` đã có trong `infra/.env`.
+  Biến mới: `POSTGRES_SUPERUSER`, `POSTGRES_SUPERUSER_PASSWORD`, `POSTGRES_NOTIFICATION_DB/USER/PASSWORD`. Bỏ `MONGO_*`
+  và `REDIS_PASSWORD`. Các service vẫn đọc `DB_HOST/DB_PORT/DB_NAME/DB_USER/DB_PASSWORD`, chỉ đổi `DB_HOST` thành `postgres`.
+- `max_connections=200` (khoảng 10 service, mỗi service một pool 10 kết nối TypeORM, cộng script); giữ
+  `wal_level=logical` và giới hạn slot cho profile CDC.
+- Healthcheck `pg_isready -h 127.0.0.1`: trong lúc chạy script khởi tạo, server tạm chỉ nghe socket nội bộ, nên service
+  khác không kết nối sớm vào database chưa tạo xong.
+- `.gitattributes` ép `*.sh` dùng LF để script chạy được trong container khi repo được clone trên Windows.
+
+Ranh giới dữ liệu giữa các service giữ nguyên: mỗi service chỉ có quyền trên database của mình. Điểm khác là các
+database dùng chung CPU, RAM, đĩa và giới hạn kết nối của một server.
+
+### 34.2 Thay Redis
+
+| Chức năng | Trước (Redis) | Nay |
+| --- | --- | --- |
+| Thu hồi tài khoản bị vô hiệu hoá, bị xoá, thuộc tổ chức bị khoá | Khoá `blacklist:user:<id>` có TTL, ghi sau khi giao dịch đã commit (lỗi thì bỏ qua) | Bảng `revoked_users` của IAM, ghi **trong cùng giao dịch** với thao tác gốc, hạn bằng thời hạn access token. Kích hoạt lại tài khoản hoặc mở khoá tổ chức thì xoá bản ghi |
+| Đọc danh sách thu hồi | Gateway và 3 server WebSocket gọi Redis mỗi request/kết nối | `GET /api/v1/internal/revoked-users` (IAM, chỉ trong `internal-net`, kiểm tra `x-internal-secret`). `RevokedUsersService`/`RevokedUsersModule` trong `@app/common-guard` giữ bản sao trong bộ nhớ, làm mới 5 giây một lần; IAM không trả lời thì giữ danh sách cũ |
+| Blacklist refresh token | Khoá `refresh-blacklist:<id>` | Bỏ: bản ghi `refresh_tokens` bị xoá khi đăng xuất/xoay vòng đã đủ để từ chối token cũ |
+| Đếm đăng nhập sai | `INCR` + `EXPIRE` bằng Lua script | Bảng `login_attempts`, một câu `INSERT ... ON CONFLICT DO UPDATE` nguyên tử; hết cửa sổ thì đếm lại từ 1 |
+| Rate-limit của Gateway | `INCR` + `EXPIRE` | `RateLimitStore` trong bộ nhớ (fixed window), dọn cửa sổ hết hạn mỗi 60 giây |
+| Bộ đệm KPI (8 giây) và nhận xét AI (30 phút) | Khoá JSON có TTL | `CacheService` trong bộ nhớ của analytics-service, tối đa 1000 mục |
+
+`/health` của IAM, Gateway, analytics bỏ kiểm tra Redis. Lời gọi nội bộ dùng chung `isValidInternalSecret()`
+(so sánh thời gian hằng) và `expectedInternalSecret()` nay nằm ở `@app/common-guard`.
+
+### 34.3 Notification-service sang PostgreSQL
+
+- 4 collection MongoDB thành 4 bảng TypeORM: `notifications`, `org_members`, `department_managers`, `failed_events`.
+- `notifications` có unique `(event_id, user_id)`: Outbox gửi trùng thì lỗi `23505`, coi như đã xử lý. Lỗi dữ liệu không
+  thể sửa bằng thử lại (`22P02` sai định dạng, `23502` thiếu trường, `22001` quá dài, `23514`) thì bỏ qua và ghi log,
+  thay cho `ValidationError`/`CastError` của Mongoose.
+- Lọc theo loại thông báo dùng `ILIKE 'tiền tố%'` có escape `\ % _`. `PATCH /notifications/:id/read` nhận UUID (trước là
+  ObjectId); client vốn đọc trường `id` nên không phải sửa.
+- `upsert` của TypeORM bỏ qua trường `undefined` khi cập nhật, giữ đúng ngữ nghĩa `$set` cũ của read-model.
+
+### 34.4 Script, CDC, CI
+
+- `npm run backup`/`restore`: dump và nạp từng database qua container `postgres` bằng superuser. Tên tệp `.sql` giữ theo
+  tên container cũ nên bản sao lưu trước đây vẫn nạp được; thêm `postgres-notification.sql`. Bản sao lưu MongoDB cũ không
+  còn phục hồi được.
+- `scripts/mock-data/lib.js`: `sql('postgres-hrm', ...)` vẫn dùng tên cũ, được ánh xạ sang database tương ứng trên server
+  chung; `purgeTraces()` xoá thông báo bằng SQL.
+- CDC: connector trỏ tới `postgres`; `cdc-on.ps1` cấp `REPLICATION` cho role project-task, `cdc-off.ps1` thu lại.
+- `seed.js` nối analytics qua cổng 5433 và thử lại các lệnh GET khi cổng Docker Desktop reset kết nối (`ECONNRESET`);
+  ml-service và job pytest của CI dùng cổng 5433.
+- `package.json`: bỏ `ioredis`, `mongoose`, `@nestjs/mongoose`; notification-service thêm `typeorm`, `@nestjs/typeorm`, `pg`.
+
+### 34.5 Đánh đổi và giới hạn
+
+- Thu hồi tài khoản có hiệu lực chậm nhất khoảng 5 giây (trước gần như tức thì).
+- Rate-limit và bộ đệm nằm trong bộ nhớ từng tiến trình: hệ thống chạy một bản mỗi service nên đúng; nếu sau này chạy
+  nhiều bản Gateway thì mỗi bản đếm riêng, khi đó mới cần lại một kho dùng chung.
+- Một server chung: hết kết nối hoặc đầy đĩa ảnh hưởng mọi service; `wal_level=logical` áp dụng cho cả server.
+- Dữ liệu cũ không tự chuyển sang: hệ thống mới khởi tạo trống, bản demo seed lại. Các volume cũ (`*_postgres-*-data`,
+  `*_timescale-data`, `*_mongo-data`, `*_redis-data`) vẫn còn trên máy cho tới khi chủ dự án tự xoá.
+
+### 34.6 Kiểm thử
+
+Chạy thật trên Docker (project mặc định, volume mới, sau đó `npm run seed` và `npm run seed:attendance`):
+
+| Kiểm tra | Kết quả |
+| --- | --- |
+| Khởi tạo | 10 database, mỗi cái do role của service sở hữu; `hrm_user` vào `iam_db` bị từ chối (không có quyền CONNECT); 4 hypertable trong `analytics_db` |
+| RAM lớp CSDL | 1 container `postgres` 131 MiB lúc trống, 170 MiB sau seed; trước đây 11 container (8 Postgres, TimescaleDB, MongoDB, Redis) khoảng 650 MiB, riêng MongoDB 357 MiB |
+| Thông báo | danh sách, lọc theo loại, đánh dấu đã đọc, đọc tất cả; id dạng UUID; id sai định dạng trả 404 |
+| Thu hồi tài khoản | Gateway chặn token của tài khoản vừa vô hiệu hoá sau 3,7 giây; kích hoạt lại thì dùng lại được sau 4,6 giây |
+| Đăng nhập sai | 5 lần trả 401, lần thứ 6 trả 429 |
+| Analytics | `/analytics/summary` hai lần liền trả cùng kết quả (lần 2 từ bộ đệm); seed chèn lịch sử thẳng vào analytics qua cổng 5433 và refresh continuous aggregate thành công |
+| Lương (§33) | khoá kỳ công 11/2026, Kế toán tạo kỳ lương: 13 phiếu; lọc hợp đồng sắp hết hạn trả hợp đồng của Khoa |
+| Sao lưu | `npm run backup` dump đủ 10 database và mọi bucket MinIO |
+| CDC | `cdc-on.ps1` cấp REPLICATION, connector RUNNING, sự kiện task mới tới analytics qua Debezium khi polling tắt; `cdc-off.ps1` thu quyền, xoá slot |
+
+Kiểm thử đơn vị: common-guard 49, iam 160, gateway 58, messaging 39, analytics 207, notification 90, project-task (dự án) 34
+đều đạt; typecheck sạch ở 6 service đã sửa; eslint 0 lỗi.
+
+Lần khởi động đầu trên Kafka mới tinh, notification-service tự khởi động lại 2 lần vì topic chưa tồn tại (các producer tạo
+topic khi khởi động); hành vi này có từ trước, không liên quan việc gộp CSDL.
+
+## 35. Kế toán: sổ kép theo Thông tư 133, hoá đơn, ngân hàng, chứng từ tự sinh *(10/12/2026)*
+
+> Trạng thái: **ĐÃ TRIỂN KHAI, ĐÃ XÁC MINH SỐNG** (10/12/2026): 30/30 kiểm tra chức năng qua Gateway trên stack Docker có
+> dữ liệu demo, 6 trang web hiển thị đúng với tài khoản Kế toán. Mobile chưa có màn kế toán.
+
+Service mới `accounting-service` (NestJS, cổng 3011, database `accounting_db` trên server PostgreSQL chung của §34).
+Gateway chuyển `/api/v1/accounting/*` tới service này. Phạm vi: ghi sổ kép đầy đủ theo hệ thống tài khoản TT133 cho
+doanh nghiệp nhỏ và vừa, lập báo cáo tài chính, khoá sổ cuối kỳ, hoá đơn GTGT in PDF, đối chiếu sao kê ngân hàng, và
+chứng từ nháp tự sinh từ CRM, Kho, Lương.
+
+### 35.1 Dữ liệu
+
+| Bảng | Nội dung |
+| --- | --- |
+| `accounts` | Hệ thống tài khoản TT133 nạp sẵn cho mỗi tổ chức (111 … 911), sửa được: số hiệu, tên, tính chất số dư (`DEBIT`, `CREDIT`, `BOTH`, `NONE`), theo dõi theo đối tượng, đang dùng |
+| `partners` | Đối tượng công nợ: khách hàng, nhà cung cấp, nhân viên, khác; `external_ref` liên kết khách hàng CRM |
+| `vouchers`, `voucher_lines` | Chứng từ và các dòng định khoản (TK Nợ, TK Có, số tiền, đối tượng mỗi bên) |
+| `ledger_entries` | Bút toán đã ghi sổ, mỗi dòng một bên Nợ hoặc Có; loại `NORMAL`, `CLOSING`, `OPENING` |
+| `voucher_sequences` | Bộ đếm số chứng từ theo tổ chức, tiền tố và năm |
+| `fiscal_periods` | Trạng thái từng tháng (`OPEN`, `CLOSED`), chứng từ kết chuyển của tháng |
+| `accounting_settings` | Thông tin doanh nghiệp in trên hoá đơn, ký hiệu hoá đơn, thuế suất mặc định, ngày số dư đầu kỳ, bảng tài khoản mặc định |
+| `invoices` | Hoá đơn bán hàng: dòng hàng (JSON), tài khoản doanh thu, cộng tiền hàng, thuế, tổng; `DRAFT` → `ISSUED` → `CANCELLED` |
+| `bank_accounts`, `bank_statement_lines` | Tài khoản ngân hàng gắn tài khoản 112x; dòng sao kê có dấu vân tay chống nhập trùng và chứng từ đã khớp |
+
+Chứng từ ghi theo kiểu định khoản quen thuộc ở Việt Nam: mỗi dòng là một cặp Nợ/Có cùng số tiền, nên chứng từ luôn
+cân. Khi ghi sổ, mỗi dòng sinh hai bút toán trong `ledger_entries`; mọi sổ và báo cáo đọc từ bảng này.
+
+### 35.2 Chứng từ và ghi sổ
+
+| Loại | Tiền tố | Ràng buộc |
+| --- | --- | --- |
+| Phiếu thu `RECEIPT` / Phiếu chi `PAYMENT` | PT / PC | Nợ 111 / Có 111 |
+| Báo có `BANK_IN` / Báo nợ `BANK_OUT` | BC / BN | Nợ 112 / Có 112 |
+| Bán hàng `SALES`, Mua hàng `PURCHASE`, Nghiệp vụ khác `GENERAL` | BH / MH / NVK | không |
+| Kết chuyển `CLOSING` | KC | chỉ hệ thống tạo khi khoá sổ |
+
+- Kiểm tra mỗi dòng: số tiền dương, TK Nợ khác TK Có, chỉ dùng tài khoản chi tiết đang dùng (không có tài khoản con
+  đang dùng), tài khoản theo dõi đối tượng (131, 141, 331) phải có đối tượng.
+- Trạng thái: `DRAFT` → `POSTED` → `VOID`. Chứng từ tự sinh nếu không dùng thì chuyển `DISMISSED` (không xoá, để
+  sự kiện gửi lại không sinh lại). Chỉ sửa được chứng từ nháp; muốn sửa chứng từ đã ghi sổ thì huỷ rồi lập lại.
+- Số chứng từ cấp lúc ghi sổ, dạng `PT2026-0001`, bằng `INSERT ... ON CONFLICT DO UPDATE ... RETURNING` nên không
+  trùng và không nhảy số khi lưu nháp.
+- Mọi thao tác ghi sổ, huỷ, khoá sổ, nhập số dư đầu kỳ của một tổ chức chạy tuần tự nhờ advisory lock
+  `accounting-ledger:<tổ chức>`, và bị chặn nếu ngày chứng từ rơi vào tháng đã khoá.
+
+### 35.3 Kỳ kế toán, khoá sổ, số dư đầu kỳ
+
+- Khoá sổ theo thứ tự tháng; tháng còn chứng từ nháp thì không khoá được.
+- Khi khoá, hệ thống tạo chứng từ kết chuyển ngày cuối tháng: số dư các tài khoản doanh thu 511, 515, 711 và chi phí
+  632, 635, 642, 811, 821 về 911, rồi kết quả 911 sang 4212. Tháng 1, lợi nhuận năm trước trên 4212 chuyển sang 4211.
+- Mở lại sổ chỉ làm được với tháng khoá gần nhất; chứng từ kết chuyển của tháng đó bị huỷ.
+- Số dư đầu kỳ nhập theo từng tài khoản (và đối tượng với 131, 141, 331), phải cân Nợ/Có, chỉ sửa được khi chưa khoá
+  kỳ nào.
+
+### 35.4 Sổ sách và báo cáo
+
+Sổ nhật ký chung, sổ cái (số dư đầu, phát sinh, số dư luỹ kế từng dòng), công nợ theo đối tượng, bảng cân đối tài
+khoản (dư đầu, phát sinh, dư cuối; tài khoản cha cộng dồn từ con). Hai báo cáo tài chính theo TT133:
+
+- **B01a-DNN** Báo cáo tình hình tài chính, cột số cuối kỳ và số đầu năm;
+- **B02-DNN** Báo cáo kết quả hoạt động kinh doanh, cột kỳ này và cùng kỳ năm trước (B02 bỏ qua bút toán kết chuyển
+  để không triệt tiêu doanh thu và chi phí).
+
+Hai mẫu này là dữ liệu (`report-templates.ts`): mỗi chỉ tiêu là tổng các số hạng như số dư, dư Nợ hoặc dư Có chi tiết
+theo đối tượng, phát sinh Nợ hoặc Có. Đổi mẫu theo văn bản mới chỉ cần sửa bảng này, không sửa mã tính.
+
+### 35.5 Hoá đơn
+
+- Dòng hàng có thuế suất riêng; tiền thuế tính theo từng nhóm thuế suất rồi cộng.
+- Phát hành: cấp số `<ký hiệu>-0000001` và tự ghi sổ chứng từ bán hàng Nợ 131 / Có 511x, Nợ 131 / Có 33311.
+- Thu tiền: tạo phiếu thu hoặc báo có gắn hoá đơn (Nợ 111/112, Có 131); hoá đơn tự tính đã thu, còn phải thu và trạng
+  thái chưa thu, thu một phần, đã thu đủ. Báo cáo tuổi nợ chia các khoảng: chưa đến hạn, quá hạn 1–30, 31–60, 61–90
+  và trên 90 ngày.
+- Huỷ hoá đơn đã phát hành thì huỷ chứng từ bán hàng; hoá đơn đã thu tiền phải huỷ phiếu thu trước.
+- PDF tạo ở trình duyệt từ bản in hoá đơn (html2canvas + jsPDF, cùng hàm xuất PDF với phiếu lương). Không xuất XML hoá
+  đơn điện tử theo NĐ 123/2020; khi cần sẽ thêm sau.
+
+### 35.6 Đối chiếu ngân hàng
+
+- Nhập sao kê CSV: tự nhận tên cột tiếng Việt hoặc tiếng Anh, phân cách `,` hoặc `;`, số tiền dạng `1.234.567` hoặc
+  `1,234,567.00`, ngày `dd/mm/yyyy`. Dòng trùng (cùng tài khoản, ngày, số tiền, mô tả, số tham chiếu) bị bỏ qua.
+- Tự động đối chiếu: dòng sao kê khớp một chứng từ ghi sổ trên tài khoản 112 tương ứng khi cùng số tiền, cùng chiều và
+  lệch không quá 5 ngày; chỉ ghép khi khớp đúng một-một, còn lại để người dùng chọn.
+- Dòng chưa khớp: chọn chứng từ ứng viên, lập báo có/báo nợ mới (chọn tài khoản đối ứng), hoặc bỏ qua.
+- Bảng tóm tắt so sánh tiền vào/ra theo sao kê và theo sổ, chênh lệch, số dòng chưa đối chiếu.
+
+### 35.7 Chứng từ tự sinh từ các module khác
+
+`accounting-service` nghe Kafka (nhóm `accounting-service-group`, đọc từ đầu topic), chỉ tạo **bản nháp** chờ kế toán
+duyệt. Bản nháp tự sinh nằm ở thẻ "Tự động" riêng, đánh dấu nguồn, không lẫn với chứng từ nhập tay.
+
+| Sự kiện | Kết quả |
+| --- | --- |
+| `customer.created` (CRM) | Đối tượng khách hàng, liên kết qua `external_ref` |
+| `deal.stage_changed` sang `WON` có giá trị | Hoá đơn nháp nguồn CRM; xoá deal thì xoá hoá đơn nháp |
+| `customer_purchase.created` (Kho) | Hoá đơn nháp nguồn Kho; xoá giao dịch thì xoá hoá đơn nháp |
+| `payroll.run_locked` (HRM, sự kiện mới) | Chứng từ nháp hạch toán lương: Nợ 6422 / Có 334 cho các khoản thu nhập; khấu trừ BHXH, BHYT, BHTN, thuế TNCN (Nợ 334 / Có 3383, 3384, 3385, 3335); phần doanh nghiệp đóng BHXH, BHYT, BHTN, KPCĐ (Nợ 6422 / Có 3383, 3384, 3385, 3382) |
+
+Mỗi bản nháp có khoá nguồn duy nhất (`source`, `source_ref`) nên sự kiện gửi lại không sinh bản trùng. Tài khoản dùng
+khi tự sinh lấy từ bảng tài khoản mặc định trong Thiết lập, sửa được theo doanh nghiệp. Các producer được bổ sung trường:
+`deal.stage_changed` thêm `title`, `value`; `customer_purchase.created` thêm `productName`.
+
+Quyền: `accounting:view` (xem), `accounting:manage` (lập, ghi sổ, hoá đơn, ngân hàng, danh mục), `accounting:close`
+(khoá/mở sổ, số dư đầu kỳ). Giám đốc có cả ba; vai trò "Kế toán" trong dữ liệu demo được cấp cả ba.
+
+Giới hạn hiện tại: chưa có giá vốn và kho theo giá trị (Kho chỉ quản lý số lượng, nên hoá đơn từ Kho chỉ ghi doanh thu),
+chưa có tài sản cố định và khấu hao tự động, chưa có tờ khai thuế GTGT; chứng từ mua hàng và chi phí nhập tay.
+
+### 35.8 Kiểm thử
+
+Kiểm thử đơn vị: accounting-service 17/17 (định khoản, bảng cân đối tài khoản, B01a cân trước và sau khoá sổ trong một
+kịch bản đủ nghiệp vụ, phân tích sao kê, đối chiếu, hạch toán lương); proxy của Gateway 43/43; web vitest 220/220,
+typecheck và eslint sạch.
+
+Chạy thật trên Docker (stack có dữ liệu demo từ trước; `postgres-provision` tạo `accounting_db` trên volume cũ), đăng
+nhập Kế toán trưởng, gọi qua Gateway:
+
+| Kiểm tra | Kết quả |
+| --- | --- |
+| Khởi tạo và phân quyền | 116 tài khoản TT133 nạp sẵn; nhân viên thường bị 403; Giám đốc và Kế toán truy cập được |
+| Số dư đầu kỳ | bộ số dư lệch bị từ chối (`ACCOUNTING_OPENING_UNBALANCED`); bộ số dư cân 1.700 triệu ghi nhận |
+| Chứng từ | phiếu thu không Nợ 111 bị từ chối; phiếu thu ghi sổ được cấp số `PT2026-0001` |
+| Hoá đơn | 2 dòng thuế suất 10% và 8%: 23.000.000 + 2.240.000 = 25.240.000; phát hành cấp số `HD-0000001`; báo có gắn hoá đơn chuyển trạng thái "Đã thu đủ"; huỷ hoá đơn đã thu bị chặn (409) |
+| Ngân hàng | sao kê CSV 2 dòng: nhập 2, tự khớp 1; nhập lại bỏ qua 2 dòng trùng; dòng phí lập báo nợ Nợ 6422; chênh lệch sao kê và sổ bằng 0 |
+| Tự sinh | 36 khách hàng CRM thành đối tượng công nợ; deal chuyển WON sinh hoá đơn nháp nguồn CRM (18.000.000 + VAT); khách mua 2 máy in sinh hoá đơn nháp nguồn Kho; khoá kỳ lương 11/2026 (13 phiếu) sinh chứng từ nháp 9 dòng ngày 30/11, ghi sổ thành `NVK2026-0001`; thẻ "Nhập tay" không chứa bản tự sinh |
+| Báo cáo | bảng cân đối tài khoản cân; B01a: tổng tài sản = tổng nguồn vốn = 1.710.436.000 |
+| Khoá sổ | khoá 12/2026 khi 11/2026 chưa khoá bị chặn (`ACCOUNTING_PERIOD_ORDER`); khoá 11/2026 tạo chứng từ kết chuyển; ghi sổ vào 11/2026 sau đó bị chặn (`ACCOUNTING_PERIOD_CLOSED`); B01a vẫn cân, lợi nhuận sau thuế trên B02 không đổi |
+
+13 deal đã WON từ trước khi nâng cấp không sinh hoá đơn nháp vì sự kiện cũ chưa có trường `value`; bản demo seed lại
+sau nâng cấp thì có.
+
+## 36. Hoàn thiện các hạn chế nghiệp vụ ở Chương 6 *(từ 10/12/2026)*
+
+> Trạng thái: **ĐÃ TRIỂN KHAI, ĐÃ XÁC MINH SỐNG** (10–11/12/2026), gồm cả phân tích chạy nền (§36.6) và bật/tắt
+> module (§36.7).
+
+### 36.1 Ngày nghỉ việc, báo người duyệt, đơn đã huỷ, trần làm thêm
+
+> Trạng thái: **ĐÃ TRIỂN KHAI, ĐÃ XÁC MINH SỐNG** (10/12/2026).
+
+- **Ngày làm việc cuối trong bảng công.** Đơn nghỉ việc đã duyệt (`HANDOVER`, `SETTLING`, `COMPLETED`) cho ngày làm
+  việc cuối; sau ngày đó bảng công để trống, không tính công phải làm và không đánh "Vắng", không sửa tay được. Lương không
+  phải đổi: `NGAY_KHONG_HUONG_LUONG` = công chuẩn − ngày hưởng lương, nên người nghỉ giữa tháng có từ 14 ngày không làm
+  việc trở lên vẫn không đóng bảo hiểm tháng đó.
+- **Báo người duyệt.** hrm phát thêm `leave_request.cancelled`, `overtime_request.created`,
+  `attendance_adjustment.created` (cùng giao dịch với thao tác, qua Outbox). Notification Service tìm trưởng phòng gần
+  nhất của người gửi theo cây phòng ban, bỏ qua chính người gửi và người đã nghỉ; người gửi chưa có phòng ban thì không
+  báo. Để biết cây phòng ban, sự kiện `iam.department.manager_changed` mang thêm `parentId` và được phát cả khi tạo
+  phòng, khi đổi phòng cha; bảng `department_managers` thêm cột `parent_id`.
+- **Trạng thái `CANCELLED`.** Người nộp tự huỷ đơn đang chờ, hoặc đơn đã duyệt khi chưa tới ngày nghỉ (kiểm tra kỳ công
+  còn mở); lưu `cancelled_at`, giữ nguyên thông tin duyệt cũ. Số dư phép tự trả lại vì chỉ đơn chờ hoặc đã duyệt bị trừ.
+  Web và ECAP Mobile hiển thị "Đã hủy".
+- **Trần làm thêm cấu hình được** trong chính sách nghỉ phép của doanh nghiệp: `overtime_monthly_cap_hours` (mặc định 40,
+  tối đa 40) và `overtime_yearly_cap_hours` (mặc định 200, tối đa 300) theo Bộ luật Lao động 2019 Điều 107. Tạo yêu cầu
+  làm thêm chạy trong giao dịch có khoá theo người để hai yêu cầu gửi cùng lúc không cùng lọt trần; lỗi trả kèm
+  `errorParams.hours`.
+
+Kiểm thử: hrm 431, notification 94, IAM phòng ban 11, web 219, mobile 27 đều đạt. Chạy thật: trần 3 giờ chặn yêu cầu thứ hai
+kèm số giờ; trưởng phòng Kinh doanh nhận đúng 4 loại thông báo (làm thêm, đơn nghỉ, huỷ đơn, giải trình), không ai khác nhận;
+huỷ được đơn đã duyệt chưa tới ngày nghỉ; nhân viên có ngày làm việc cuối 03/12 chỉ còn 3 ngày công phải làm trong tháng 12,
+các ngày sau để trống dù còn dữ liệu chấm công.
+
+### 36.2 Nghỉ nửa ngày
+
+> Trạng thái: **ĐÃ TRIỂN KHAI, ĐÃ XÁC MINH SỐNG** (11/12/2026).
+
+- Đơn nghỉ có 2 cờ: `start_afternoon` (ngày đầu chỉ nghỉ buổi chiều) và `end_morning` (ngày cuối chỉ nghỉ buổi sáng). Đơn 1 ngày
+  chọn cả ngày, sáng hoặc chiều; đơn nhiều ngày chọn nửa ngày ở ngày đầu và/hoặc ngày cuối. Ví dụ từ chiều thứ Hai đến
+  sáng thứ Tư = 0,5 + 1 + 0,5 = 2 ngày. Nửa ngày chỉ chọn được trên ngày làm việc (`LEAVE_HALF_DAY_INVALID`).
+- `leave-days.util.ts`: đếm ngày nghỉ bước 0,5 (kể cả đơn vắt qua năm, mỗi năm tính phần của mình); xét trùng theo nửa
+  ngày, nên đơn nghỉ sáng và đơn nghỉ chiều cùng một ngày không trùng. Số dư phép, kiểm tra vượt phép và số ngày hiển
+  thị dùng chung cách đếm này.
+- Bảng công: ngày có nửa nghỉ thành ngày chia đôi `halves: { morning, afternoon }` (vd `X/P`, `P/V`, `OM/P`), công =
+  trung bình hai buổi, các tổng (`actualDays`, `paidLeaveDays`, `absentDays`...) cộng 0,5 mỗi buổi. Hết buổi sáng =
+  giờ vào + nửa số giờ làm; đầu buổi chiều = hết buổi sáng + thời gian nghỉ giữa ca. Đi muộn và về sớm tính theo buổi
+  đi làm. Sửa tay ghi đè cả ngày.
+- Thông báo cho trưởng phòng ghi rõ buổi ("buổi sáng 15/12/2026", "từ chiều 21/12/2026 đến sáng 23/12/2026"). Web và
+  ECAP Mobile có lựa chọn nửa ngày khi tạo đơn và hiển thị buổi trong danh sách.
+
+Kiểm thử: hrm 445 (thêm `leave-days.util.spec.ts` và 6 ca bảng công chia buổi), mobile 27, web 219. Chạy thật 8/8: đơn
+sáng và đơn chiều cùng ngày đều tạo được, đơn cả ngày trùng bị chặn, nửa ngày vào thứ Bảy bị chặn, đơn từ chiều thứ Hai
+đến sáng thứ Tư trừ 2 ngày, bảng công ngày 15/12 hiện `P` buổi sáng.
+
+### 36.3 Nhiều quy trình bán hàng, xác suất chốt, dự báo doanh thu
+
+> Trạng thái: **ĐÃ TRIỂN KHAI, ĐÃ XÁC MINH SỐNG** (11/12/2026).
+
+- Bảng mới `sales_pipelines` (tên, bật/tắt, mặc định, thứ tự) và `pipeline_stages` (tên, loại `OPEN`/`WON`/`LOST`, xác
+  suất 0–100, thứ tự). Mỗi quy trình có đúng một giai đoạn Thắng (100%) và một Thua (0%), ít nhất một giai đoạn đang theo.
+  Deal thêm `pipeline_id`, `stage_id`; cột `stage` cũ giữ làm "kết quả" (WON/LOST khi chốt) để kế toán và thông báo không
+  phải đổi.
+- Doanh nghiệp chưa có quy trình được tạo "Bán hàng" với 6 giai đoạn cũ (Mới 10%, Đã liên hệ 25%, Đề xuất 50%, Đàm phán
+  75%) và các deal cũ được gắn theo giai đoạn cũ - chạy lúc khởi động và lần đầu gọi API.
+- API: `/pipelines` (xem: `deal:view`; sửa: quyền mới `pipeline:manage`), thêm/sửa/sắp xếp giai đoạn, xoá giai đoạn kèm
+  `moveTo` khi còn deal (mỗi deal phát `deal.stage_changed`), không tắt/xoá quy trình mặc định, quy trình đã tắt không nhận
+  deal mới, không xoá quy trình còn deal. `PATCH /deals/:id/stage` nhận `stageId` (vẫn nhận `stage` cũ cho client cũ);
+  `PATCH /deals/:id/pipeline` đổi quy trình; `GET /deals/forecast` dự báo = giá trị × xác suất, theo giai đoạn và tháng dự kiến
+  chốt, trong phạm vi xem deal.
+- Sự kiện `deal.created`/`deal.stage_changed` mang thêm quy trình, giai đoạn, xác suất, kết quả, ngày dự kiến chốt - nguồn
+  dữ liệu cho mô hình dự báo ở trang phân tích.
+- Web: Kanban của khách hàng có tab theo quy trình, cột theo giai đoạn kèm xác suất và giá trị dự báo; trang "Quy trình bán
+  hàng" (`/sales-pipelines`) gồm dự báo và cấu hình; tạo deal chọn quy trình.
+
+Kiểm thử: crm 66 (thêm `pipeline-rules.spec.ts`, `pipelines.service.spec.ts`), gateway 43, web 219. Chạy thật 18/18: 74/74 deal
+cũ được gắn giai đoạn, nhân viên không có `pipeline:manage` bị 403, dự báo 200 triệu × 50% = 100 triệu, xoá giai đoạn còn deal
+bị chặn rồi chuyển được, deal thắng ở quy trình mới vẫn sinh hoá đơn nháp bên kế toán, API cũ `{stage: PROPOSAL}` vẫn chạy.
+
+### 36.4 Thùng rác và nhật ký xoá
+
+> Trạng thái: **ĐÃ TRIỂN KHAI, ĐÃ XÁC MINH SỐNG** (11/12/2026).
+
+- Module dùng chung `TrashModule` trong `@app/common-guard`: mỗi service có bảng `trash_items` riêng (loại, tên, ảnh chụp
+  dữ liệu JSON, người xoá, thời điểm, trạng thái `IN_TRASH`/`RESTORED`/`PURGED`). Xoá = chụp lại bản ghi kèm dữ liệu con
+  rồi xoá thật, nên các truy vấn cũ không phải lọc "đã xoá". Khôi phục chèn lại đúng id cũ và phát sự kiện `*.restored`.
+- Áp dụng cho 7 service: dự án và công việc (kèm bình luận), thư mục và tệp, khách hàng, deal, giao dịch mua hàng, sản
+  phẩm, danh mục, kho, mục lịch công ty, kỳ lương nháp (kèm phiếu lương), tham số và thành phần lương (kiểm tra lại công
+  thức khi khôi phục), vai trò (kèm quyền), phòng ban, tài khoản, chứng từ, hoá đơn kế toán (kèm định khoản). Tệp trên
+  MinIO chỉ bị xoá khi xoá hẳn.
+- Analytics bỏ các sự kiện `*.deleted` tương ứng khi nhận `*.restored`, nên báo cáo trở lại như trước khi xoá. Khôi phục
+  giao dịch mua hàng ở kho thì kế toán lập lại hoá đơn nháp.
+- Quyền mới `trash:manage` xem và xoá hẳn mọi mục; người khác chỉ thấy và khôi phục mục mình đã xoá. Mục quá
+  `TRASH_RETENTION_DAYS` (mặc định 30) ngày bị xoá hẳn theo giờ. API qua Gateway: `/api/v1/trash/<service>`.
+- Web: trang "Thùng rác" (`/trash`) gộp các nguồn, lọc theo loại và trạng thái, có nhật ký xoá.
+
+Kiểm thử: crm 66, project-task 79, document 240, inventory 41, hrm 458, IAM 162, kế toán 17, analytics 207, gateway 43, web
+219 đều đạt. Chạy thật 14/14: khôi phục dự án kèm 2 công việc, thư mục kèm tệp tải lại được, khách hàng kèm deal, giao dịch
+kho kèm hoá đơn kế toán, vai trò kèm quyền, mục lịch công ty, chứng từ kèm định khoản; nhân viên không thấy mục người khác xoá
+và không xoá hẳn được (403).
+
+### 36.5 Nhiều lịch làm việc, ca và bảng xếp ca
+
+> Trạng thái: **ĐÃ TRIỂN KHAI, ĐÃ XÁC MINH SỐNG** (11/12/2026).
+
+- **Nhiều lịch làm việc.** `work_schedules` thêm `name`, `is_default` (bỏ ràng buộc một lịch mỗi tổ chức). Bảng
+  `work_schedule_assignments` gán lịch cho phòng ban hoặc từng người. Lịch của một người: gán riêng cho người đó → lịch
+  của phòng ban gần nhất theo cây phòng ban (phòng con kế thừa phòng cha) → lịch mặc định. HRM giữ bản sao cây phòng ban
+  (`dim_departments`) từ sự kiện `iam.department.manager_changed`; IAM phát lại cây phòng ban mỗi lần khởi động cùng
+  đợt phát lại người dùng, nên dữ liệu cũ cũng có.
+- **Ca làm việc.** Bảng `shifts` (ký hiệu duy nhất trong tổ chức, giờ bắt đầu/kết thúc, nghỉ giữa ca, gia hạn muộn/sớm,
+  bật/tắt). Giờ kết thúc không muộn hơn giờ bắt đầu nghĩa là ca qua đêm. Ca đã từng được xếp không xoá được
+  (`SHIFT_IN_USE`), chỉ tắt.
+- **Bảng xếp ca.** `shift_assignments` (người, ngày, ca; `shift_id` null = ngày nghỉ). Ngày có xếp ca dùng giờ của ca
+  thay cho lịch: là ngày làm việc kể cả thứ Bảy, Chủ nhật hay ngày lễ, đi muộn/về sớm tính theo ca; ngày xếp nghỉ không tính
+  công phải làm. Không có xoay ca tự động (chủ dự án chọn mức b). Trưởng phòng (`attendance_adjustment:approve`) xếp
+  ca cho người trong phạm vi của mình, tối đa 62 ngày một lần, không sửa tháng đã khoá kỳ công.
+- **Tác động.** Bảng công tính từng người theo lịch và ca riêng (`standardDays`, giờ chuẩn), ngày có ca ghi `shift`;
+  bảng lương dùng công chuẩn và giờ/ngày của từng người; số ngày nghỉ phép, số dư phép và nghỉ việc đếm theo lịch của
+  người đó. Người được xếp ca vào ngày lễ vẫn chấm công được.
+- API (`/work-calendar`): `schedules` (thêm, sửa, đặt mặc định, xoá - `org:manage`), `assignments`, `shifts`,
+  `roster` (xem theo phạm vi `attendance:view`, sửa `attendance_adjustment:approve`), `roster/me`; `working-days`
+  đếm theo lịch của người gọi.
+- Web: nút "Lịch làm việc" mở cửa sổ quản lý nhiều lịch (kèm phạm vi áp dụng) và danh mục ca; tab "Xếp ca" trong khu quản
+  lý chấm công (lưới người × 7 ngày, đổi tuần, lọc phòng ban); chi tiết bảng công ghi ca của ngày; thẻ "Hôm nay" hiện ca
+  được xếp. ECAP Mobile hiện ca hôm nay ở màn Chấm công.
+
+Kiểm thử: hrm 458 (thêm `work-roster.service.spec.ts`, 4 ca bảng công theo ca, chấm công ngày lễ khi có ca), IAM 162, web 221,
+mobile phân tích mã sạch. Chạy thật 18/18: phòng con kế thừa lịch T2–T7 của khối (5 → 6 ngày/tuần), phòng khác giữ lịch mặc
+định, gán rồi bỏ gán lịch riêng cho một người, ca qua đêm 22:00–06:00, trùng ký hiệu bị chặn, trưởng phòng xếp được cho phòng
+mình nhưng không cho phòng khác (403), nhân viên không tự xếp (403), ngày xếp nghỉ trừ vào ngày làm, bảng công hiện ca, ca
+đã xếp không xoá được, ngày lễ chưa xếp ca bị chặn chấm công và xếp ca rồi thì chấm được.
+
+### 36.6 Phân tích chạy nền, dự báo tự huấn luyện, nhiều nhà cung cấp AI, nhúng cục bộ
+
+> Trạng thái: **ĐÃ TRIỂN KHAI, ĐÃ XÁC MINH SỐNG** (11/12/2026).
+
+Chủ dự án chọn: (1b) thống kê, quy tắc và mô hình tự huấn luyện trên dữ liệu của doanh nghiệp trong `ml-service`,
+LLM cục bộ (Ollama) chỉ ghi ở README vì thiếu RAM; (2b) nhiều khoá nhà cung cấp, tự chuyển khi lỗi; (3a) model nhúng
+cục bộ trong `ml-service`, không dùng embedding của nhà cung cấp.
+
+**Luồng dữ liệu.** Trang Báo cáo & Phân tích không còn nút "Tạo nhận xét AI" hay "Quét bất thường".
+
+1. `ml-service` đọc thêm `crm.events` và `inventory.events` (ngoài `iam`, `project-task`, `hrm`) vào `fact_deals`
+   (giai đoạn, giá trị, xác suất, kết quả, số lần đổi giai đoạn, ngày chốt dự kiến) và `fact_sales` (doanh thu
+   từng giao dịch mua); `fact_task_events` thêm `title`. Xoá vào thùng rác chỉ đánh dấu `deleted`, khôi phục thì bỏ
+   dấu. `crm-service` phát thêm `deal.updated` qua Outbox để dự báo theo giá trị và ngày chốt mới.
+2. Sự kiện mới đánh dấu tổ chức "cần tính lại". Cứ `ML_PREDICTION_INTERVAL_SECONDS` (mặc định 300) `ml-service`
+   huấn luyện lại cho các tổ chức đó và phát `ml.predictions_updated` lên topic `ml.events`.
+3. `analytics-service` lưu bản mới nhất vào `ml_predictions` (một dòng mỗi tổ chức). Sự kiện công việc, dự án và
+   `ml.events` đánh dấu tổ chức cần làm mới; cứ `ANALYSIS_REFRESH_SECONDS` (mặc định 300) dựng lại nhận xét cho mọi
+   phạm vi (`org` hoặc id phòng ban) có người xem trong 7 ngày, lưu `analysis_snapshots`, rồi phát
+   `analytics:analysis-updated` qua WebSocket để trang đang mở tải lại.
+4. `GET /analytics/live-analysis` (`analytics:view`) trả nhận xét của phạm vi người gọi (Manager: phòng mình) cộng
+   dự báo lọc theo quyền: pipeline cần `deal:view` và chỉ hiện ở phạm vi tổ chức, nhân viên bất thường cần `ml:view`.
+   Lần xem đầu của một phạm vi trả ngay bản theo quy tắc; bản AI được tạo ngay sau đó ở nền.
+
+Đánh dấu "cần làm mới" nằm trong bộ nhớ: khởi động lại thì phạm vi cũ vẫn có bản đã lưu và được làm mới ở sự kiện kế
+tiếp.
+
+**Mô hình tự huấn luyện** (`app/predict.py`, scikit-learn, huấn luyện lại mỗi chu kỳ, không lưu file model):
+
+| Dự báo | Mô hình | Khi chưa đủ dữ liệu |
+| --- | --- | --- |
+| Doanh thu 30 ngày tới | Ridge (xu hướng + ngày trong tuần), kiểm tra lùi 14 ngày, báo WAPE | Trung bình theo ngày; cần ≥ 10 ngày có bán trải trên ≥ 28 ngày |
+| Xác suất thắng từng deal, doanh thu kỳ vọng từ pipeline | Hồi quy logistic | Xác suất của giai đoạn; cần ≥ 10 deal đã chốt, có cả thắng lẫn thua |
+| Công việc có nguy cơ trễ hạn | Hồi quy logistic | Quy tắc theo hạn chót; cần ≥ 20 công việc đã xong |
+| Nhân viên bất thường | Isolation Forest (§19.3) | Cần ≥ 4 nhân viên |
+
+Mỗi kết quả mang trường `method` (mô hình hay cách dự phòng) để giao diện không trình bày số trung bình như một dự báo.
+
+**Nhiều nhà cung cấp AI** (`apps/analytics-service/src/llm/`). Claude, Gemini, Groq, ChatGPT; thứ tự thử theo
+`LLM_PROVIDER_ORDER` (mặc định `claude,gemini,groq,openai`), nhà cung cấp chưa có khoá bị bỏ qua. `completeWithFallback()`
+chuyển sang nhà kế tiếp khi lỗi, hết hạn mức, hết thời gian (nhận xét 30 giây, mỗi lượt chat bot 15 giây) hoặc phản
+hồi không đọc được; tất cả lỗi thì nhận xét giữ bản theo quy tắc, chat bot báo lỗi. Với Claude, request bật
+`server-side-fallback-2026-07-01`: model chính từ chối thì máy chủ Anthropic chuyển sang model dự phòng. Nhận xét ghi
+"Viết bởi: …". Dự án không kèm khoá nào; khoá do người dùng điền vào `infra/.env` (README).
+
+**Nhúng cục bộ** (`apps/ml-service/app/embedding.py`, `embedding_routes.py`).
+
+- Model `intfloat/multilingual-e5-small` (MIT, hỗ trợ tiếng Việt), bản ONNX lượng tử int8 (~118 MB), 384 chiều,
+  tối đa 512 token, tải lúc build image. Văn bản mang tiền tố `query: ` hoặc `passage: ` theo quy ước E5; vector là
+  trung bình `last_hidden_state` theo attention mask rồi chuẩn hoá L2.
+- Tokenizer dùng `sentencepiece` đọc thẳng `sentencepiece.bpe.model` (~47 MB RAM) thay cho thư viện `tokenizers`
+  (~243 MB cho bộ từ 250k token), cho cùng mã token. Tắt arena của onnxruntime và gọi `malloc_trim` sau mỗi lần
+  nhúng; một lượt suy luận cùng lúc, 2 luồng. `ml-service` (giới hạn 1 GiB) dùng khoảng 470–620 MiB khi đã nạp cả
+  model khuôn mặt và model nhúng.
+- `GET /api/v1/internal/embeddings/model` trả mã model; `POST /api/v1/internal/embeddings` nhận một lô 1–32 văn
+  bản. Cả hai chỉ nhận `x-internal-secret`, không đi qua Gateway.
+- Ngưỡng `MIN_RELEVANCE_SCORE` = 0,85, đo trên 22 tài liệu demo.
+
+**Giới hạn**
+
+- Dự báo chỉ tốt khi doanh nghiệp đủ lịch sử; ít dữ liệu thì chuyển sang trung bình hoặc quy tắc.
+- Chat bot cần ít nhất một khoá; đoạn tài liệu liên quan được gửi tới nhà cung cấp AI. Câu hỏi thất bại vẫn tính vào
+  hạn mức ngày. Chưa có đánh giá định lượng trên bộ câu hỏi có đáp án.
+- RAG chỉ đọc PDF có lớp chữ, DOCX và văn bản thuần.
+
+**Xác minh sống (11/12/2026).** Sự kiện deal và giao dịch mua tới `ml-service`, dự báo phát qua `ml.events`, trang
+Phân tích tự tải lại qua WebSocket không cần bấm; Manager chỉ thấy phòng mình; không có khoá thì nhận xét theo quy tắc
+vẫn hiện. Đổi model nhúng làm `document-service` lập chỉ mục lại
+toàn bộ tài liệu; chat bot trả lời đúng đoạn tài liệu với câu hỏi tiếng Việt.
+
+### 36.7 Bật/tắt module
+
+> Trạng thái: **ĐÃ TRIỂN KHAI, ĐÃ XÁC MINH SỐNG** (11/12/2026).
+
+Chủ dự án chọn (2b): tắt module trong `.env` thì dừng luôn container của module đó; lương nằm trong `hrm-service`
+nên chỉ ẩn được.
+
+- **Cấu hình.** `infra/.env`: `ECAP_MODULES=crm,inventory,hrm,payroll,accounting` và
+  `COMPOSE_PROFILES=${ECAP_MODULES}`. `crm-service`, `hrm-service`, `inventory-service`, `accounting-service` có
+  `profiles` cùng tên; Gateway `depends_on` các service này với `required: false`. Bản demo dùng
+  `COMPOSE_PROFILES=${ECAP_MODULES},demo` (`infra/.env.demo`).
+- **Danh sách dùng chung.** `parseEnabledModules()` (`packages/common-dto/src/constants/modules.constant.ts`) bỏ tên
+  lạ, tự tắt `payroll` khi thiếu `hrm`; chuỗi rỗng nghĩa là tắt hết module tuỳ chọn. Web có bản ESM riêng
+  (`apps/web/src/hooks/useModules.ts`) vì gói CJS `common-dto` không nạp được trong Vite.
+- **Gateway.** Nhóm route mang `modules` trong `proxy-routes.config.ts`: CRM (`crm`), HRM (`hrm`), lương/hợp đồng/
+  nghỉ việc (`hrm` + `payroll`), Kho (`inventory`), `customer-purchases` (`inventory` + `crm`), kế toán
+  (`accounting`). Nhóm có module tắt trả `503 GATEWAY_MODULE_DISABLED` kèm header `x-module-disabled`
+  (`module-disabled.handler.ts`) thay vì proxy tới container không tồn tại. `GET /api/v1/modules` (cần JWT) trả
+  `{enabled: [...]}`.
+- **Web.** Menu, lối tắt tạo nhanh, nhóm quyền trong ma trận vai trò, thẻ Phân tích (doanh thu cần `inventory` +
+  `crm`, pipeline cần `crm`), widget nghỉ phép, gợi ý "Hẹn lịch nghỉ" trong chat, thẻ đăng ký khuôn mặt và lịch sử
+  mua của khách lọc theo module. Route của module tắt bọc `ModuleGate`: chờ truy vấn `/modules` xong rồi mới hiện
+  trang hoặc thông báo "Module này chưa được bật", nên mở thẳng URL không gọi API bị 503.
+- **Chat bot** bỏ tool HRM (`get_my_leave_balance`, `get_my_attendance_today`) khi `hrm` tắt.
+- **Seed demo** (`scripts/seed-modules.js`) bỏ qua dữ liệu của module tắt.
+- **nginx của web** phân giải lại tên `gateway` mỗi 10 giây (`resolver 127.0.0.11`, `proxy_pass $gateway_upstream`):
+  đổi `ECAP_MODULES` làm Gateway được tạo lại với IP mới, trước đây nginx giữ IP cũ và trả 502 cho tới khi khởi động
+  lại web.
+
+RAM lúc rảnh đo được: `crm-service` ~63 MiB, `inventory-service` ~60, `hrm-service` ~100, `accounting-service` ~64.
+
+**Giới hạn.** Áp dụng cho cả bản cài đặt, không theo tổ chức. Cờ `--profile` trên dòng lệnh thay thế
+`COMPOSE_PROFILES`; dừng hệ thống dùng `docker compose --profile "*" down`, gỡ module đã tắt bằng
+`docker compose rm -sf <service>`. Ứng dụng di động chưa đọc `/modules` nên nhận 503.
+
+Kiểm thử: gateway 60, common-dto 3, chat bot 49, web 223 test; tsc sạch. Chạy thật: bật đủ 5 module mọi API 200; tắt
+`crm` và `inventory` thì API trả 503 `GATEWAY_MODULE_DISABLED`, menu, trang, ma trận quyền và thẻ Phân tích ẩn đúng,
+không có lỗi 5xx trên giao diện, không lỗi Kafka; tắt `hrm` thì lương tự tắt, chat bot không gọi tool nghỉ phép;
+Gateway tạo lại thì web nối lại sau khoảng 4 giây.

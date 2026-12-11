@@ -1,6 +1,6 @@
 // 24/10/2026: kich ban 06 - Bao cao/phan tich (dashboard KPI, drill-down, phat hien bat thuong
 // IsolationForest cua ml-service), thong bao, nhat ky su kien loi (DLQ) va nhan tin noi bo. Khong goi
-// POST /analytics/ai-insights (luon goi Gemini); GET dung cache Redis 30 phut, cache trong thi goi
+// POST /analytics/ai-insights (luon goi Gemini); GET dung cache trong bo nho 30 phut (truoc 10/12/2026 la Redis), cache trong thi goi
 // Gemini 1 lan (that bai -> nhan xet du phong, van 200). Tin nhan kiem thu bi xoa qua API; cuoc tro
 // chuyen chi bi xoa (thang trong postgres-messaging) neu chinh kich ban tao moi no.
 const { api, decode, login, list, check, summary, sql, q } = require('./lib');

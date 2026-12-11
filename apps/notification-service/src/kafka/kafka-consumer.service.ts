@@ -14,7 +14,7 @@ import {
   UserRegisteredPayload,
 } from '@app/common-dto';
 import { NotificationsService } from '../notifications/notifications.service';
-import { buildBroadcastNotificationTemplate, buildNotificationFromEvent } from './event-notification-builder';
+import { buildApproverNotificationTemplate, buildBroadcastNotificationTemplate, buildNotificationFromEvent } from './event-notification-builder';
 // 28/07/2026: bo sung KafkaProducerService de day message loi vao KAFKA_TOPICS.DLQ - xem
 // publishToDlq() ben duoi (Technical_Spec.md muc 14 - nang cap Dead Letter Queue).
 import { KafkaProducerService } from './kafka-producer.service';
@@ -130,7 +130,7 @@ export class KafkaConsumerService implements OnModuleInit, OnModuleDestroy {
   // onModuleInit()) va tu dung han vong lap consumer (khac voi retryAttempts/DLQ o handleMessage()
   // ben tren, von xu ly loi TUNG message - day la loi cua CA VONG LAP), tien trinh Node VAN SONG
   // BINH THUONG (khong exception nao thoat ra ngoai) va /health van bao "khoe manh" (chi ping
-  // Mongo, khong biet gi ve trang thai consumer) - toan bo viec tao thong bao tu su kien NGUNG
+  // CSDL, khong biet gi ve trang thai consumer) - toan bo viec tao thong bao tu su kien NGUNG
   // VINH VIEN, am tham, cho toi khi co nguoi thu cong restart container. Tu khoi dong lai voi
   // backoff mu dan (toi da 30s) de tu phuc hoi khi Kafka on dinh tro lai.
   private registerCrashHandler(): void {
@@ -196,7 +196,7 @@ export class KafkaConsumerService implements OnModuleInit, OnModuleDestroy {
     // ("loi payload khong hop le bi bo qua va chi log lai"). Truoc fix nay, 1 message JSON hop
     // le VE CU PHAP nhung THIEU truong bat buoc (vd eventId/organizationId rong do bug o
     // producer) se lot qua buoc parse, roi lam NotificationsService.createFromEvent() nem loi
-    // (vd Mongoose ValidationError do thieu organizationId) - loi nay bi rethrow GIONG HET loi
+    // (vd loi du lieu do thieu organizationId) - loi nay bi rethrow GIONG HET loi
     // ha tang tam thoi ben duoi, khien kafkajs redeliver MAI MAI cung 1 "poison pill" va wedge
     // ca partition. Log kem noi dung message goc de debug, roi BO QUA (khong throw).
     if (!isValidDomainEventEnvelope(event)) {
@@ -233,7 +233,7 @@ export class KafkaConsumerService implements OnModuleInit, OnModuleDestroy {
     try {
       // 17/09/2026: duy tri read-model danh sach thanh vien active TRUOC (can cho fan-out ben
       // duoi) - dat trong CUNG try/catch voi buoc tao notification ben duoi de tai su dung nguyen
-      // co che retry/DLQ da co san (Mongo loi tam thoi o buoc nay cung phai duoc redeliver giong
+      // co che retry/DLQ da co san (CSDL loi tam thoi o buoc nay cung phai duoc redeliver giong
       // het loi o buoc tao notification, khong can 1 bo dem retry rieng).
       await this.syncOrgMembership(event);
       // 23/09/2026: xem chu thich syncDepartmentManager() ben duoi - cung ly do/co che voi
@@ -252,6 +252,9 @@ export class KafkaConsumerService implements OnModuleInit, OnModuleDestroy {
             userId: memberUserId,
           });
         }
+      } else if (buildApproverNotificationTemplate(event)) {
+        // 10/12/2026: don moi/don bi huy -> bao Quan ly truc tiep cua nguoi gui.
+        await this.notifyApprover(event);
       } else {
         const draft = buildNotificationFromEvent(event);
         if (!draft) {
@@ -265,13 +268,13 @@ export class KafkaConsumerService implements OnModuleInit, OnModuleDestroy {
       // CUNG eventId nay) de khong ro ri bo nho Map theo thoi gian chay cua service.
       this.retryAttempts.delete(event.eventId);
     } catch (err) {
-      // Loi ghi Mongo la loi TAM THOI (vd Mongo down/timeout) - log o muc error VA rethrow de
+      // Loi ghi CSDL la loi TAM THOI (vd CSDL down/timeout) - log o muc error VA rethrow de
       // kafkajs KHONG commit offset cho message nay; consumer group se retry (Technical_Spec.md
       // muc 14 - "Kafka consumer chua co DLQ", loi ha tang tam thoi duoc retry o muc consumer).
       // Khac voi loi parse JSON o tren (khong the retry thanh cong -> log warn + bo qua).
       //
       // 28/07/2026: GIOI HAN so lan retry (nang cap DLQ) - truoc fix nay, 1 loi ha tang KEO DAI
-      // (vd Mongo down that su, khong phai 1 blip thoang qua) khien kafkajs redeliver CUNG 1
+      // (vd CSDL down that su, khong phai 1 blip thoang qua) khien kafkajs redeliver CUNG 1
       // message VO HAN LAN, wedge ca partition mai mai (khong message nao SAU no trong cung
       // partition duoc xu ly) cho toi khi ha tang duoc khoi phuc thu cong. Nay dem so lan thu cho
       // tung eventId; den lan thu ${maxRetryAttempts} thi CHAP NHAN THUA CUOC: day vao DLQ
@@ -306,7 +309,7 @@ export class KafkaConsumerService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * 17/09/2026: duy tri 1 read-model cuc bo (collection `org_members` trong chinh Mongo cua
+   * 17/09/2026: duy tri 1 read-model cuc bo (bang `org_members` trong chinh CSDL cua
    * Notification Service) ve danh sach thanh vien active cua tung to chuc - can cho fan-out thong
    * bao toan to chuc (vd cong bo ngay nghi le, xem buildBroadcastNotificationTemplate()). Mirror
    * dung tinh than UserDepartmentSyncService (apps/iam-service) da lam cho Analytics Service: moi
@@ -351,7 +354,26 @@ export class KafkaConsumerService implements OnModuleInit, OnModuleDestroy {
     if (event.eventType !== EVENT_TYPES.DEPARTMENT_MANAGER_CHANGED) return;
     const payload = event.payload as unknown as DepartmentManagerChangedPayload;
     if (!payload?.departmentId) return;
-    await this.departmentManagersService.setManager(event.organizationId, payload.departmentId, payload.managerId ?? null);
+    await this.departmentManagersService.setManager(event.organizationId, payload.departmentId, payload.managerId ?? null, payload.parentId);
+  }
+
+  /**
+   * 10/12/2026: nguoi nhan la truong phong gan nhat cua nguoi gui (di nguoc cay phong ban), khac chinh nguoi gui
+   * va con hoat dong. Nguoi gui chua co phong ban hoac ca nhanh khong ai phu trach thi khong sinh thong bao
+   * (Giam doc/HR van thay don trong danh sach cho duyet).
+   */
+  private async notifyApprover(event: DomainEvent): Promise<void> {
+    const built = buildApproverNotificationTemplate(event);
+    if (!built) return;
+    const member = await this.orgMembersService.findMember(event.organizationId, built.requesterId);
+    if (!member?.departmentId) return;
+    for (const managerId of await this.departmentManagersService.managerChain(event.organizationId, member.departmentId)) {
+      if (managerId === built.requesterId) continue;
+      const manager = await this.orgMembersService.findMember(event.organizationId, managerId);
+      if (manager && !manager.isActive) continue;
+      await this.notificationsService.createFromEvent(event.organizationId, event.eventId, { ...built.template, userId: managerId });
+      return;
+    }
   }
 
   /**

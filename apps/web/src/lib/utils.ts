@@ -13,11 +13,11 @@ export function cn(...classes: Array<string | false | null | undefined>): string
   return classes.filter(Boolean).join(' ');
 }
 
-// 20/08/2026: rollout i18n - anh xa ngon ngu app (i18n.language: 'vi'|'en'|'ja') sang tag locale
+// 20/08/2026: rollout i18n - anh xa ngon ngu app (i18n.language: 'vi'|'en'; 10/12/2026 bo 'ja') sang tag locale
 // chuan cua Intl. Dung 'en-GB' (khong phai 'en-US') cho tieng Anh de GIU NGUYEN thu tu ngay/thang
 // (DD/MM/YYYY) nhat quan voi tieng Viet - doi sang 'en-US' se doi thu tu thanh MM/DD/YYYY, gay
 // nham lan khi nguoi dung chuyen qua lai giua ngon ngu tren cung 1 du lieu.
-const INTL_LOCALE_MAP: Record<string, string> = { vi: 'vi-VN', en: 'en-GB', ja: 'ja-JP' };
+const INTL_LOCALE_MAP: Record<string, string> = { vi: 'vi-VN', en: 'en-GB' };
 
 function currentIntlLocale(): string {
   return INTL_LOCALE_MAP[i18n.language] ?? 'vi-VN';

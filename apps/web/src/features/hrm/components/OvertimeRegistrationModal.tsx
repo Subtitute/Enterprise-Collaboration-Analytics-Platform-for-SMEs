@@ -107,7 +107,7 @@ export function OvertimeRegistrationModal({ userId, open, onClose, leaveRequests
 
     // 4. Kiểm tra có lịch nghỉ phép đã được duyệt trong ngày này không
     const hasLeave = leaveRequests.some((lr) => {
-      if (lr.userId !== userId || lr.status === 'REJECTED') return false;
+      if (lr.userId !== userId || lr.status === 'REJECTED' || lr.status === 'CANCELLED') return false;
       return workDate >= lr.startDate && workDate <= lr.endDate;
     });
 

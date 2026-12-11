@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { toast } from '@/stores/toast.store';
 import { extractErrorMessage } from '@/lib/api-client';
-import type { Deal, DealStage } from '@/types';
+import type { Deal, SalesPipeline } from '@/types';
 import {
   createCustomer,
   createDeal,
@@ -14,6 +14,7 @@ import {
   updateCustomer,
   updateDeal,
   updateDealStage,
+  pipelinesApi,
 } from './api';
 import type { CreateCustomerPayload, CreateDealPayload, FetchCustomersParams, UpdateCustomerPayload } from './api';
 
@@ -75,11 +76,13 @@ export function useDealsQuery(customerId: string | undefined) {
   });
 }
 
-export function useAllDealsQuery() {
+// 11/12/2026: them options.enabled - trang Phan tich tat query khi module CRM tat (ECAP_MODULES).
+export function useAllDealsQuery(options?: { enabled?: boolean }) {
   return useQuery({
     queryKey: ['deals', 'all'],
     queryFn: () => fetchDeals({}),
     staleTime: 60_000,
+    enabled: options?.enabled,
   });
 }
 
@@ -131,17 +134,19 @@ export function useDeleteDeal(customerId: string) {
 }
 
 /** Cap nhat giai doan Kanban (keo-tha) - optimistic update, mirror useUpdateTaskStatus. */
+// 10/12/2026: chuyen theo stageId cua quy trinh; cap nhat lac quan ca giai doan hien thi.
 export function useUpdateDealStage(customerId: string) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const queryKey = ['deals', customerId];
 
   return useMutation({
-    mutationFn: ({ dealId, stage }: { dealId: string; stage: DealStage }) => updateDealStage(dealId, stage),
-    onMutate: async ({ dealId, stage }) => {
+    mutationFn: ({ dealId, stageId }: { dealId: string; stageId: string }) => updateDealStage(dealId, stageId),
+    onMutate: async ({ dealId, stageId }) => {
       await queryClient.cancelQueries({ queryKey });
       const previous = queryClient.getQueryData<Deal[]>(queryKey);
-      queryClient.setQueryData<Deal[]>(queryKey, (old) => (old ?? []).map((d) => (d.id === dealId ? { ...d, stage } : d)));
+      const stage = (queryClient.getQueryData<SalesPipeline[]>(['pipelines']) ?? []).flatMap((p) => p.stages).find((item) => item.id === stageId) ?? null;
+      queryClient.setQueryData<Deal[]>(queryKey, (old) => (old ?? []).map((d) => (d.id === dealId ? { ...d, stageId, pipelineStage: stage } : d)));
       return { previous };
     },
     onError: (error, _vars, context) => {
@@ -152,6 +157,33 @@ export function useUpdateDealStage(customerId: string) {
       queryClient.invalidateQueries({ queryKey });
       queryClient.invalidateQueries({ queryKey: ['deals'] });
       queryClient.invalidateQueries({ queryKey: ['analytics'] });
+      queryClient.invalidateQueries({ queryKey: ['pipelines'] });
+      queryClient.invalidateQueries({ queryKey: ['deal-forecast'] });
     },
+  });
+}
+
+// 10/12/2026: quy trinh ban hang tu cau hinh.
+export function usePipelinesQuery() {
+  return useQuery({ queryKey: ['pipelines'], queryFn: pipelinesApi.list, staleTime: 60_000 });
+}
+
+export function useDealForecastQuery(pipelineId?: string) {
+  return useQuery({ queryKey: ['deal-forecast', pipelineId ?? 'all'], queryFn: () => pipelinesApi.forecast(pipelineId) });
+}
+
+/** Thao tac cau hinh quy trinh: lam moi quy trinh, deal va du bao; loi hien toast. */
+export function usePipelineAction<TArgs>(fn: (args: TArgs) => Promise<unknown>, successKey: string) {
+  const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: fn,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['pipelines'] });
+      queryClient.invalidateQueries({ queryKey: ['deals'] });
+      queryClient.invalidateQueries({ queryKey: ['deal-forecast'] });
+      toast.success(t(successKey));
+    },
+    onError: (error) => toast.error(t('crm:pipelines.actionFailed'), extractErrorMessage(error)),
   });
 }

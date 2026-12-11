@@ -10,7 +10,8 @@ import { ChevronLeftIcon, MailIcon, PlusIcon, BuildingIcon, UserIcon, CheckIcon 
 import { usePermissions } from '@/stores/auth.store';
 import { useUserNameMap } from '@/hooks/useOrgUsers';
 import { formatDealValue } from './utils';
-import { useCustomerQuery, useDealsQuery, useUpdateCustomer } from './hooks';
+import { useCustomerQuery, useDealsQuery, usePipelinesQuery, useUpdateCustomer } from './hooks';
+import { Tabs } from '@/components/ui/Tabs';
 import { DealKanbanBoard } from './components/DealKanbanBoard';
 import { CustomerTypeBadge } from './components/CustomerCard';
 import { NewDealModal } from './components/NewDealModal';
@@ -19,15 +20,20 @@ import { DealDetailModal } from './components/DealDetailModal';
 // Technical_Spec.md muc 22) - panel rieng dat NGAY DUOI Kanban deal, khong chen tab moi (trang nay
 // chua tung dung Tabs.tsx, giu dung bo cuc hien co, xem chu thich day du tai CustomerPurchaseHistory.tsx).
 import { CustomerPurchaseHistory } from './components/CustomerPurchaseHistory';
-import type { Deal } from '@/types';
+import type { Deal, SalesPipeline } from '@/types';
 import { PERMISSIONS } from '@/constants/permissions';
+import { useModuleEnabled } from '@/hooks/useModules';
 
 /** Chi tiet khach hang + Kanban pipeline ban hang (Wireframe.md muc 12) - mirror ProjectDetailPage.tsx. */
 export function CustomerDetailPage() {
   const { t } = useTranslation();
+  const inventoryEnabled = useModuleEnabled('inventory');
   const { customerId = '' } = useParams<{ customerId: string }>();
   const customerQuery = useCustomerQuery(customerId);
   const dealsQuery = useDealsQuery(customerId);
+  // 10/12/2026: nhieu quy trinh ban hang - tab gom quy trinh dang bat va quy trinh dang chua deal cua khach.
+  const pipelinesQuery = usePipelinesQuery();
+  const [pipelineTab, setPipelineTab] = useState('');
 
   const [isNewDealOpen, setIsNewDealOpen] = useState(false);
   const [selectedDeal, setSelectedDeal] = useState<Deal | null>(null);
@@ -184,14 +190,42 @@ export function CustomerDetailPage() {
             }
           />
         ) : (
-          <DealKanbanBoard customerId={customerId} deals={deals} onDealClick={setSelectedDeal} />
+          <PipelineBoard customerId={customerId} deals={deals} pipelines={pipelinesQuery.data ?? []} value={pipelineTab} onChange={setPipelineTab} onDealClick={setSelectedDeal} />
         )}
       </QueryState>
 
       <NewDealModal customerId={customerId} open={isNewDealOpen} onClose={handleCloseNewDeal} />
       <DealDetailModal customerId={customerId} deal={selectedDeal} onClose={handleCloseDealDetail} />
 
-      <CustomerPurchaseHistory customerId={customerId} />
+      {/* 11/12/2026: giao dich theo khach hang thuoc Kho - an khi module Kho tat (ECAP_MODULES). */}
+      {inventoryEnabled && <CustomerPurchaseHistory customerId={customerId} />}
+    </div>
+  );
+}
+
+/** 10/12/2026: chon quy trinh (tab) roi hien Kanban theo giai doan cua quy trinh do. */
+function PipelineBoard({ customerId, deals, pipelines, value, onChange, onDealClick }: {
+  customerId: string;
+  deals: Deal[];
+  pipelines: SalesPipeline[];
+  value: string;
+  onChange: (id: string) => void;
+  onDealClick: (deal: Deal) => void;
+}) {
+  const visible = pipelines.filter((pipeline) => pipeline.isActive || deals.some((deal) => deal.pipelineId === pipeline.id));
+  const fallback = visible.find((pipeline) => deals.some((deal) => deal.pipelineId === pipeline.id)) ?? visible.find((pipeline) => pipeline.isDefault) ?? visible[0];
+  const current = visible.find((pipeline) => pipeline.id === value) ?? fallback;
+  if (!current) return null;
+  return (
+    <div className="space-y-3">
+      {visible.length > 1 && (
+        <Tabs
+          tabs={visible.map((pipeline) => ({ value: pipeline.id, label: `${pipeline.name} (${deals.filter((deal) => deal.pipelineId === pipeline.id).length})` }))}
+          value={current.id}
+          onChange={onChange}
+        />
+      )}
+      <DealKanbanBoard customerId={customerId} pipeline={current} deals={deals.filter((deal) => deal.pipelineId === current.id)} onDealClick={onDealClick} />
     </div>
   );
 }

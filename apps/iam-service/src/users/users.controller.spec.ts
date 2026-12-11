@@ -36,8 +36,12 @@ describe('UsersController - RBAC (Fix 5, review 22/07/2026)', () => {
       controller = new UsersController(serviceMock as unknown as UsersService);
     });
 
+    // 08/12/2026: findOne() nhan ca AuthContext (pham vi du lieu gan vao vai tro).
+    const ctx = (over: Record<string, unknown> = {}) =>
+      ({ organizationId: 'org-1', userId: 'user-1', permissions: [], departmentId: null, dataScope: 'self', departmentIds: [], ...over }) as any;
+
     it('cho phep tu xem chinh minh (id === callerId) DU KHONG co quyen user:manage', async () => {
-      const result = await controller.findOne('org-1', 'user-1', [], 'user-1');
+      const result = await controller.findOne(ctx(), 'user-1');
       expect(result).toEqual({ id: 'user-1', fullName: 'Nguyen Van A' });
       expect(serviceMock.findById).toHaveBeenCalledWith('org-1', 'user-1');
     });
@@ -45,22 +49,27 @@ describe('UsersController - RBAC (Fix 5, review 22/07/2026)', () => {
     it('tu choi (ForbiddenException, KHONG goi service) khi xem nguoi khac va khong co quyen user:manage', () => {
       // findOne() KHONG phai async - nem ForbiddenException dong bo (khong tra ve Promise bi
       // reject) nen phai dung expect(() => ...).toThrow() thay vi .rejects.toThrow().
-      expect(() => controller.findOne('org-1', 'user-1', [], 'user-2')).toThrow(ForbiddenException);
+      expect(() => controller.findOne(ctx(), 'user-2')).toThrow(ForbiddenException);
       expect(serviceMock.findById).not.toHaveBeenCalled();
     });
 
     it('cho phep xem nguoi khac khi nguoi goi co quyen user:manage', async () => {
-      const result = await controller.findOne('org-1', 'user-1', [PERMISSIONS.USER_MANAGE], 'user-2');
+      const result = await controller.findOne(ctx({ permissions: [PERMISSIONS.USER_MANAGE] }), 'user-2');
       expect(result).toEqual({ id: 'user-1', fullName: 'Nguyen Van A' });
       expect(serviceMock.findById).toHaveBeenCalledWith('org-1', 'user-2');
     });
 
-    // 26/10/2026: Manager (USER_INVITE + co phong ban) xem ho so thanh vien CUNG phong ban.
-    it('Manager co phong ban: chuyen sang findByIdInDepartment (service tu chan nguoi ngoai phong ban)', async () => {
+    it('08/12/2026: vai tro pham vi toan doanh nghiep (Giam doc) xem duoc ho so day du', async () => {
+      await controller.findOne(ctx({ dataScope: 'organization' }), 'user-2');
+      expect(serviceMock.findById).toHaveBeenCalledWith('org-1', 'user-2');
+    });
+
+    // 26/10/2026: Manager xem ho so thanh vien CUNG phong ban. 08/12/2026: ca phong con.
+    it('pham vi phong ban: chuyen sang findByIdInDepartment voi cac phong trong pham vi', async () => {
       const findByIdInDepartment = jest.fn().mockResolvedValue({ id: 'user-2' });
       (serviceMock as any).findByIdInDepartment = findByIdInDepartment;
-      await controller.findOne('org-1', 'user-1', [PERMISSIONS.USER_INVITE], 'user-2', 'dept-1');
-      expect(findByIdInDepartment).toHaveBeenCalledWith('org-1', 'user-2', 'dept-1');
+      await controller.findOne(ctx({ dataScope: 'department', departmentId: 'dept-1', departmentIds: ['dept-1', 'dept-con'] }), 'user-2');
+      expect(findByIdInDepartment).toHaveBeenCalledWith('org-1', 'user-2', ['dept-1', 'dept-con']);
       expect(serviceMock.findById).not.toHaveBeenCalled();
     });
   });

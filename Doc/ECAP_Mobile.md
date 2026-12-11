@@ -94,7 +94,7 @@ WebView) không bao giờ gửi header này, nên không bao giờ bị chặn b
 (access token 15 phút, giữ trong bộ nhớ qua `AuthSession`, KHÔNG ghi đĩa) cho mọi request, và
 tự gọi `/auth/refresh` một lần khi gặp `401` rồi thử lại request gốc (mirror hành vi phía web).
 
-**(Bổ sung 20-21/08/2026, không đổi CNA)** Nền tảng thêm rollout đa ngôn ngữ (Việt/Anh/Nhật) cho
+**(Bổ sung 20-21/08/2026, không đổi CNA)** Nền tảng thêm rollout đa ngôn ngữ (Việt/Anh) cho
 `apps/web` và mở rộng CỘNG THÊM 3 trường tùy chọn (`errorCode`/`errorParams`/`details`) vào body
 lỗi JSON để phục vụ dịch thông báo phía web (`Technical_Spec.md` §18) — 4 trường gốc
 (`statusCode`/`error`/`message`/`timestamp`) `_toApiException()` đang đọc giữ nguyên 100% giá trị
@@ -674,104 +674,3 @@ vì tiền tố trong lý do:
 
 **Xác minh:** `flutter test` 27/27 (thêm `test/leave_request_test.dart`), `flutter analyze` không lỗi mới. **Chưa chạy
 trên thiết bị thật**: ô chọn loại nghỉ và hiển thị lỗi chưa được thử bằng tay trên điện thoại.
-
-## Lịch sử thay đổi tài liệu
-
-- **06/08/2026** — Khởi tạo tài liệu, đồng thời với việc scaffold `ecap-mobile` (Flutter/Dart,
-  repo tách biệt hoàn toàn khỏi nền tảng chính). Quyết định kỹ thuật chính: tái sử dụng nguyên
-  cơ chế xác thực cookie hiện có qua `dio` + `cookie_jar` (không sửa backend), gọi trực tiếp
-  Gateway qua Wi-Fi/LAN (không cần cáp USB/`adb reverse`), phạm vi giới hạn ở chấm công/nghỉ
-  phép/thông báo. Xác minh: `flutter analyze`/`flutter test` sạch, build APK debug thành công.
-- **07/08/2026 (rà soát lỗi)** — Rà soát toàn bộ mã nguồn, phát hiện và
-  sửa 4 lỗi thật (1 lỗi khiến app vỡ trên mọi lỗi validate dữ liệu, 1 lỗi có thể lặp vô hạn khi
-  refresh token, 2 lỗi UX). Chi tiết đầy đủ ở §8 (mới). Bổ sung `README.md` cho `ecap-mobile`
-  (trước đó vẫn là README mặc định do `flutter create` sinh ra).
-- **08/08/2026 (thương hiệu)** — Đặt tên chính thức "CollabNAnalytic" (viết tắt "CNA") và icon
-  (từ `Pic/Icon.png` của repo chính) cho ứng dụng. Chi tiết đầy đủ ở
-  §9 (mới, các mục sau dịch xuống 1 số). Xác minh bằng `aapt dump badging` trên APK debug đã
-  build lại.
-- **10/08/2026 (Cloudflare Tunnel + sửa lỗi RBAC)** — Cộng tác viên Nguyễn Lê Tiến không kết nối
-  được bằng CNA vì không cùng Wi-Fi/LAN với máy chạy Docker Compose (đúng thiết kế ban đầu, xem
-  §4). Mở Cloudflare Tunnel (quick tunnel, không cần tài khoản) trỏ
-  vào Gateway để CNA kết nối được qua Internet — chi tiết đầy đủ, gồm cảnh báo về tính tạm thời
-  của URL và đánh đổi bảo mật, ở §11 (mới). Trong lúc xác minh, phát hiện và sửa 1 vấn đề dữ
-  liệu thật (không phải lỗi code): vai trò Manager/Employee của tổ chức demo cố định thiếu toàn
-  bộ quyền CRM-lite/HRM-lite do được đăng ký trước khi 2 hạng mục đó tồn tại trong code — chi
-  tiết đầy đủ, gồm danh sách tài khoản demo, ở §12 (mới). Các mục giới hạn/lịch sử dịch số
-  tương ứng. Xác minh: đăng nhập + chấm công thật thành công đầu-cuối qua tunnel bằng tài khoản
-  Employee sau khi sửa quyền.
-- **12/08/2026 (mở rộng phạm vi — Công việc & Tài liệu)** — Sau khi dùng thử CNA, nảy sinh
-  câu hỏi vì sao ứng dụng thiếu nhiều chức năng so với web; cân nhắc lại phạm vi trước khi sửa
-  code, đối chiếu trực tiếp `DEFAULT_ROLE_PERMISSIONS` của vai trò Employee thay vì suy đoán —
-  phát hiện phạm vi ban đầu (§2) hẹp hơn mức Employee thực sự được phép làm trên web (có
-  quyền Task/Document nhưng CNA chưa có màn hình tương ứng). Quyết định: thêm `TasksPage` (xem +
-  đổi trạng thái, không Kanban/không tạo) và `DocumentsPage` (duyệt + xem inline + tải lên,
-  không quản trị thư mục); cố ý loại CRM (Deal) dù Employee cũng có quyền — không phải thao tác
-  tự nhiên trên điện thoại. Chi tiết đầy đủ, gồm 1 sự cố công cụ build (`compileSdk`/xung đột
-  phiên bản `file_picker`) phát sinh khi thêm phụ thuộc mới, ở §12 (mới, chèn trước mục Giới
-  hạn — đồng thời lấp khoảng trống đánh số §10 còn sót từ lần sửa trước). Mục Kết nối
-  Internet (11→10) và Tài khoản demo & RBAC (12→11) dịch số tương ứng. Xác minh: `flutter
-  analyze`/`flutter test` sạch, `flutter build apk --debug` thành công.
-- **12/08/2026 (rà soát mã nguồn + chuyển `ecap-mobile/` và `Doc/` vào repo Git chính)** — Hai
-  việc riêng trong cùng ngày. (1) Rà soát lại toàn bộ mã nguồn
-  `ecap-mobile` (không chỉ dựa vào `flutter analyze`) ngay sau khi thêm Công việc/Tài liệu ở
-  trên — phát hiện và sửa 2 vấn đề, chi tiết ở cuối §12. (2) Đưa cả
-  `ecap-mobile/` và `Doc/` (trừ `ClaudeRule.md` — chỉ dẫn nội bộ cho trợ lý AI, không phải tài
-  liệu dự án, thêm vào `.gitignore`) vào lịch sử Git của repo `Enterprise Collaboration and
-  Analytics Platform for SMEs` — máy phát triển không có `git` cài đặt độc lập, dùng bản `git`
-  đi kèm GitHub Desktop đã cài sẵn (`resources/app/git/mingw64/bin/git.exe`). Vì git chỉ theo
-  dõi được nội dung NẰM TRONG thư mục gốc của repo, và `Doc/`/`ecap-mobile/` trước đó nằm CÙNG
-  CẤP với thư mục repo (không phải bên trong), cả hai được **di chuyển vật lý** vào làm thư mục
-  con ở gốc repo. Đây là lý do đoạn mở đầu tài liệu và §1 được viết lại: ranh giới "tách
-  biệt" của `ecap-mobile` luôn nằm ở TẦNG MÃ NGUỒN/BUILD (không import, không chung dependency,
-  không chung Docker image) — quyết định ban đầu (06/08/2026) đặt nó cùng cấp vật lý với repo là
-  một lựa chọn KHÁC, độc lập với ranh giới đó, và nay đã đổi để đưa vào cùng lịch sử Git của repo
-  chính mà không ảnh hưởng gì tới ranh giới mã nguồn/build nói
-  trên. `ecap-mobile/.gitignore` (do `flutter create` sinh sẵn) tiếp tục loại trừ đúng
-  `build/`/`.dart_tool/`/`.idea/`/... như trước, không cần sửa gì thêm vì Git áp dụng file
-  `.gitignore` lồng nhau theo đúng thư mục chứa nó. Xác minh: `git status` sau khi di chuyển +
-  trước khi commit xác nhận đúng tập file dự kiến (không có `ClaudeRule.md`, không có artifact
-  build của Flutter/Android).
-- **13/08/2026 (kết nối bền vững + cờ vị trí chấm công)** — Hai hạng mục riêng, cùng ngày. (1)
-  `GatewayConfig.resolveBaseUrl()` (mới) — địa chỉ Gateway đọc từ 1 file JSON công khai lúc khởi
-  động app thay vì hardcode, giải quyết dứt điểm việc phải build lại APK mỗi khi tunnel
-  Cloudflare đổi URL. (2) Cờ "on-site"/"off-site" (soft flag) cho chấm công — gửi kèm toạ độ GPS
-  tuỳ chọn cùng ảnh check-in/out, không chặn cham công nếu thiếu. Chi tiết đầy đủ, gồm hướng dẫn
-  thiết lập Gist và lý do thiết kế soft flag, ở §13 (mới). Xác minh: `flutter analyze`/
-  `flutter test`/`flutter build apk --debug` đều sạch; build+test toàn workspace của nền tảng
-  cũng sạch (backend + `apps/web` cùng áp dụng cờ vị trí, xem `Technical_Spec.md` mục cùng ngày).
-- **20/08/2026 → 21 (Đa ngôn ngữ Việt/Anh/Nhật ở nền tảng — không đổi CNA)** — Nền tảng triển
-  khai rollout đa ngôn ngữ đầy đủ cho `apps/web`, kèm mở rộng CỘNG THÊM 3 trường tùy chọn vào
-  body lỗi JSON (`errorCode`/`errorParams`/`details`, xem `Technical_Spec.md` §18). Ghi chú ngắn
-  thêm ở §3 xác nhận `_toApiException()` không bị ảnh hưởng (4 trường gốc giữ nguyên, field
-  mới bị bỏ qua tự nhiên) — đã xác minh bằng cách gọi thật API sai mật khẩu qua Gateway đã
-  rebuild. CNA không có nút chọn ngôn ngữ và không nằm trong phạm vi rollout này, tiếp tục 100%
-  tiếng Việt như từ đầu.
-- **24/08/2026 (rà soát lỗi treo/sập ứng dụng)** — Một hướng trong đợt rà soát toàn dự án lần 2
-  của nền tảng (xem `Technical_Spec.md`/`RevisionHistory.md` mục cùng ngày) rà lại `ApiClient` với
-  câu hỏi cụ thể "có hình dạng response nào từ Gateway thật khiến app crash/kẹt vĩnh viễn không?".
-  Phát hiện và sửa 1 lỗi Nghiêm trọng: `tryAutoLogin()`/`_refresh()` chỉ bắt `DioException`, không
-  bắt được `TypeError` từ ép kiểu sai khi gặp response 200 sai hình dạng (captive portal Wi-Fi,
-  proxy doanh nghiệp) — khiến màn hình khởi động app kẹt vĩnh viễn. Chi tiết đầy đủ ở §15
-  (mới). Xác minh: `flutter analyze` sạch.
-- **25/08/2026 (rà soát lỗi lần 2 — đồng bộ hoá bản vá 24/08)** — Đợt rà soát toàn dự án lần 3 của
-  nền tảng (xem `RevisionHistory.md` mục cùng ngày) phát hiện bản vá §15 chỉ áp dụng cho
-  `_refresh()`/`tryAutoLogin()`, chưa lan sang `login()` + 6 hàm gọi API còn lại của `ApiClient`,
-  cộng 1 lỗi mới cùng lớp ở `GatewayConfig.resolveBaseUrl()` (ghi cache không `try/catch`) và 3
-  trang thiếu kiểm tra `mounted` trước khi gọi lại `_load()`. Chi tiết đầy đủ ở §16 (mới). Xác
-  minh: `flutter analyze` sạch.
-- **28/09/2026 (Nhắn tin nội bộ + Quên/Đặt lại mật khẩu)** — Tính năng nhắn tin 1:1/nhóm mới
-  hoàn toàn ở nền tảng (`apps/messaging-service`, xem `Technical_Spec.md` §20) được thêm luôn vào
-  `ecap-mobile` — lần đầu ứng dụng dùng real-time (`socket_io_client`) thay vì polling. Đồng thời
-  thêm Quên/Đặt lại mật khẩu (tái dùng API có sẵn từ 15/09/2026). Kiểm tra riêng khả năng tự sửa
-  hồ sơ cá nhân — xác nhận `apps/iam-service` chưa có endpoint self-service này, giữ nguyên màn
-  hình chỉ-đọc thay vì tự thêm route backend ngoài phạm vi. Chi tiết đầy đủ ở §17 (mới). Xác minh:
-  `flutter analyze`/`test`/`build apk --debug` sạch; kiểm thử sống qua Gateway thật với 2 tài
-  khoản (1:1 + nhóm 3 người).
-- **03/10/2026 (phát hiện nghỉ phép qua chat)** — Phần việc mobile trong đợt cập nhật lớn của nền
-  tảng (6 hạng mục, xem `Technical_Spec.md` §21): hàm thuần `detectLeaveIntent()`
-  (`lib/features/messaging/leave_detection.dart`) nhận diện cụm từ ngày/giờ tiếng Việt bằng regex
-  (cùng quy tắc với bản web), hiện chip "Hẹn lịch nghỉ" dưới tin nhắn của chính người gửi trong
-  `chat_page.dart`, tạo đơn nghỉ thật qua API sẵn có khi bấm vào. Chi tiết đầy đủ ở §18 (mới). Xác
-  minh: `flutter test` 24/24 (14 test mới), `flutter analyze`/`build apk --debug` sạch.
-- **04/11/2026 (chọn loại nghỉ)** — §19 (mới): ô Loại nghỉ ở trang Nghỉ phép và chip "Hẹn lịch nghỉ", gửi `leaveType` riêng. Xác minh: `flutter test` 27/27, `flutter analyze` không lỗi mới; chưa chạy trên thiết bị thật.

@@ -196,6 +196,36 @@ export class FactWriterService {
   }
 
   /**
+   * 10/12/2026: khoi phuc tu thung rac - bo dong "da xoa" cua ban ghi (va cac ban ghi con) de cac truy van "NOT EXISTS
+   * ... deleted" tinh lai chung; cac su kien cu (tao, doi trang thai) van con nen so lieu tro lai nhu truoc khi xoa.
+   */
+  async undoDeletion(event: DomainEvent, runner: QueryExecutor = this.dataSource): Promise<void> {
+    const payload = (event.payload ?? {}) as { entityId?: string; childIds?: string[] };
+    if (!payload.entityId) return;
+    const children = Array.isArray(payload.childIds) ? payload.childIds : [];
+    switch (event.eventType) {
+      case 'task.restored':
+        await runner.query(`DELETE FROM fact_task_events WHERE organization_id = $1 AND event_type = 'task.deleted' AND task_id = $2`, [event.organizationId, payload.entityId]);
+        return;
+      case 'project.restored':
+        await runner.query(`DELETE FROM fact_task_events WHERE organization_id = $1 AND event_type = 'project.deleted' AND project_id = $2`, [event.organizationId, payload.entityId]);
+        if (children.length > 0) {
+          await runner.query(`DELETE FROM fact_task_events WHERE organization_id = $1 AND event_type = 'task.deleted' AND task_id = ANY($2)`, [event.organizationId, children]);
+        }
+        return;
+      case 'document.restored':
+      case 'folder.restored':
+        await runner.query(`DELETE FROM fact_document_events WHERE organization_id = $1 AND event_type = 'document.deleted' AND file_id = ANY($2)`, [
+          event.organizationId,
+          event.eventType === 'document.restored' ? [payload.entityId, ...children] : children,
+        ]);
+        return;
+      default:
+        return;
+    }
+  }
+
+  /**
    * 25/09/2026: xoa dong dim_user tuong ung khi nhan EVENT_TYPES.USER_DELETED (UserDeletedPayload) -
    * IAM Service vua bo sung DELETE /users/:id (hard delete, chi cho tai khoan da vo hieu hoa) nhung
    * dim_user (bang lookup phong ban, xem upsertUserDepartment() o tren) khong tu biet dieu do neu

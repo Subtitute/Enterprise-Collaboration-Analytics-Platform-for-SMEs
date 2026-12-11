@@ -25,7 +25,7 @@ describe('timesheet-calculator', () => {
   const manual = (workDate: string, symbol: TimesheetSymbol, note = 'Sua tay') => ({ userId: USER, workDate, symbol, note });
 
   function compute(
-    options: Partial<Omit<ComputeMonthInput, 'book' | 'now' | 'users'>> & { events?: CalendarBookEvent[]; rules?: Partial<WorkScheduleRules>; now?: Date; joinedAt?: string | null } = {},
+    options: Partial<Omit<ComputeMonthInput, 'book' | 'now' | 'users'>> & { events?: CalendarBookEvent[]; rules?: Partial<WorkScheduleRules>; now?: Date; joinedAt?: string | null; leftAt?: string | null } = {},
   ) {
     const month = options.month ?? MONTH;
     const { start, end } = monthRange(month);
@@ -34,7 +34,7 @@ describe('timesheet-calculator', () => {
       today: options.today ?? '2026-11-04',
       now: options.now ?? at(options.today ?? '2026-11-04', '10:00'),
       book: buildCalendarBook({ ...schedule, ...options.rules }, options.events ?? [], start, end),
-      users: [{ userId: USER, departmentId: 'dept-1', joinedAt: options.joinedAt ?? null }],
+      users: [{ userId: USER, departmentId: 'dept-1', joinedAt: options.joinedAt ?? null, leftAt: options.leftAt ?? null }],
       attendances: options.attendances ?? [],
       leaves: options.leaves ?? [],
       overtimes: options.overtimes ?? [],
@@ -88,6 +88,8 @@ describe('timesheet-calculator', () => {
         otHours: 0,
         isManual: false,
         note: null,
+        halves: null,
+        shift: null,
       });
       expect(dayOf('2026-10-03')).toMatchObject({ symbol: null, workValue: 0, isWorkingDay: false });
       expect(row).toMatchObject({ absentDays: 22, paidDays: 0, expectedDays: 22, totalExpectedHours: 176, status: 'insufficient', userId: USER, departmentId: 'dept-1', joinedAt: null, isNewMember: false });
@@ -271,6 +273,124 @@ describe('timesheet-calculator', () => {
       expect(dayOf('2026-10-05').symbol).toBe(TimesheetSymbol.X);
       expect(dayOf('2026-10-06').symbol).toBe(TimesheetSymbol.Q);
       expect(row.paidLeaveDays).toBe(0);
+    });
+  });
+
+  // 11/12/2026: lich rieng tung nguoi va bang xep ca.
+  describe('ca lam viec va lich rieng', () => {
+    const night = { id: 'sh-d', code: 'Đ', name: 'Ca đêm', startTime: '22:00', endTime: '06:00', breakMinutes: 30, lateGraceMinutes: 0, earlyLeaveGraceMinutes: 0 };
+    const morning = { id: 'sh-s', code: 'S', name: 'Ca sáng', startTime: '06:00', endTime: '14:00', breakMinutes: 0, lateGraceMinutes: 5, earlyLeaveGraceMinutes: 0 };
+    function withRoster(roster: Array<[string, typeof night | null]>, extra: Partial<ComputeMonthInput> = {}) {
+      const { start, end } = monthRange(MONTH);
+      const userBook = buildCalendarBook(schedule, [], start, end, new Map(roster));
+      const result = computeMonth({
+        month: MONTH,
+        today: '2026-11-04',
+        now: at('2026-11-04', '10:00'),
+        book: buildCalendarBook(schedule, [], start, end),
+        bookFor: () => userBook,
+        users: [{ userId: USER, departmentId: 'dept-1', joinedAt: null }],
+        attendances: [],
+        leaves: [],
+        overtimes: [],
+        entries: [],
+        ...extra,
+      });
+      const user = result.users[0];
+      return { ...result, user, row: user.row, dayOf: (date: string) => user.days.find((day) => day.date === date)! };
+    }
+
+    it('ca dem qua nua dem: vao 22:10 muon 10 phut, ra 06:00 hom sau khong ve som, 7,5 gio', () => {
+      const { dayOf } = withRoster([['2026-10-06', night]], {
+        attendances: [{ userId: USER, workDate: '2026-10-06', checkInAt: at('2026-10-06', '22:10'), checkOutAt: at('2026-10-07', '06:00') }],
+      });
+      expect(dayOf('2026-10-06')).toMatchObject({ symbol: TimesheetSymbol.X, lateMinutes: 10, earlyLeaveMinutes: 0, workedHours: 7.3, shift: { code: 'Đ', name: 'Ca đêm' } });
+    });
+
+    it('xep ca vao thu Bay: thanh ngay phai lam (khong phai LN), tinh vao cong chuan', () => {
+      const { dayOf, row } = withRoster([['2026-10-03', morning]], {
+        attendances: [{ userId: USER, workDate: '2026-10-03', checkInAt: at('2026-10-03', '06:04'), checkOutAt: at('2026-10-03', '14:00') }],
+      });
+      expect(dayOf('2026-10-03')).toMatchObject({ symbol: TimesheetSymbol.X, isWorkingDay: true, lateMinutes: 0 });
+      expect(row.standardDays).toBe(23);
+    });
+
+    it('ngay "Nghi" trong bang xep ca: khong phai lam, khong vang, bot cong chuan', () => {
+      const { dayOf, row } = withRoster([['2026-10-06', null]]);
+      expect(dayOf('2026-10-06')).toMatchObject({ symbol: null, isWorkingDay: false });
+      expect(row).toMatchObject({ standardDays: 21, expectedDays: 21, absentDays: 21 });
+    });
+
+    it('gio chuan cong theo tung ngay: ca 8 gio thay ngay hanh chinh 8 gio, ca dem 7,5 gio', () => {
+      const { row } = withRoster([['2026-10-06', night]]);
+      // 21 ngay x 8 gio + 7,5 gio ca dem.
+      expect(row.totalExpectedHours).toBe(175.5);
+    });
+  });
+
+  // 10/12/2026: nghi nua ngay - lich 08:30-17:30 nghi 60 phut: het buoi sang 12:30, dau buoi chieu 13:30.
+  describe('nghi nua ngay', () => {
+    const half = (startDate: string, endDate: string, leaveType: LeaveType, flags: { startAfternoon?: boolean; endMorning?: boolean }) => ({ userId: USER, startDate, endDate, leaveType, ...flags });
+
+    it('nghi chieu, sang di lam: X/P, ve luc 12:30 khong tinh ve som', () => {
+      const { dayOf, row } = compute({ leaves: [half('2026-10-06', '2026-10-06', LeaveType.ANNUAL, { startAfternoon: true })], attendances: [attendance('2026-10-06', '08:30', '12:30')] });
+      expect(dayOf('2026-10-06')).toMatchObject({ symbol: null, halves: { morning: TimesheetSymbol.X, afternoon: TimesheetSymbol.P }, workValue: 1, lateMinutes: 0, earlyLeaveMinutes: 0 });
+      expect(row).toMatchObject({ paidLeaveDays: 0.5 });
+      expect(row.actualDays).toBe(0.5);
+    });
+
+    it('nghi sang, chieu den 13:40: OM/X, muon 10 phut tinh theo dau buoi chieu', () => {
+      const { dayOf } = compute({ leaves: [half('2026-10-07', '2026-10-07', LeaveType.SICK, { endMorning: true })], attendances: [attendance('2026-10-07', '13:40', '17:30')] });
+      expect(dayOf('2026-10-07')).toMatchObject({ halves: { morning: TimesheetSymbol.OM, afternoon: TimesheetSymbol.X }, workValue: 1, lateMinutes: 10, earlyLeaveMinutes: 0 });
+    });
+
+    it('nghi nua ngay ma khong di lam buoi con lai: P/V, vang 0,5 ngay', () => {
+      const { dayOf, row, exceptions } = compute({ leaves: [half('2026-10-08', '2026-10-08', LeaveType.ANNUAL, { endMorning: true })] });
+      expect(dayOf('2026-10-08')).toMatchObject({ halves: { morning: TimesheetSymbol.P, afternoon: TimesheetSymbol.V }, workValue: 0.5 });
+      // 22 ngay lam viec, 21 ngay vang ca ngay + 0,5.
+      expect(row.absentDays).toBe(21.5);
+      expect(exceptions.some((item) => item.type === 'ABSENT' && item.workDate === '2026-10-08')).toBe(true);
+    });
+
+    it('sang nghi om, chieu nghi phep (2 don): OM/P, du cong, khong vang', () => {
+      const { dayOf, exceptions } = compute({
+        leaves: [half('2026-10-09', '2026-10-09', LeaveType.SICK, { endMorning: true }), half('2026-10-09', '2026-10-09', LeaveType.ANNUAL, { startAfternoon: true })],
+      });
+      expect(dayOf('2026-10-09')).toMatchObject({ halves: { morning: TimesheetSymbol.OM, afternoon: TimesheetSymbol.P }, workValue: 1 });
+      expect(exceptions.filter((item) => item.workDate === '2026-10-09')).toEqual([]);
+    });
+
+    it('tu chieu thu Hai den sang thu Tu: X/P, P, P/X - 2 ngay phep', () => {
+      const { dayOf, row } = compute({
+        leaves: [half('2026-10-12', '2026-10-14', LeaveType.ANNUAL, { startAfternoon: true, endMorning: true })],
+        attendances: [attendance('2026-10-12', '08:30', '12:30'), attendance('2026-10-14', '13:30', '17:30')],
+      });
+      expect(dayOf('2026-10-12').halves).toEqual({ morning: TimesheetSymbol.X, afternoon: TimesheetSymbol.P });
+      expect(dayOf('2026-10-13')).toMatchObject({ symbol: TimesheetSymbol.P, halves: null });
+      expect(dayOf('2026-10-14').halves).toEqual({ morning: TimesheetSymbol.P, afternoon: TimesheetSymbol.X });
+      expect(row.paidLeaveDays).toBe(2);
+    });
+
+    it('sua tay ghi de ca ngay, bo chia buoi', () => {
+      const { dayOf } = compute({ leaves: [half('2026-10-15', '2026-10-15', LeaveType.ANNUAL, { endMorning: true })], entries: [manual('2026-10-15', TimesheetSymbol.X)] });
+      expect(dayOf('2026-10-15')).toMatchObject({ symbol: TimesheetSymbol.X, halves: null, isManual: true });
+    });
+  });
+
+  // 10/12/2026: sau ngay lam viec cuoi (don nghi viec da duyet) khong tinh cong, khong danh vang.
+  describe('ngay lam viec cuoi', () => {
+    it('nghi giua thang: sau ngay cuoi khong co ky hieu, khong vang, bo qua du lieu con sot', () => {
+      const { dayOf, row, exceptions } = compute({
+        leftAt: '2026-10-09',
+        attendances: [attendance('2026-10-09', '08:30', '17:30'), attendance('2026-10-12', '08:30', '17:30')],
+        entries: [manual('2026-10-13', TimesheetSymbol.X)],
+      });
+      expect(dayOf('2026-10-09').symbol).toBe(TimesheetSymbol.X);
+      expect(dayOf('2026-10-12')).toMatchObject({ symbol: null, workValue: 0, checkInAt: null });
+      expect(dayOf('2026-10-13').symbol).toBeNull();
+      // 1-2, 5-9 = 7 ngay phai lam; 1 ngay di lam, 6 ngay vang truoc ngay cuoi.
+      expect(row).toMatchObject({ expectedDays: 7, actualDays: 1, absentDays: 6, leftAt: '2026-10-09' });
+      expect(exceptions.filter((item) => item.workDate > '2026-10-09')).toEqual([]);
     });
   });
 

@@ -7,6 +7,8 @@ import type { Department } from '@/types';
 
 interface DepartmentCardProps {
   department: Department;
+  // 08/12/2026: do sau trong cay phong ban (thut le).
+  depth?: number;
   memberCount: number;
   managerName?: string;
   canManageDepartments: boolean;
@@ -16,6 +18,7 @@ interface DepartmentCardProps {
 
 export const DepartmentCard = memo(function DepartmentCard({
   department: d,
+  depth = 0,
   memberCount,
   managerName,
   canManageDepartments,
@@ -25,7 +28,10 @@ export const DepartmentCard = memo(function DepartmentCard({
   const { t } = useTranslation();
 
   return (
-    <div className="rounded-radius-md border border-border-subtle bg-white p-4 transition-colors hover:border-border-strong">
+    <div
+      className="rounded-radius-md border border-border-subtle bg-white p-4 transition-colors hover:border-border-strong"
+      style={{ marginLeft: Math.min(depth, 3) * 12 }}
+    >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="font-medium text-[15px] text-text-primary truncate">{d.name}</p>

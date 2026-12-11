@@ -1,6 +1,6 @@
 // 26/10/2026: chat bot (RAG search-chunks) phai theo DUNG pham vi du an nhu trang Tai lieu. Test
 // noi chuoi THAT FolderAccessService -> FilesService.createFileAccessFilter -> DocumentSearchService
-// (chi gia lap repository/Gemini): nhan vien KHONG nhan duoc doan nao cua du an minh khong tham gia,
+// (chi gia lap repository/model embedding): nhan vien KHONG nhan duoc doan nao cua du an minh khong tham gia,
 // du doan do giong cau hoi nhat.
 import { FindOperator } from 'typeorm';
 import { PERMISSIONS } from '@app/common-dto';
@@ -41,16 +41,14 @@ function buildSearch(grantsFor: (params: unknown[]) => string[]) {
   };
   const folderAccessService = new FolderAccessService(folderRepo as never, { find: jest.fn() } as never);
   const fileShareRepo = { find: jest.fn().mockResolvedValue([]) };
-  const filesService = new FilesService(
-    {} as never,
+  const filesService = new FilesService({} as never,
     {} as never,
     {} as never,
     fileShareRepo as never,
     {} as never,
     {} as never,
     {} as never,
-    folderAccessService,
-  );
+    folderAccessService, trashMock() as any);
   const queryBuilder = {
     select: jest.fn().mockReturnThis(),
     where: jest.fn().mockReturnThis(),
@@ -64,15 +62,18 @@ function buildSearch(grantsFor: (params: unknown[]) => string[]) {
     }),
   };
   const fileMetaRepo = { find: jest.fn().mockResolvedValue(FILES) };
-  const embeddingService = { isEnabled: () => true, embedQuery: jest.fn().mockResolvedValue([1, 0]) };
+  const embeddingService = { isEnabled: () => true, currentModel: () => Promise.resolve('e5'), embedQuery: jest.fn().mockResolvedValue([1, 0]) };
   const search = new DocumentSearchService(chunkRepo as never, fileMetaRepo as never, filesService, embeddingService as never);
   return { search, folderRepo, fileShareRepo, chunkRepo };
 }
 
+// 10/12/2026: thung rac (TrashService) duoc mock.
+const trashMock = () => ({ record: jest.fn().mockResolvedValue(undefined), register: jest.fn() });
+
 describe('RAG search-chunks theo pham vi du an', () => {
   it('nhan vien chi thuoc du an 1: KHONG nhan doan nao cua du an 2 (ke ca thu muc con do chinh ho tao), van thay tai lieu toan cong ty', async () => {
     const { search, folderRepo, fileShareRepo, chunkRepo } = buildSearch(() => ['project-1']);
-    const employee = toAccessContext('emp-1', 'dept-1', [PERMISSIONS.DOCUMENT_VIEW]);
+    const employee = toAccessContext({ userId: 'emp-1', departmentId: 'dept-1', permissions: [PERMISSIONS.DOCUMENT_VIEW], dataScope: 'self' });
 
     const result = await search.search(ORG, { query: 'gia tri hop dong', topK: 10 }, employee);
     const fileIds = result.results.map((r) => r.fileId);
@@ -89,9 +90,16 @@ describe('RAG search-chunks theo pham vi du an', () => {
     expect(fileShareRepo.find).toHaveBeenCalledTimes(1);
   });
 
+  // 08/12/2026: pham vi phong ban lay tu vai tro; $4 la mang cac phong trong pham vi.
   it('Manager: tham so phong ban chi duoc truyen khi la Manager - du an 2 co nguoi phong ban minh thi thay duoc', async () => {
-    const { search } = buildSearch((params) => (params[3] === 'dept-1' ? ['project-1', 'project-2'] : ['project-1']));
-    const manager = toAccessContext('mgr-1', 'dept-1', [PERMISSIONS.DOCUMENT_VIEW, PERMISSIONS.PROJECT_CREATE]);
+    const { search } = buildSearch((params) => ((params[3] as string[]).includes('dept-1') ? ['project-1', 'project-2'] : ['project-1']));
+    const manager = toAccessContext({
+      userId: 'mgr-1',
+      departmentId: 'dept-1',
+      permissions: [PERMISSIONS.DOCUMENT_VIEW],
+      dataScope: 'department',
+      departmentIds: ['dept-1'],
+    });
 
     const result = await search.search(ORG, { query: 'gia tri hop dong', topK: 10 }, manager);
     expect(result.results[0].fileId).toBe('f-p2');
@@ -100,7 +108,7 @@ describe('RAG search-chunks theo pham vi du an', () => {
 
   it('Org Admin: moi doan, khong truy van quyen', async () => {
     const { search, folderRepo } = buildSearch(() => []);
-    const admin = toAccessContext('admin', null, [PERMISSIONS.DOCUMENT_VIEW, PERMISSIONS.ORG_MANAGE]);
+    const admin = toAccessContext({ userId: 'admin', departmentId: null, permissions: [PERMISSIONS.DOCUMENT_VIEW, PERMISSIONS.ORG_MANAGE], dataScope: 'organization' });
     const result = await search.search(ORG, { query: 'gia tri hop dong', topK: 10 }, admin);
     expect(result.results).toHaveLength(4);
     expect(folderRepo.query).not.toHaveBeenCalled();

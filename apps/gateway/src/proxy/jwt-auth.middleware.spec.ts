@@ -4,7 +4,8 @@ import type { ConfigService } from '@nestjs/config';
 import type { JwtService } from '@nestjs/jwt';
 import type { Request, Response } from 'express';
 import type { JwtAccessPayload } from '@app/common-dto';
-import type { RedisService } from '../redis/redis.service';
+import type { RevokedUsersService } from '@app/common-guard';
+import type { RateLimitStore } from '../rate-limit/rate-limit.store';
 import { createJwtAuthMiddleware, extractBearerToken, isPublicRoute } from './jwt-auth.middleware';
 
 /**
@@ -60,7 +61,7 @@ describe('extractBearerToken', () => {
 });
 
 // 25/07/2026: bo sung nhom test cho createJwtAuthMiddleware - phat hien qua code review toan du
-// an: nhanh xu ly SAU KHI verify JWT thanh cong (kiem tra blacklist Redis + goi next()) truoc
+// an: nhanh xu ly SAU KHI verify JWT thanh cong (kiem tra blacklist + goi next()) truoc
 // day nam trong mot promise chain long nhung KHONG duoc return ra ngoai, nen bi "roi" khoi
 // .catch() ngoai cung. Neu sendErrorResponse()/next() nem loi DONG BO trong nhanh do, loi tro
 // thanh "unhandled promise rejection" - mac dinh Node.js (tu ban 15) la LAM SAP TOAN BO TIEN
@@ -74,6 +75,9 @@ describe('createJwtAuthMiddleware', () => {
     // 28/07/2026: bo sung departmentId - truong bat buoc tu JwtAccessPayload sau nang cap ACL/KPI
     // theo phong ban (xem auth-context.interface.ts), thieu truong nay lam tsc --noEmit that bai.
     departmentId: null,
+    // 08/12/2026: pham vi du lieu gan vao vai tro - truong bat buoc moi cua JwtAccessPayload.
+    dataScope: 'self',
+    departmentIds: [],
     // 16/09/2026: bo sung isSuperAdmin - truong bat buoc tu JwtAccessPayload sau tinh nang moi
     // "Super Admin" (xem auth-context.interface.ts), thieu truong nay lam tsc --noEmit that bai.
     isSuperAdmin: false,
@@ -99,15 +103,11 @@ describe('createJwtAuthMiddleware', () => {
     return res;
   }
 
-  // 25/08/2026: xem chu thich checkRateLimit() trong rate-limit.middleware.ts - jwt-auth gio tu
-  // goi ham nay TRUOC khi tra 401 (thieu/sai token), nen redisService mock can them getClient()
-  // (truoc day chi can isUserBlacklisted()) va configService can tra ve gia tri hop le (khong phai
-  // chuoi co dinh 'test-secret') cho 'rateLimit.max'/'rateLimit.windowSeconds', neu khong
-  // evaluateRateLimit() so sanh count <= 'test-secret' se luon false, lam MOI request bi coi la
-  // vuot nguong.
-  function createDeps(
-    options: { blacklisted?: boolean | Error; verifyError?: boolean; rateLimitCount?: number } = {},
-  ) {
+  // 25/08/2026: jwt-auth tu goi checkRateLimit() TRUOC khi tra 401 (thieu/sai token), nen configService
+  // phai tra ve gia tri hop le cho 'rateLimit.*' (khong phai chuoi co dinh 'test-secret').
+  // 10/12/2026: bo Redis - danh sach thu hoi la RevokedUsersService (tra Set trong bo nho), bo dem
+  // rate-limit la RateLimitStore trong bo nho.
+  function createDeps(options: { blacklisted?: boolean; verifyError?: boolean; rateLimitCount?: number } = {}) {
     const jwtService = {
       verifyAsync: options.verifyError
         ? jest.fn().mockRejectedValue(new Error('token het han'))
@@ -116,25 +116,18 @@ describe('createJwtAuthMiddleware', () => {
     const configService = {
       get: jest.fn((key: string) => (key === 'jwt.accessSecret' ? 'test-secret' : undefined)),
     } as unknown as ConfigService;
-    const isUserBlacklisted =
-      options.blacklisted instanceof Error
-        ? jest.fn().mockRejectedValue(options.blacklisted)
-        : jest.fn().mockResolvedValue(options.blacklisted ?? false);
-    // 26/08/2026: incrWithExpire thay the incr+expire rieng biet (fix loi khong nguyen tu, xem
-    // rate-limit.middleware.ts) - mock lai cho khop tin hieu goi Redis moi cua checkRateLimit().
-    const client = {
-      incrWithExpire: jest.fn().mockResolvedValue(options.rateLimitCount ?? 1),
-    };
-    const redisService = {
-      isUserBlacklisted,
-      getClient: () => client,
-    } as unknown as RedisService;
-    return { jwtService, configService, redisService };
+    const revokedUsers = {
+      isRevoked: jest.fn().mockReturnValue(options.blacklisted ?? false),
+    } as unknown as RevokedUsersService;
+    const rateLimitStore = {
+      hit: jest.fn().mockReturnValue(options.rateLimitCount ?? 1),
+    } as unknown as RateLimitStore;
+    return { jwtService, configService, revokedUsers, rateLimitStore };
   }
 
   it('gan req.user va goi next() khi token hop le va tai khoan khong bi blacklist', async () => {
-    const { jwtService, configService, redisService } = createDeps();
-    const middleware = createJwtAuthMiddleware(jwtService, configService, redisService);
+    const { jwtService, configService, revokedUsers, rateLimitStore } = createDeps();
+    const middleware = createJwtAuthMiddleware(jwtService, configService, revokedUsers, rateLimitStore);
     const req = createReq();
     const res = createRes();
     const next = jest.fn();
@@ -147,8 +140,8 @@ describe('createJwtAuthMiddleware', () => {
   });
 
   it('tra ve 401 khi thieu token', async () => {
-    const { jwtService, configService, redisService } = createDeps();
-    const middleware = createJwtAuthMiddleware(jwtService, configService, redisService);
+    const { jwtService, configService, revokedUsers, rateLimitStore } = createDeps();
+    const middleware = createJwtAuthMiddleware(jwtService, configService, revokedUsers, rateLimitStore);
     const req = createReq({ headers: {} });
     const res = createRes();
     const next = jest.fn();
@@ -160,8 +153,8 @@ describe('createJwtAuthMiddleware', () => {
   });
 
   it('tra ve 401 khi token khong hop le/het han', async () => {
-    const { jwtService, configService, redisService } = createDeps({ verifyError: true });
-    const middleware = createJwtAuthMiddleware(jwtService, configService, redisService);
+    const { jwtService, configService, revokedUsers, rateLimitStore } = createDeps({ verifyError: true });
+    const middleware = createJwtAuthMiddleware(jwtService, configService, revokedUsers, rateLimitStore);
     const req = createReq();
     const res = createRes();
     const next = jest.fn();
@@ -178,8 +171,8 @@ describe('createJwtAuthMiddleware', () => {
   // do bat ky. 2 test duoi day xac nhan jwt-auth gio tu kiem tra rate-limit IP-only truoc khi tra
   // 401, va tra 429 thay vi 401 khi da vuot nguong.
   it('tra ve 429 (khong phai 401) khi thieu token VA da vuot rate-limit IP', async () => {
-    const { jwtService, configService, redisService } = createDeps({ rateLimitCount: 101 });
-    const middleware = createJwtAuthMiddleware(jwtService, configService, redisService);
+    const { jwtService, configService, revokedUsers, rateLimitStore } = createDeps({ rateLimitCount: 101 });
+    const middleware = createJwtAuthMiddleware(jwtService, configService, revokedUsers, rateLimitStore);
     const req = createReq({ headers: {} });
     const res = createRes();
     const next = jest.fn();
@@ -191,8 +184,8 @@ describe('createJwtAuthMiddleware', () => {
   });
 
   it('tra ve 429 (khong phai 401) khi token khong hop le VA da vuot rate-limit IP', async () => {
-    const { jwtService, configService, redisService } = createDeps({ verifyError: true, rateLimitCount: 101 });
-    const middleware = createJwtAuthMiddleware(jwtService, configService, redisService);
+    const { jwtService, configService, revokedUsers, rateLimitStore } = createDeps({ verifyError: true, rateLimitCount: 101 });
+    const middleware = createJwtAuthMiddleware(jwtService, configService, revokedUsers, rateLimitStore);
     const req = createReq();
     const res = createRes();
     const next = jest.fn();
@@ -204,8 +197,8 @@ describe('createJwtAuthMiddleware', () => {
   });
 
   it('tra ve 401 khi tai khoan da bi blacklist', async () => {
-    const { jwtService, configService, redisService } = createDeps({ blacklisted: true });
-    const middleware = createJwtAuthMiddleware(jwtService, configService, redisService);
+    const { jwtService, configService, revokedUsers, rateLimitStore } = createDeps({ blacklisted: true });
+    const middleware = createJwtAuthMiddleware(jwtService, configService, revokedUsers, rateLimitStore);
     const req = createReq();
     const res = createRes();
     const next = jest.fn();
@@ -222,11 +215,11 @@ describe('createJwtAuthMiddleware', () => {
   // gio bi 429. Test nay xac nhan nhanh blacklist gio DUNG chung checkRateLimit(), tra 429 thay vi
   // 401 khi da vuot nguong - mirror chinh xac 2 test 429 o tren.
   it('tra ve 429 (khong phai 401) khi tai khoan bi blacklist VA da vuot rate-limit', async () => {
-    const { jwtService, configService, redisService } = createDeps({
+    const { jwtService, configService, revokedUsers, rateLimitStore } = createDeps({
       blacklisted: true,
       rateLimitCount: 101,
     });
-    const middleware = createJwtAuthMiddleware(jwtService, configService, redisService);
+    const middleware = createJwtAuthMiddleware(jwtService, configService, revokedUsers, rateLimitStore);
     const req = createReq();
     const res = createRes();
     const next = jest.fn();
@@ -237,54 +230,9 @@ describe('createJwtAuthMiddleware', () => {
     expect(next).not.toHaveBeenCalled();
   });
 
-  it('fail-open (van goi next) khi Redis loi luc kiem tra blacklist', async () => {
-    const { jwtService, configService, redisService } = createDeps({
-      blacklisted: new Error('Redis timeout'),
-    });
-    const middleware = createJwtAuthMiddleware(jwtService, configService, redisService);
-    const req = createReq();
-    const res = createRes();
-    const next = jest.fn();
-
-    await middleware(req, res, next);
-
-    expect(next).toHaveBeenCalledTimes(1);
-    expect(res.status).not.toHaveBeenCalled();
-  });
-
-  // 22/08/2026: kiem thu cho fix vua boc withTimeout() quanh isUserBlacklisted() (phat hien qua
-  // rieng ra soat - cung 1 lop loi da tung sua o rate-limit.middleware.ts nhung chua ap dung o
-  // day). Mo phong ioredis "treo" that (khong resolve/reject) bang fake timer, xac nhan middleware
-  // van fail-open (goi next()) sau timeout thay vi treo vo han.
-  it('fail-open sau timeout khi Redis "treo" vo thoi han (khong resolve/reject - mo phong offline queue that su)', async () => {
-    jest.useFakeTimers();
-    try {
-      const jwtService = { verifyAsync: jest.fn().mockResolvedValue(PAYLOAD) } as unknown as JwtService;
-      const configService = { get: jest.fn().mockReturnValue('test-secret') } as unknown as ConfigService;
-      const redisService = {
-        isUserBlacklisted: jest.fn(() => new Promise<never>(() => undefined)),
-      } as unknown as RedisService;
-      const middleware = createJwtAuthMiddleware(jwtService, configService, redisService);
-      const req = createReq();
-      const res = createRes();
-      const next = jest.fn();
-
-      const pending = middleware(req, res, next);
-      expect(next).not.toHaveBeenCalled();
-
-      await jest.advanceTimersByTimeAsync(1000);
-      await pending;
-
-      expect(next).toHaveBeenCalledTimes(1);
-      expect(res.status).not.toHaveBeenCalled();
-    } finally {
-      jest.useRealTimers();
-    }
-  });
-
   it('KHONG tao unhandled promise rejection khi next() nem loi DONG BO sau khi xac thuc thanh cong, ma tra ve 500 qua duong dan loi chuan', async () => {
-    const { jwtService, configService, redisService } = createDeps();
-    const middleware = createJwtAuthMiddleware(jwtService, configService, redisService);
+    const { jwtService, configService, revokedUsers, rateLimitStore } = createDeps();
+    const middleware = createJwtAuthMiddleware(jwtService, configService, revokedUsers, rateLimitStore);
     const req = createReq();
     const res = createRes();
     const next = jest.fn(() => {

@@ -3,7 +3,8 @@
     "leaveRequestStatus": {
       "PENDING": "Chờ duyệt",
       "APPROVED": "Đã duyệt",
-      "REJECTED": "Từ chối"
+      "REJECTED": "Từ chối",
+      "CANCELLED": "Đã hủy"
     }
   },
   "attendancePage": {
@@ -149,6 +150,9 @@
       "policyModalTitle": "Cấu hình chính sách nghỉ phép",
       "baseDaysLabel": "Số ngày phép cơ bản / năm",
       "seniorityYearsLabel": "Số năm thâm niên mỗi lần cộng thêm 1 ngày phép",
+      "otMonthlyCapLabel": "Trần giờ làm thêm / tháng",
+      "otYearlyCapLabel": "Trần giờ làm thêm / năm",
+      "otCapHint": "Bộ luật Lao động 2019 cho phép tối đa 40 giờ/tháng và 200 giờ/năm (300 giờ với một số ngành).",
       "saveButton": "Lưu",
       "cancelButton": "Hủy",
       "policyUpdateSuccess": "Đã cập nhật chính sách nghỉ phép",
@@ -252,7 +256,19 @@
     "delete": "Xoá",
     "makeupHint": "Ngày nghỉ trong tuần nhưng cả công ty đi làm; được tính như ngày làm việc bình thường (ngày lễ vẫn được ưu tiên hơn)."
   },
+  "leaveRange": {
+    "morningOf": "Sáng {{date}}",
+    "afternoonOf": "Chiều {{date}}"
+  },
   "newLeaveRequestModal": {
+    "halfDay": {
+      "label": "Thời lượng nghỉ",
+      "full": "Cả ngày",
+      "morning": "Buổi sáng",
+      "afternoon": "Buổi chiều",
+      "startAfternoon": "Ngày đầu chỉ nghỉ buổi chiều (sáng vẫn đi làm)",
+      "endMorning": "Ngày cuối chỉ nghỉ buổi sáng (chiều đi làm lại)"
+    },
     "title": "Tạo yêu cầu nghỉ phép",
     "typeLabel": "Loại nghỉ phép",
     "typePlaceholder": "Vui lòng chọn loại nghỉ phép",
@@ -451,7 +467,8 @@
         "log": "Nhật ký chấm công",
         "adjustments": "Duyệt giải trình",
         "overtime": "Duyệt làm thêm (OT)",
-        "exceptions": "Ngoại lệ"
+        "exceptions": "Ngoại lệ",
+        "roster": "Xếp ca"
       }
     }
   },
@@ -487,7 +504,7 @@
     "unknownActor": "Quản trị viên"
   },
   "workSchedule": {
-    "title": "Lịch làm việc của công ty",
+    "title": "Lịch làm việc & ca",
     "openButton": "Lịch làm việc",
     "loadError": "Không thể tải lịch làm việc",
     "weekdaysLabel": "Ngày làm việc trong tuần",
@@ -496,16 +513,54 @@
     "lateGraceLabel": "Cho phép đến muộn (phút)",
     "earlyGraceLabel": "Cho phép về sớm (phút)",
     "breakLabel": "Giờ nghỉ trưa (phút)",
-    "hint": "Thay đổi áp dụng cho số ngày làm việc, đi muộn, về sớm và số giờ chuẩn của các tháng còn mở.",
+    "hint": "Lịch áp dụng cho phòng ban (kể cả phòng con) hoặc nhân viên được gán bên dưới; thay đổi tính lại công các tháng còn mở.",
     "errors": {
-      "noWeekday": "Chọn ít nhất một ngày làm việc.",
-      "timeRange": "Giờ ra phải sau giờ vào.",
-      "minutes": "Số phút phải là số nguyên từ 0 đến 240."
+      "name": "Lịch cần có tên."
     },
     "saveSuccess": "Đã lưu lịch làm việc",
-    "saveError": "Không thể lưu lịch làm việc"
+    "saveError": "Không thể lưu lịch làm việc",
+    "tabs": {
+      "schedules": "Lịch làm việc",
+      "shifts": "Ca làm việc"
+    },
+    "default": "mặc định",
+    "newSchedule": "+ Lịch mới",
+    "nameLabel": "Tên lịch",
+    "defaultHint": "Lịch mặc định áp dụng cho mọi người chưa được gán lịch khác; thay đổi tính lại công các tháng còn mở.",
+    "defaultAppliesHint": "Mọi người chưa được gán lịch khác đều theo lịch này.",
+    "makeDefault": "Đặt làm mặc định",
+    "delete": "Xoá",
+    "deleted": "Đã xoá lịch làm việc",
+    "confirmDelete": "Xoá lịch này? Phòng ban/nhân viên đang gán sẽ quay về lịch mặc định.",
+    "appliesTo": "Áp dụng cho",
+    "target": {
+      "DEPARTMENT": "Phòng ban",
+      "USER": "Nhân viên"
+    },
+    "targetType": "Loại đối tượng",
+    "chooseTarget": "Chọn đối tượng",
+    "assign": "Gán lịch",
+    "unassign": "Bỏ gán",
+    "assigned": "Đã cập nhật phạm vi áp dụng",
+    "shiftsHint": "Ca dùng cho bảng xếp ca theo ngày. Giờ kết thúc sớm hơn giờ bắt đầu nghĩa là ca qua đêm. Ca đã từng được xếp không xoá được, hãy tắt ca.",
+    "shift": {
+      "code": "Ký hiệu",
+      "name": "Tên ca",
+      "startTime": "Bắt đầu",
+      "endTime": "Kết thúc",
+      "breakMinutes": "Nghỉ (phút)",
+      "lateGraceMinutes": "Muộn cho phép",
+      "earlyLeaveGraceMinutes": "Sớm cho phép",
+      "isActive": "Đang dùng"
+    },
+    "overnight": "qua đêm",
+    "addShift": "Thêm ca",
+    "shiftSaved": "Đã lưu ca làm việc",
+    "shiftDeleted": "Đã xoá ca làm việc",
+    "confirmDeleteShift": "Xoá ca này?"
   },
   "timesheet": {
+    "halfDayTitle": "Ngày chia đôi: buổi sáng / buổi chiều",
     "symbols": {
       "X": "Đi làm",
       "Q": "Thiếu lượt chấm",
@@ -592,5 +647,23 @@
       "type": "Loại",
       "detail": "Chi tiết"
     }
+  },
+  "roster": {
+    "saved": "Đã lưu bảng xếp ca",
+    "actionFailed": "Không thể lưu",
+    "off": "Nghỉ",
+    "prevWeek": "Tuần trước",
+    "nextWeek": "Tuần sau",
+    "thisWeek": "Tuần này",
+    "allDepartments": "Tất cả phòng ban",
+    "reset": "Bỏ thay đổi",
+    "save": "Lưu ({{count}})",
+    "employee": "Nhân viên",
+    "hint": "Mỗi ô: \"—\" làm theo lịch được gán, chọn ca để làm theo giờ của ca, \"Nghỉ\" là ngày nghỉ. Người được xếp ca vào ngày lễ vẫn chấm công được.",
+    "noShifts": "Chưa có ca làm việc nào. Quản trị tổ chức tạo ca trong \"Lịch làm việc\".",
+    "bySchedule": "theo lịch",
+    "shiftNote": "Ca {{code}} · {{name}}",
+    "todayShift": "Ca hôm nay: {{code}} · {{name}} ({{start}}–{{end}})",
+    "todayOff": "Hôm nay bạn được xếp nghỉ"
   }
 }

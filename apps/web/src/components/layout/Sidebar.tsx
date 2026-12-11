@@ -7,6 +7,7 @@ import { CascadeLogoIcon, ChevronDownIcon } from '@/components/ui/Icons';
 import { useUIStore } from '@/stores/ui.store';
 import { usePermissions } from '@/stores/auth.store';
 import { useUnreadMessagesCount } from '@/features/messaging/hooks';
+import { isModuleEnabled, useEnabledModules } from '@/hooks/useModules';
 
 interface SidebarContentProps {
   collapsed: boolean;
@@ -18,9 +19,15 @@ function SidebarLinks({ collapsed, onNavigate, isMobile = false }: SidebarConten
   const location = useLocation();
   const permissions = usePermissions();
   const canSeeAdmin = canAccessAdminArea(permissions);
+  // 11/12/2026: an muc cua module dang tat (ECAP_MODULES).
+  const enabledModules = useEnabledModules();
   const items = NAV_ITEMS.filter(
-    (item) => (!item.adminOnly || canSeeAdmin) && (!item.requiredPermission || permissions.includes(item.requiredPermission)),
+    (item) =>
+      (!item.adminOnly || canSeeAdmin) &&
+      (!item.requiredPermission || permissions.includes(item.requiredPermission)) &&
+      (!item.module || isModuleEnabled(enabledModules, item.module)),
   );
+  const homeSubItems = HOME_SUB_NAV_ITEMS.filter((item) => !item.module || isModuleEnabled(enabledModules, item.module));
   const unreadMessagesCount = useUnreadMessagesCount();
 
   const [hoveredKey, setHoveredKey] = useState<string | null>(null);
@@ -151,7 +158,7 @@ function SidebarLinks({ collapsed, onNavigate, isMobile = false }: SidebarConten
             {/* Accordion Sub-items lồng trực tiếp ngay bên dưới Trang chủ (Phương án A) */}
             {isMobile && isHome && homeAccordionOpen && (
               <div className="ml-5 mt-0.5 space-y-0.5 border-l border-border-subtle pl-2.5 py-1">
-                {HOME_SUB_NAV_ITEMS.map((subItem) => {
+                {homeSubItems.map((subItem) => {
                   const isSubActive =
                     location.pathname === subItem.to || location.pathname.startsWith(`${subItem.to}/`);
 

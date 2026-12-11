@@ -1,10 +1,10 @@
 import { Module } from '@nestjs/common';
-import { MongooseModule } from '@nestjs/mongoose';
-import { DepartmentManager, DepartmentManagerSchema } from './schemas/department-manager.schema';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { DepartmentManager } from './department-manager.entity';
 import { DepartmentManagersService } from './department-managers.service';
 
 @Module({
-  imports: [MongooseModule.forFeature([{ name: DepartmentManager.name, schema: DepartmentManagerSchema }])],
+  imports: [TypeOrmModule.forFeature([DepartmentManager])],
   providers: [DepartmentManagersService],
   exports: [DepartmentManagersService],
 })

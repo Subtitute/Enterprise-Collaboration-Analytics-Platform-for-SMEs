@@ -19,6 +19,7 @@ import { BuildingIcon, EditIcon, MoreVerticalIcon, PlusIcon, TrashIcon, UserIcon
 import { useDeleteDepartment, useDepartmentsQuery, useUsersQuery } from './hooks';
 import { DepartmentModal } from './components/DepartmentModal';
 import { DepartmentCard } from './components/DepartmentCard';
+import { flattenDepartmentTree } from './department-tree';
 import type { Department } from '@/types';
 
 export function DepartmentsPage() {
@@ -31,6 +32,8 @@ export function DepartmentsPage() {
   const usersQuery = useUsersQuery({ limit: 200 });
   const deleteDepartment = useDeleteDepartment();
   const departments = departmentsQuery.data ?? [];
+  // 08/12/2026: hien thi theo cay (Khoi -> Phong -> To) - thut le theo do sau.
+  const tree = useMemo(() => flattenDepartmentTree(departments), [departments]);
   const users = usersQuery.data?.data ?? [];
   // 17/09/2026: ten nguoi phu trach (Department.managerId) - dung lai useUserNameMap() da co san
   // (id -> ten hien thi, cung hook dung o AssigneePicker.tsx/useGlobalSearch.ts) thay vi tu fetch
@@ -85,13 +88,14 @@ export function DepartmentsPage() {
           <>
             {/* Mobile View: Dạng Card Stack chuẩn đẹp, không bị đè chữ pseudo CSS */}
             <div className="block md:hidden p-3 space-y-3">
-              {departments.map((d) => {
+              {tree.map(({ department: d, depth }) => {
                 const count = d.memberCount ?? memberCountMap[d.id] ?? 0;
                 const managerName = d.managerId ? userNameMap[d.managerId] : undefined;
                 return (
                   <DepartmentCard
                     key={d.id}
                     department={d}
+                    depth={depth}
                     memberCount={count}
                     managerName={managerName}
                     canManageDepartments={canManageDepartments}
@@ -114,7 +118,7 @@ export function DepartmentsPage() {
                   </tr>
                 </TableHead>
                 <TableBody>
-                  {departments.map((d) => {
+                  {tree.map(({ department: d, depth }) => {
                     const count = d.memberCount ?? memberCountMap[d.id] ?? 0;
                     const managerName = d.managerId ? userNameMap[d.managerId] : undefined;
 
@@ -122,8 +126,11 @@ export function DepartmentsPage() {
                       <TableRow key={d.id} className="h-14 border-b border-border-subtle hover:bg-bg-subtle transition-colors">
                         {/* Cột Tên phòng ban kèm Mô tả xám nhạt bên dưới */}
                         <TableCell label={t('admin:departmentsPage.columns.name')} className="px-4 py-2.5">
-                          <div className="min-w-0">
-                            <p className="truncate font-medium text-[13px] text-text-primary">{d.name}</p>
+                          <div className="min-w-0" style={{ paddingLeft: depth * 20 }}>
+                            <p className="truncate font-medium text-[13px] text-text-primary">
+                              {depth > 0 && <span className="mr-1.5 text-text-tertiary">└</span>}
+                              {d.name}
+                            </p>
                             {d.description ? (
                               <p className="truncate text-[12px] text-text-tertiary">{d.description}</p>
                             ) : null}

@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import type { AuthUser } from '@/types';
+import type { AuthUser, DataScope } from '@/types';
 
 /**
  * Refresh token KHONG con di qua JSON body / localStorage - IAM Service set no qua httpOnly
@@ -72,11 +72,12 @@ export function useIsAuthenticated(): boolean {
  * hanh token (JwtAccessPayload.permissions, packages/common-dto/src/interfaces/
  * auth-context.interface.ts) - nen phai doc tu chinh JWT thay vi tu AuthUser.
  */
-function decodeAccessTokenPermissions(token: string | null): string[] {
-  if (!token) return [];
+// 08/12/2026: tach phan giai ma payload dung chung cho permissions + pham vi du lieu (dataScope/departmentIds).
+function decodeAccessTokenPayload(token: string | null): Record<string, unknown> | null {
+  if (!token) return null;
   try {
     const payloadSegment = token.split('.')[1];
-    if (!payloadSegment) return [];
+    if (!payloadSegment) return null;
     const base64 = payloadSegment.replace(/-/g, '+').replace(/_/g, '/');
     const json = decodeURIComponent(
       atob(base64)
@@ -84,13 +85,21 @@ function decodeAccessTokenPermissions(token: string | null): string[] {
         .map((c) => `%${c.charCodeAt(0).toString(16).padStart(2, '0')}`)
         .join(''),
     );
-    const payload = JSON.parse(json) as { permissions?: unknown };
-    return Array.isArray(payload.permissions) ? payload.permissions.filter((p): p is string => typeof p === 'string') : [];
+    const payload = JSON.parse(json) as unknown;
+    return payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : null;
   } catch {
     // Token khong dung dinh dang JWT (vd du lieu test/mock) - fail closed ve mang rong, xem
     // canAccessAdminArea (lib/utils.ts) ve ly do fail-closed la lua chon co chu y o day.
-    return [];
+    return null;
   }
+}
+
+function stringList(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [];
+}
+
+function decodeAccessTokenPermissions(token: string | null): string[] {
+  return stringList(decodeAccessTokenPayload(token)?.permissions);
 }
 
 /**
@@ -103,4 +112,24 @@ function decodeAccessTokenPermissions(token: string | null): string[] {
 export function usePermissions(): string[] {
   const accessToken = useAuthStore((s) => s.accessToken);
   return useMemo(() => decodeAccessTokenPermissions(accessToken), [accessToken]);
+}
+
+export interface DataScopeInfo {
+  dataScope: DataScope;
+  departmentIds: string[];
+}
+
+/**
+ * 08/12/2026: pham vi du lieu cua nguoi dang dang nhap (doc tu JWT, cung nguon voi usePermissions) -
+ * 'organization' = Quan tri vien/Giam doc, 'department' = truong phong (gom phong con), 'self' = ca nhan.
+ * Token cu chua co truong nay -> 'self' (fail closed, giong backend).
+ */
+export function useDataScope(): DataScopeInfo {
+  const accessToken = useAuthStore((s) => s.accessToken);
+  return useMemo(() => {
+    const payload = decodeAccessTokenPayload(accessToken);
+    const raw = payload?.dataScope;
+    const dataScope: DataScope = raw === 'organization' || raw === 'department' ? raw : 'self';
+    return { dataScope, departmentIds: stringList(payload?.departmentIds) };
+  }, [accessToken]);
 }

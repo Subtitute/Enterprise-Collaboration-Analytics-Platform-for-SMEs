@@ -39,6 +39,8 @@ export class LeavePolicyService {
     const policy = await this.getOrCreate(organizationId);
     if (dto.baseDaysPerYear !== undefined) policy.baseDaysPerYear = dto.baseDaysPerYear;
     if (dto.seniorityYearsPerBonusDay !== undefined) policy.seniorityYearsPerBonusDay = dto.seniorityYearsPerBonusDay;
+    if (dto.overtimeMonthlyCapHours !== undefined) policy.overtimeMonthlyCapHours = dto.overtimeMonthlyCapHours;
+    if (dto.overtimeYearlyCapHours !== undefined) policy.overtimeYearlyCapHours = dto.overtimeYearlyCapHours;
     return this.policyRepo.save(policy);
   }
 }

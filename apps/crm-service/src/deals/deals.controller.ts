@@ -7,8 +7,8 @@ import { toScopeCaller } from '../user-directory/user-directory';
 import { DealsService } from './deals.service';
 import { CreateDealDto } from './dto/create-deal.dto';
 import { UpdateDealDto } from './dto/update-deal.dto';
-import { UpdateDealStageDto } from './dto/update-deal-stage.dto';
-import { DealQueryDto } from './dto/deal-query.dto';
+import { ChangeDealPipelineDto, UpdateDealStageDto } from './dto/update-deal-stage.dto';
+import { DealForecastQueryDto, DealQueryDto } from './dto/deal-query.dto';
 
 /** Quan ly co hoi ban hang / Kanban pipeline ban hang - Technical_Spec.md muc 16, Wireframe.md muc 12. */
 @ApiTags('Deals')
@@ -22,6 +22,13 @@ export class DealsController {
   @RequirePermissions(PERMISSIONS.DEAL_VIEW)
   findAll(@CurrentUser('organizationId') organizationId: string, @Query() query: DealQueryDto, @CurrentUser() caller: AuthContext) {
     return this.dealsService.findAll(organizationId, query, toScopeCaller(caller));
+  }
+
+  // 10/12/2026: du bao doanh thu theo pipeline (gia tri x xac suat chot), trong pham vi xem deal. Dat truoc ':id'.
+  @Get('forecast')
+  @RequirePermissions(PERMISSIONS.DEAL_VIEW)
+  forecast(@CurrentUser('organizationId') organizationId: string, @Query() query: DealForecastQueryDto, @CurrentUser() caller: AuthContext) {
+    return this.dealsService.forecast(organizationId, query, toScopeCaller(caller));
   }
 
   @Get(':id')
@@ -66,6 +73,19 @@ export class DealsController {
     @CurrentUser() caller: AuthContext,
   ) {
     return this.dealsService.updateStage(organizationId, id, actorId, dto, toScopeCaller(caller));
+  }
+
+  // 10/12/2026: doi deal dang theo sang quy trinh khac.
+  @Patch(':id/pipeline')
+  @RequirePermissions(PERMISSIONS.DEAL_UPDATE)
+  changePipeline(
+    @CurrentUser('organizationId') organizationId: string,
+    @CurrentUser('userId') actorId: string,
+    @Param('id') id: string,
+    @Body() dto: ChangeDealPipelineDto,
+    @CurrentUser() caller: AuthContext,
+  ) {
+    return this.dealsService.changePipeline(organizationId, id, actorId, dto, toScopeCaller(caller));
   }
 
   @Delete(':id')

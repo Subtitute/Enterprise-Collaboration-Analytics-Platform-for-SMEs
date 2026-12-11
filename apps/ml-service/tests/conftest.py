@@ -1,5 +1,5 @@
 """26/10/2026: thay kho object MinIO bang ban gia trong bo nho cho MOI test - pytest khong can MinIO
-dang chay (chi can postgres-ml cho test tich hop). Va tren chinh doi tuong `storage` (singleton) de
+dang chay (chi can server postgres cho test tich hop). Va tren chinh doi tuong `storage` (singleton) de
 moi module da `from app.storage import storage` deu thay ban gia."""
 
 import pytest

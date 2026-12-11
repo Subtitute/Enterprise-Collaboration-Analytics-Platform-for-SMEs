@@ -59,6 +59,7 @@ import type {
 import type { TimesheetExceptionType, WorkSchedule } from '@/types';
 import type { CheckInLocation } from './components/CheckInCamera';
 import { describeFaceResult } from './face-result';
+import { rosterApi } from './api';
 
 export function useMyAttendanceQuery(params: { page?: number; limit?: number } = {}) {
   return useQuery({ queryKey: ['attendance', 'me', params], queryFn: () => fetchMyAttendance(params) });
@@ -457,6 +458,34 @@ export function useWorkingDaysQuery(startDate: string, endDate: string) {
     queryFn: () => fetchWorkingDays(startDate, endDate),
     enabled: Boolean(startDate) && Boolean(endDate) && endDate >= startDate,
     retry: false,
+  });
+}
+
+// 11/12/2026: nhieu lich, ca, bang xep ca. Moi thay doi lam moi lich, bang cong va so ngay nghi.
+export function useSchedulesQuery(enabled = true) {
+  return useQuery({ queryKey: ['work-calendar', 'schedules'], queryFn: rosterApi.schedules, enabled });
+}
+
+export function useShiftsQuery(enabled = true) {
+  return useQuery({ queryKey: ['work-calendar', 'shifts'], queryFn: rosterApi.shifts, enabled });
+}
+
+export function useRosterQuery(from: string, to: string, onlySelf = false, enabled = true) {
+  return useQuery({ queryKey: ['work-calendar', 'roster', from, to, onlySelf], queryFn: () => rosterApi.roster(from, to, onlySelf), enabled, placeholderData: keepPreviousData });
+}
+
+export function useRosterAction<TArgs>(fn: (args: TArgs) => Promise<unknown>, successKey = 'hrm:roster.saved') {
+  const queryClient = useQueryClient();
+  const { t } = useTranslation();
+  return useMutation({
+    mutationFn: fn,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['work-calendar'] });
+      queryClient.invalidateQueries({ queryKey: ['timesheets'] });
+      queryClient.invalidateQueries({ queryKey: ['leave-requests'] });
+      toast.success(t(successKey));
+    },
+    onError: (error) => toast.error(t('hrm:roster.actionFailed'), extractErrorMessage(error)),
   });
 }
 

@@ -40,7 +40,8 @@ export class WarehousesController {
 
   @Delete(':id')
   @RequirePermissions(PERMISSIONS.WAREHOUSE_MANAGE)
-  remove(@CurrentUser('organizationId') organizationId: string, @Param('id') id: string) {
-    return this.warehousesService.remove(organizationId, id);
+  // 10/12/2026: ghi nguoi xoa vao thung rac/nhat ky xoa.
+  remove(@CurrentUser('organizationId') organizationId: string, @CurrentUser('userId') actorId: string, @Param('id') id: string) {
+    return this.warehousesService.remove(organizationId, id, actorId);
   }
 }

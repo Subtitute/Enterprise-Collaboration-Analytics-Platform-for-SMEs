@@ -18,7 +18,8 @@ import { RefreshToken } from '../entities/refresh-token.entity';
 import { PasswordResetToken } from '../entities/password-reset-token.entity';
 import { OutboxService } from '../outbox/outbox.service';
 import { RolesService } from '../roles/roles.service';
-import { RedisService } from '../redis/redis.service';
+import { RevocationService } from '../revocation/revocation.service';
+import { parseDurationMs } from '../common/duration.util';
 import { EmailService } from '../email/email.service';
 import { RegisterOrganizationDto } from './dto/register-organization.dto';
 import { LoginDto } from './dto/login.dto';
@@ -35,7 +36,10 @@ import {
   JwtResetPayload,
   OrganizationRegisteredPayload,
   UserRegisteredPayload,
+  widestDataScope,
 } from '@app/common-dto';
+import { Department } from '../entities/department.entity';
+import { scopeDepartmentIdsFor } from '../departments/department-tree';
 
 interface TokenPair {
   accessToken: string;
@@ -56,34 +60,8 @@ const DUMMY_PASSWORD_HASH = bcrypt.hashSync('dummy-password-for-timing-normaliza
 const MAX_LOGIN_ATTEMPTS = 5;
 const LOGIN_ATTEMPT_WINDOW_SECONDS = 15 * 60; // 15 phut
 
-// 22/08/2026: phat hien qua rieng ra soat - 3 lenh Redis cua co che throttle o tren
-// (getFailedLoginAttempts/incrementFailedLoginAttempts/resetFailedLoginAttempts, xem login() ben
-// duoi) truoc day goi THANG, khong timeout/khong try-catch. ioredis mac dinh
-// `enableOfflineQueue: true` nen 1 lan mat ket noi Redis khien LENH NAY "treo" toi hang chuc giay
-// (cho maxRetriesPerRequest) thay vi tu choi ngay - dang nhap DUNG mat khau van bi treo/500, khoa
-// CA TO CHUC ra khoi he thong dung luc Redis gap su co. Di NGUOC LAI triet ly fail-open da ap dung
-// cho refresh()/revokeRefreshToken() trong CHINH file nay. Boc timeout + fail-open (xem
-// recordFailedLoginAttemptSafe/resetFailedLoginAttemptsSafe ben duoi) de dam bao Redis loi KHONG
-// bao gio chan duoc 1 lan dang nhap hop le - co che throttle nay von la lop phong thu bo sung,
-// khong phai co che xac thuc chinh (mat khau/bcrypt.compare van la "chot" quyet dinh duy nhat).
-const REDIS_TIMEOUT_MS = 1000;
-
-function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`Redis vuot qua ${ms}ms`)), ms);
-    timer.unref?.();
-    promise.then(
-      (value) => {
-        clearTimeout(timer);
-        resolve(value);
-      },
-      (err: unknown) => {
-        clearTimeout(timer);
-        reject(err instanceof Error ? err : new Error(String(err)));
-      },
-    );
-  });
-}
+// 10/12/2026: bo Redis - bo dem nam trong Postgres cua IAM (RevocationService). DB loi thi chinh buoc tra cuu
+// tai khoan cung loi, nen khong con can timeout/fail-open rieng nhu khi dung Redis.
 
 /** Ho so nguoi dung cong khai tra ve o response - khong bao gio bao gom passwordHash. */
 function toPublicUser(user: User) {
@@ -94,21 +72,17 @@ function toPublicUser(user: User) {
     organizationId: user.organizationId,
     departmentId: user.departmentId ?? null,
     roles: (user.roles ?? []).map((r) => ({ id: r.id, name: r.name })),
+    // 08/12/2026: pham vi du lieu (chon trang chu Lanh dao/Truong phong/Nhan vien) + chuc danh.
+    dataScope: widestDataScope((user.roles ?? []).map((r) => r.dataScope)),
+    jobTitle: user.jobTitle ?? null,
     // 16/09/2026: "Super Admin" - frontend dung truong nay de dieu huong dung khu vuc
     // (/platform-admin thay vi /dashboard, xem ProtectedRoute.tsx).
     isSuperAdmin: user.isSuperAdmin,
   };
 }
 
-/** Quy doi chuoi thoi han kieu "15m"/"7d" sang milliseconds. */
-export function parseDurationMs(duration: string): number {
-  const match = /^(\d+)([smhd])$/.exec(duration.trim());
-  if (!match) return 7 * 24 * 60 * 60 * 1000;
-  const value = parseInt(match[1], 10);
-  const unit = match[2];
-  const unitMs: Record<string, number> = { s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000 };
-  return value * unitMs[unit];
-}
+// 10/12/2026: parseDurationMs chuyen sang common/duration.util.ts, giu export cu cho noi dang import tu day.
+export { parseDurationMs };
 
 @Injectable()
 export class AuthService {
@@ -124,7 +98,8 @@ export class AuthService {
     private readonly rolesService: RolesService,
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
-    private readonly redisService: RedisService,
+    // 10/12/2026: thay RedisService (bo Redis) - dem dang nhap sai luu trong Postgres cua IAM.
+    private readonly revocationService: RevocationService,
     private readonly emailService: EmailService,
   ) {}
 
@@ -226,16 +201,7 @@ export class AuthService {
     // downstream - nghia la Gateway khong doc duoc dto.email de dung lam khoa. Dat kiem tra o day
     // (iam-service, noi email THUC SU duoc parse boi @Body() LoginDto) la dung tang kien truc.
     const emailKey = dto.email.trim().toLowerCase();
-    let attempts = 0;
-    try {
-      attempts = await withTimeout(this.redisService.getFailedLoginAttempts(emailKey), REDIS_TIMEOUT_MS);
-    } catch (err) {
-      this.logger.warn(
-        `Kiem tra so lan dang nhap sai that bai, fail-open (bo qua throttle cho lan nay): ${
-          err instanceof Error ? err.message : String(err)
-        }`,
-      );
-    }
+    const attempts = await this.revocationService.failedLoginAttempts(emailKey);
     if (attempts >= MAX_LOGIN_ATTEMPTS) {
       throw new HttpException(
         {
@@ -267,7 +233,7 @@ export class AuthService {
       // de nhanh nay ton thoi gian tuong duong nhanh "sai mat khau" ben duoi - xem chu thich
       // DUMMY_PASSWORD_HASH dau file. Ket qua bi bo qua, chi de lam phang thoi gian phan hoi.
       await bcrypt.compare(dto.password, DUMMY_PASSWORD_HASH);
-      await this.recordFailedLoginAttemptSafe(emailKey);
+      await this.revocationService.recordFailedLogin(emailKey, LOGIN_ATTEMPT_WINDOW_SECONDS);
       throw new UnauthorizedException({
       message: 'Email hoac mat khau khong dung',
       errorCode: ERROR_CODES.INVALID_CREDENTIALS,
@@ -275,44 +241,15 @@ export class AuthService {
     }
     const passwordMatches = await bcrypt.compare(dto.password, user.passwordHash);
     if (!passwordMatches) {
-      await this.recordFailedLoginAttemptSafe(emailKey);
+      await this.revocationService.recordFailedLogin(emailKey, LOGIN_ATTEMPT_WINDOW_SECONDS);
       throw new UnauthorizedException({
       message: 'Email hoac mat khau khong dung',
       errorCode: ERROR_CODES.INVALID_CREDENTIALS,
     });
     }
-    await this.resetFailedLoginAttemptsSafe(emailKey);
+    await this.revocationService.resetFailedLogins(emailKey);
     const tokens = await this.issueTokenPair(user);
     return { ...tokens, user: toPublicUser(user) };
-  }
-
-  /** Ghi nhan 1 lan dang nhap sai (fail-open) - xem chu thich REDIS_TIMEOUT_MS dau file. */
-  private async recordFailedLoginAttemptSafe(emailKey: string): Promise<void> {
-    try {
-      await withTimeout(
-        this.redisService.incrementFailedLoginAttempts(emailKey, LOGIN_ATTEMPT_WINDOW_SECONDS),
-        REDIS_TIMEOUT_MS,
-      );
-    } catch (err) {
-      this.logger.warn(
-        `Ghi nhan lan dang nhap sai that bai (bo qua, khong chan dang nhap chi vi Redis loi): ${
-          err instanceof Error ? err.message : String(err)
-        }`,
-      );
-    }
-  }
-
-  /** Xoa bo dem dang nhap sai sau khi dang nhap thanh cong (fail-open) - xem chu thich REDIS_TIMEOUT_MS dau file. */
-  private async resetFailedLoginAttemptsSafe(emailKey: string): Promise<void> {
-    try {
-      await withTimeout(this.redisService.resetFailedLoginAttempts(emailKey), REDIS_TIMEOUT_MS);
-    } catch (err) {
-      this.logger.warn(
-        `Xoa bo dem dang nhap sai that bai (bo qua, khong anh huong dang nhap thanh cong): ${
-          err instanceof Error ? err.message : String(err)
-        }`,
-      );
-    }
   }
 
   async refresh(refreshTokenValue: string) {
@@ -328,37 +265,13 @@ export class AuthService {
       });
     }
 
-    // 25/07/2026: MAJOR (review 25/07/2026) - truoc day goi thang isTokenBlacklisted() khong co
-    // try/catch: 1 su co Redis tam thoi (mat ket noi, timeout...) se nem loi thang len, lam ca
-    // luong refresh() 500 chung chung thay vi chi bo qua kiem tra blacklist - khac voi triet ly
-    // "fail-open" da ap dung o Gateway (jwt-auth.middleware.ts) va cac Redis-call khac tuong tu o
-    // Analytics-service: mat Redis tam thoi KHONG duoc phep lam sap ca luong dang nhap/refresh cua
-    // toan he thong. Danh doi co chu dich: neu Redis dang loi, coi nhu "chua bi thu hoi" (fail
-    // open) - ban ghi RefreshToken trong Postgres (kiem tra ben duoi qua revokeRefreshToken() sau
-    // nay va userRepo.findOne()) van la co che xac thuc/thu hoi CHINH, Redis blacklist chi la lop
-    // phong thu chieu sau (defense in depth) danh cho truong hop token da bi revoke NHUNG chua het
-    // han JWT - uu tien tinh san sang (availability) hon do nghiem ngat tuyet doi o day.
-    let isBlacklisted = false;
-    try {
-      isBlacklisted = await this.redisService.isTokenBlacklisted(payload.tokenId);
-    } catch (err) {
-      this.logger.warn(
-        `Kiem tra Redis blacklist that bai, coi nhu token CHUA bi thu hoi (fail-open): ${
-          err instanceof Error ? err.message : String(err)
-        }`,
-      );
-    }
-    if (isBlacklisted) {
-      throw new UnauthorizedException({
-        message: 'Refresh token da bi thu hoi',
-        errorCode: ERROR_CODES.REFRESH_TOKEN_REVOKED,
-      });
-    }
+    // 10/12/2026: bo blacklist refresh token tren Redis - revokeRefreshToken() xoa ban ghi trong Postgres
+    // ngay khi dang xuat/xoay vong, token da thu hoi se bi tu choi o buoc do (khong tim thay ban ghi).
 
     // 16/09/2026: nap kem `organization` - mirror dung kiem tra da them o login(), dam bao 1 to
     // chuc bi Super Admin khoa (Organization.isActive = false) khong the tiep tuc refresh() de
     // giu phien song sau khi bi khoa (access token cu van tu het han trong toi da 15 phut, hoac
-    // bi thu hoi ngay qua Redis blacklist - xem PlatformAdminService.setOrganizationActive()).
+    // bi thu hoi ngay qua bang revoked_users - xem PlatformAdminService.setOrganizationActive()).
     const user = await this.userRepo.findOne({ where: { id: payload.sub }, relations: { organization: true } });
     if (!user || !user.isActive || !user.organization.isActive) {
       throw new UnauthorizedException({
@@ -371,7 +284,7 @@ export class AuthService {
     // dong thoi la "chot" kiem tra token con hop le hay khong (xem chu thich trong ham) - neu no
     // nem UnauthorizedException nghia la 1 request khac da thu hoi token nay truoc, dung o day
     // ma khong cap token moi.
-    await this.revokeRefreshToken(payload.tokenId, payload.exp);
+    await this.revokeRefreshToken(payload.tokenId);
 
     const tokens = await this.issueTokenPair(user);
     return { ...tokens, user: toPublicUser(user) };
@@ -382,7 +295,7 @@ export class AuthService {
       const payload = await this.jwtService.verifyAsync<JwtRefreshPayload>(refreshTokenValue, {
         secret: this.configService.get<string>('jwt.refreshSecret'),
       });
-      await this.revokeRefreshToken(payload.tokenId, payload.exp);
+      await this.revokeRefreshToken(payload.tokenId);
     } catch {
       // Token da khong hop le / da bi thu hoi tu truoc (vd revokeRefreshToken nem loi vi affected
       // = 0) - coi nhu da dang xuat, khong can bao loi cho client.
@@ -489,33 +402,13 @@ export class AuthService {
    * chinh la "chot" quyet dinh duy nhat, request den sau bi tu choi bang UnauthorizedException
    * thay vi duoc cap token moi. Dung chung cho ca logout() va refresh() (xoay vong token).
    */
-  private async revokeRefreshToken(tokenId: string, expUnixSeconds?: number): Promise<void> {
+  private async revokeRefreshToken(tokenId: string): Promise<void> {
     const result = await this.refreshTokenRepo.delete({ id: tokenId });
     if (!result.affected) {
       throw new UnauthorizedException({
         message: 'Refresh token khong ton tai hoac da bi thu hoi',
         errorCode: ERROR_CODES.REFRESH_TOKEN_NOT_FOUND_OR_REVOKED,
       });
-    }
-    const ttlSeconds = expUnixSeconds
-      ? Math.max(0, expUnixSeconds - Math.floor(Date.now() / 1000))
-      : 0;
-    // 25/07/2026: MAJOR (review 25/07/2026) - cung tinh than fail-open voi isTokenBlacklisted()
-    // o refresh() phia tren, nhung o chieu nguoc lai (ghi thay vi doc): neu Redis dang loi luc
-    // ghi blacklist, KHONG duoc phep lam that bai ca logout()/rotation cua refresh() - ban ghi
-    // RefreshToken vua bi delete() ngay phia tren (result.affected > 0, da xac nhan truoc khi toi
-    // day) MOI la co che thu hoi CHINH va da du hieu luc (JWT verifyAsync() cua lan refresh/logout
-    // sau se khong con tim thay ban ghi tuong ung); ghi blacklist Redis o day chi la lop phong thu
-    // chieu sau bo sung, log-and-swallow neu that bai thay vi nem loi len lam nguoi dung "dang
-    // xuat khong thanh cong" hay "refresh() 500" chi vi Redis tam thoi gian doan.
-    try {
-      await this.redisService.blacklistToken(tokenId, ttlSeconds);
-    } catch (err) {
-      this.logger.warn(
-        `Ghi Redis blacklist that bai (bo qua, RefreshToken trong DB da bi thu hoi la co che chinh): ${
-          err instanceof Error ? err.message : String(err)
-        }`,
-      );
     }
   }
 
@@ -525,6 +418,17 @@ export class AuthService {
       new Set(roles.flatMap((role) => (role.permissions ?? []).map((p) => p.key))),
     );
     const roleNames = roles.map((r) => r.name);
+    // 08/12/2026: pham vi rong nhat trong cac vai tro + phong ban trong pham vi (phong minh thuoc + phong
+    // minh phu trach + moi phong con). Tinh luc phat token; doi vai tro/cay phong ban co hieu luc tu lan
+    // lam moi token ke tiep (cung co che voi permissions).
+    const dataScope = widestDataScope(roles.map((r) => r.dataScope));
+    const departments = user.isSuperAdmin
+      ? []
+      : await this.dataSource.getRepository(Department).find({
+          where: { organizationId: user.organizationId },
+          select: ['id', 'parentId', 'managerId'],
+        });
+    const departmentIds = scopeDepartmentIdsFor(departments, user.id, user.departmentId);
 
     const accessPayload: JwtAccessPayload = {
       sub: user.id,
@@ -535,6 +439,8 @@ export class AuthService {
       // 28/07/2026: xem ghi chu departmentId tai JwtAccessPayload (@app/common-dto) - nang cap
       // access-control tai lieu theo phong ban (Document Service, FolderShare).
       departmentId: user.departmentId ?? null,
+      dataScope,
+      departmentIds,
       // 16/09/2026: xem ghi chu isSuperAdmin tai JwtAccessPayload (@app/common-dto).
       isSuperAdmin: user.isSuperAdmin,
     };

@@ -9,10 +9,10 @@ import { PERMISSIONS } from '@/constants/permissions';
 import { usePermissions } from '@/stores/auth.store';
 import { useOrgUsersQuery } from '@/hooks/useOrgUsers';
 import { Modal } from '@/components/ui/Modal';
-import { Button } from '@/components/ui/Button';
 import { FormField, Input, Textarea } from '@/components/ui/Input';
 import { CustomFilterSelect } from '@/components/ui/CustomFilterSelect';
-import { useCreateDepartment, useUpdateDepartment } from '../hooks';
+import { useCreateDepartment, useDepartmentsQuery, useUpdateDepartment } from '../hooks';
+import { departmentSubtreeIds, flattenDepartmentTree } from '../department-tree';
 import type { Department } from '@/types';
 
 export function DepartmentModal({
@@ -28,6 +28,9 @@ export function DepartmentModal({
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [managerId, setManagerId] = useState('');
+  // 08/12/2026: phong ban cha ('' = cap cao nhat).
+  const [parentId, setParentId] = useState('');
+  const departmentsQuery = useDepartmentsQuery();
   const [error, setError] = useState('');
   const createDepartment = useCreateDepartment();
   const updateDepartment = useUpdateDepartment();
@@ -52,6 +55,7 @@ export function DepartmentModal({
       setName(department?.name ?? '');
       setDescription(department?.description ?? '');
       setManagerId(department?.managerId ?? '');
+      setParentId(department?.parentId ?? '');
       setError('');
     }
   }, [open, department]);
@@ -65,7 +69,7 @@ export function DepartmentModal({
     const payload = {
       name: name.trim(),
       description: description.trim() || undefined,
-      ...(canManageDepartments ? { managerId: managerId || null } : {}),
+      ...(canManageDepartments ? { managerId: managerId || null, parentId: parentId || null } : {}),
     };
     if (isEditing && department) {
       updateDepartment.mutate({ id: department.id, payload }, { onSuccess: onClose });
@@ -75,6 +79,15 @@ export function DepartmentModal({
   }
 
   const isPending = createDepartment.isPending || updateDepartment.isPending;
+
+  // 08/12/2026: lua chon phong ban cha theo cay, bo chinh no va con chau (tranh vong lap).
+  const parentOptions = useMemo(() => {
+    const all = departmentsQuery.data ?? [];
+    const excluded = department ? departmentSubtreeIds(all, department.id) : new Set<string>();
+    return flattenDepartmentTree(all)
+      .filter(({ department: d }) => !excluded.has(d.id))
+      .map(({ department: d, depth }) => ({ value: d.id, label: `${'— '.repeat(depth)}${d.name}` }));
+  }, [departmentsQuery.data, department]);
 
   return (
     <Modal
@@ -105,6 +118,18 @@ export function DepartmentModal({
             chi gom thanh vien CUA CHINH phong ban dang sua (department.managerId, backend da
             validate lai gia tri nay thuoc ve to chuc). Phong ban moi tao chua co thanh vien nao
             nen truong nay tam thoi rong/vo hieu hoa cho toi khi da co it nhat 1 thanh vien. */}
+        {canManageDepartments && (
+          <div className="space-y-1.5">
+            <label className="block text-xs font-semibold text-text-secondary">{t('admin:departmentModal.parentLabel')}</label>
+            <CustomFilterSelect
+              value={parentId}
+              onChange={setParentId}
+              ariaLabel={t('admin:departmentModal.parentLabel')}
+              options={[{ value: '', label: t('admin:departmentModal.noParentOption') }, ...parentOptions]}
+            />
+            <p className="text-xs text-text-tertiary">{t('admin:departmentModal.parentHint')}</p>
+          </div>
+        )}
         {canManageDepartments && (
           <div className="space-y-1.5">
             <label htmlFor="department-manager" className="block text-xs font-semibold text-text-secondary">

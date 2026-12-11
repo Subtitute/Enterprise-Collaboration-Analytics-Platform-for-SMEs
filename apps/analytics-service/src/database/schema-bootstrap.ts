@@ -173,6 +173,32 @@ export async function bootstrapChatbotSchema(dataSource: DataSource): Promise<vo
   logger.log('Da kiem tra/tao xong bang Chat bot noi bo (chatbot_conversations, chatbot_messages, chatbot_daily_usage).');
 }
 
+/**
+ * 11/12/2026: phan tich nen (live-analysis/). analysis_snapshots: ban nhan xet moi nhat theo pham vi ('org' hoac id
+ * phong ban), last_viewed_at de chi lam moi pham vi con duoc xem. ml_predictions: ket qua du bao moi nhat ml-service
+ * phat qua ml.events. Bang thuong (khong phai hypertable). DDL PHAI giu dong bo voi infra/timescale-init/001-init.sql.
+ */
+export async function bootstrapLiveAnalysisSchema(dataSource: DataSource): Promise<void> {
+  await dataSource.query(`
+    CREATE TABLE IF NOT EXISTS analysis_snapshots (
+      organization_id  UUID             NOT NULL,
+      scope_key        TEXT             NOT NULL,
+      payload          JSONB            NOT NULL,
+      generated_at     TIMESTAMPTZ      NOT NULL,
+      last_viewed_at   TIMESTAMPTZ      NOT NULL DEFAULT now(),
+      PRIMARY KEY (organization_id, scope_key)
+    )
+  `);
+  await dataSource.query(`
+    CREATE TABLE IF NOT EXISTS ml_predictions (
+      organization_id  UUID             PRIMARY KEY,
+      payload          JSONB            NOT NULL,
+      generated_at     TIMESTAMPTZ      NOT NULL
+    )
+  `);
+  logger.log('Da kiem tra/tao xong bang phan tich nen (analysis_snapshots, ml_predictions).');
+}
+
 /** 29/11/2026: 4 continuous aggregate tao trong infra/timescale-init/001-init.sql. */
 export const CONTINUOUS_AGGREGATES = [
   'daily_task_summary',

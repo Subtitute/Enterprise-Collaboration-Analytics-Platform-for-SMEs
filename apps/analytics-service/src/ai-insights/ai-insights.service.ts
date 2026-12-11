@@ -1,8 +1,7 @@
-import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { ERROR_CODES } from '@app/common-dto';
 import { AnalyticsService } from '../analytics/analytics.service';
-import { RedisService } from '../redis/redis.service';
+import { buildLlmProviders, completeWithFallback } from '../llm/llm-providers';
 
 export type InsightSeverity = 'critical' | 'warning' | 'info';
 export type InsightScope = 'organization' | 'department' | 'project';
@@ -29,6 +28,7 @@ export interface ActionPlanItem {
  * service khac - database-per-service) va truyen ket qua vao day de lam giau prompt. CO Y bo
  * userId khoi kieu du lieu nay (chi giu topDeviation) - xem buildAnomalyContext(): prompt gui cho
  * AI KHONG mang danh tinh cu the, tranh AI "bia" ten/nhac lai UUID tho trong van ban tra ve.
+ * 11/12/2026: nay lay tu ket qua ml-service phat qua ml.events (live-analysis/), khong con do frontend gui len.
  */
 export interface AnomalyInput {
   metrics: { totalTasks: number; completionRate: number; overdueTasks: number; attendanceRate: number };
@@ -46,8 +46,7 @@ export interface StructuredInsight {
   detail: string;
   recommendation: string | null;
   /** 24/09/2026: null khi AI khong de xuat gi them (binh thuong) HOAC khi request khong kem du
-   *  lieu bat thuong (GET /analytics/ai-insights cu, khong doi) - CHI co gia tri khi goi qua
-   *  POST /analytics/ai-insights kem `anomalies`, xem generateInsights(). */
+   *  lieu bat thuong. 11/12/2026: chi AI dien (kem ket qua bat thuong tu ml.events), nhan xet theo quy tac luon null. */
   actionPlan: ActionPlanItem | null;
   evidence: {
     value: number;
@@ -71,6 +70,8 @@ export interface AiInsightCandidateSummary {
 export interface AiInsightsResult {
   range: string;
   generatedAt: string;
+  /** 11/12/2026: nha cung cap AI da viet nhan xet ('claude' | 'gemini' | 'groq' | 'openai') hoac 'rules'. */
+  source: string;
   insights: StructuredInsight[];
   candidates: AiInsightCandidateSummary[];
 }
@@ -84,7 +85,7 @@ interface Candidate {
 }
 
 /** 1 muc AI chon ra tu danh sach candidate - CHI mang phan dinh tinh (van ban) + itemIndex de doi
- *  chieu nguoc lai candidate; KHONG mang so lieu (so lieu do BACKEND gan vao sau, xem generateInsights()). */
+ *  chieu nguoc lai candidate; KHONG mang so lieu (so lieu do BACKEND gan vao sau, xem attachEvidence()). */
 interface RawLlmInsight {
   itemIndex: number;
   severity: InsightSeverity;
@@ -97,24 +98,11 @@ interface RawLlmInsight {
   actionPlan?: ActionPlanItem | null;
 }
 
-// 28/07/2026: TTL cache DAI HON han cache KPI thuong (SUMMARY_CACHE_TTL_SECONDS = 8s trong
-// analytics.service.ts) - o day muc dich chinh KHONG phai giam tai TimescaleDB (da co cache
-// rieng cho tung truy van KPI), ma la GIAM SO LAN GOI Gemini API that su (tinh nang tao theo
-// yeu cau nguoi dung - "Tao nhan xet AI", khong phai polling tu dong) de tiet kiem han ngach
-// mien phi. 30 phut la du ngan de nhan xet khong qua "cu" so voi so lieu, du dai de 1 nguoi bam
-// nut nhieu lan lien tiep (vd de xem lai) khong ton them 1 lan goi API nao.
-const INSIGHT_CACHE_TTL_SECONDS = 1800;
-const AI_PROVIDER_TIMEOUT_MS = 15000;
-// 04/08/2026: nang tu 400 len 2048 sau khi xac minh song - cac model Gemini hien tai (vd
-// gemini-flash-latest) tinh ca "thinking token" (suy luan noi bo, khong hien thi) vao chung
-// maxOutputTokens. Muc 400 truoc day bi thinking chiem gan het, cat cut doan van tra ve giua
-// chung (finishReason=MAX_TOKENS). Can du choi cho thinking (~250-500 token quan sat duoc) +
-// doan van 3-5 cau thuc te.
-const GEMINI_MAX_OUTPUT_TOKENS = 2048;
-// 20/08/2026: cung muc voi Gemini o tren, cung ly do - openai/gpt-oss-120b (Groq) cung la model
-// suy luan, tinh "reasoning token" vao chung max_tokens. Dat reasoning_effort: 'low' luc goi (xem
-// callGroq) de giam bot phan nay, nhung van giu ngan sach rong de an toan.
-const GROQ_MAX_OUTPUT_TOKENS = 2048;
+// 11/12/2026: phan tich nen (live-analysis/) thay nut "Tao nhan xet AI" + cache 30 phut - ban nhan xet moi nhat luu
+// trong analysis_snapshots va duoc lam moi khi co du lieu moi, cua so co dinh 30 ngay. Bo cache Gemini/Groq rieng.
+export const ANALYSIS_RANGE = '30d';
+// Chay nen nen chap nhan cho lau hon luc nguoi dung bam nut truoc day.
+const AI_PROVIDER_TIMEOUT_MS = 30000;
 
 // 22/09/2026: gioi han so candidate quet (giu prompt gon, chi phi/do tre du doan) va so insight
 // hien thi toi da (giu giao dien gon, dung "vai tro dieu huong su chu y" cua tinh nang - khong
@@ -122,6 +110,11 @@ const GROQ_MAX_OUTPUT_TOKENS = 2048;
 const MAX_DEPARTMENT_CANDIDATES = 8;
 const MAX_PROJECT_CANDIDATES = 3;
 const MAX_INSIGHTS = 4;
+// 11/12/2026: nhan xet theo quy tac khi khong co khoa AI - pham vi it nhat 3 viec moi, lech moc tu 15 diem % tro len
+// la dang chu y, tu 30 diem la nghiem trong.
+const RULE_MIN_TASKS = 3;
+const RULE_WARNING_GAP = 15;
+const RULE_CRITICAL_GAP = 30;
 
 const RANGE_LABELS: Record<string, string> = {
   '7d': '7 ngày gần nhất',
@@ -138,11 +131,15 @@ const RANGE_LABELS: Record<string, string> = {
  * severity/scope ro rang de ve giao dien truc quan hon nhieu so voi doc 1 doan van.
  *
  * Nguyen tac quan trong: AI KHONG BAO GIO tu tinh/tra ve so lieu (evidence.value/comparisonValue) -
- * cac gia tri nay BACKEND tu gan vao TU DU LIEU THAT cua candidate duoc chon (xem generateInsights()),
+ * cac gia tri nay BACKEND tu gan vao TU DU LIEU THAT cua candidate duoc chon (xem attachEvidence()),
  * AI chi tra ve itemIndex (de doi chieu) + phan van ban dinh tinh (headline/detail/recommendation).
  * Day la diem khac biet cot loi voi ban thiet ke cu: AI khong con "tinh toan ho" so lieu tu du lieu
  * tho gui kem prompt, ma CHI xep hang/dien giai so lieu BACKEND DA TINH SAN - loai bo hoan toan rui
  * ro AI "bia" hoac tinh sai con so hien thi cho nguoi dung.
+ *
+ * 11/12/2026: AI (Claude/Gemini/Groq/ChatGPT theo LLM_PROVIDER_ORDER) chi la lop dien giai - khong co khoa
+ * hoac moi nha cung cap deu loi thi buildRuleInsights() chon muc dang chu y theo nguong co dinh, cung dinh
+ * dang StructuredInsight nen giao dien khong doi.
  */
 @Injectable()
 export class AiInsightsService {
@@ -150,108 +147,47 @@ export class AiInsightsService {
 
   constructor(
     private readonly analyticsService: AnalyticsService,
-    private readonly redisService: RedisService,
     private readonly configService: ConfigService,
   ) {}
 
+  hasLlm(): boolean {
+    return buildLlmProviders(this.configService, 'analysis').length > 0;
+  }
+
   /**
-   * 24/09/2026: them tham so `anomalies` (mac dinh [] - GIU NGUYEN hanh vi cu 100% cho
-   * GET /analytics/ai-insights, khong doi cache key/logic). Khi POST /analytics/ai-insights goi
-   * kem du lieu bat thuong THAT (khong rong), CHU DINH bo qua Redis cache (ca doc lan ghi) - day
-   * la duong goi "lam giau" theo yeu cau ngay sau 1 lan quet Anomaly Detection moi, khong nen tra
-   * ve/ghi de 1 ket qua da cache TU LAN GOI KHONG co boi canh bat thuong (hoac nguoc lai).
+   * 11/12/2026: tao ban nhan xet cho 1 pham vi (to chuc, hoac phong ban voi Manager). `anomalies` la ket qua
+   * phat hien bat thuong ml-service da phat qua ml.events (truoc day frontend tu goi roi gui kem). `useLlm`
+   * false = chi theo quy tac (lan xem dau tien can tra ngay, ban AI lam sau o nen).
    */
-  // 26/10/2026: them `scopeDepartmentId` (tuy chon) - Manager chi duoc AI quet phong ban cua minh
-  // (+ du an, chi tinh task cua phong ban) thay vi toan to chuc + MOI phong ban nhu truoc; cache key
-  // tach rieng theo phong ban de Manager khong doc lai ban nhan xet toan to chuc da cache cua Org Admin.
-  async generateInsights(
+  async buildInsights(
     organizationId: string,
-    range: string,
-    anomalies: AnomalyInput[] = [],
-    scopeDepartmentId?: string,
+    scopeDepartmentId: string | undefined,
+    anomalies: AnomalyInput[],
+    useLlm: boolean,
   ): Promise<AiInsightsResult> {
-    const useCache = anomalies.length === 0;
-    const cacheKey = scopeDepartmentId
-      ? `analytics:ai-insights:${organizationId}:${range}:dept:${scopeDepartmentId}`
-      : `analytics:ai-insights:${organizationId}:${range}`;
-
-    if (useCache) {
+    const candidates = await this.buildCandidates(organizationId, ANALYSIS_RANGE, scopeDepartmentId);
+    const summary = candidates.map((c) => ({ scope: c.scope, scopeId: c.scopeId, completionRate: c.completionRate }));
+    const providers = useLlm ? buildLlmProviders(this.configService, 'analysis') : [];
+    if (providers.length > 0) {
       try {
-        const cached = await this.redisService.getJson<AiInsightsResult>(cacheKey);
-        if (cached) return cached;
+        const prompt = buildStructuredPrompt(ANALYSIS_RANGE, candidates, anomalies);
+        const { provider, value } = await completeWithFallback(providers, prompt, AI_PROVIDER_TIMEOUT_MS, (text) => {
+          const insights = attachEvidence(parseInsightsJson(text), candidates);
+          if (insights.length === 0) throw new Error('Khong muc nao khop danh sach ung vien');
+          return insights;
+        });
+        return { range: ANALYSIS_RANGE, generatedAt: new Date().toISOString(), source: provider, insights: value, candidates: summary };
       } catch (err) {
-        this.logger.warn(
-          `Doc cache Redis that bai (key=${cacheKey}) - coi nhu cache miss va tao nhan xet moi: ${(err as Error).message}`,
-        );
+        this.logger.warn(`Nhan xet bang AI that bai, dung nhan xet theo quy tac: ${(err as Error).message}`);
       }
     }
-
-    const geminiApiKey = this.configService.get<string>('gemini.apiKey');
-    const groqApiKey = this.configService.get<string>('groq.apiKey');
-    if (!geminiApiKey && !groqApiKey) {
-      throw new ServiceUnavailableException({
-        message: 'Tinh nang Nhan xet AI chua duoc cau hinh (thieu ca GEMINI_API_KEY lan GROQ_API_KEY) - lien he quan tri he thong.',
-        errorCode: ERROR_CODES.AI_INSIGHT_NOT_CONFIGURED,
-      });
-    }
-
-    const candidates = await this.buildCandidates(organizationId, range, scopeDepartmentId);
-    const prompt = buildStructuredPrompt(range, candidates, anomalies);
-    const rawInsights = await this.generateStructuredInsights(prompt, geminiApiKey, groqApiKey);
-
-    // 26/10/2026: candidates[0] la MOC so sanh (toan to chuc voi Org Admin, phong ban voi Manager).
-    const orgCandidate = candidates[0];
-    const insights: StructuredInsight[] = [];
-    for (const raw of rawInsights) {
-      const candidate = candidates[raw.itemIndex];
-      // AI co the "bia" itemIndex khong ton tai (vd doc sai so, hoac danh sach candidate qua
-      // ngan) - bo qua muc do thay vi de crash toan bo phan hoi (cac muc con lai van hien thi binh
-      // thuong, tuong tu cach getVisibleProjectIds() rong khong lam sap ProjectsService.findAll()).
-      if (!candidate) continue;
-      insights.push({
-        scope: candidate.scope,
-        scopeId: candidate.scopeId,
-        severity: raw.severity,
-        metric: raw.metric,
-        headline: raw.headline,
-        detail: raw.detail,
-        recommendation: raw.recommendation,
-        actionPlan: raw.actionPlan ?? null,
-        evidence: {
-          value: candidate.completionRate,
-          comparisonValue: candidate === orgCandidate ? null : orgCandidate.completionRate,
-          comparisonScope: candidate === orgCandidate ? null : orgCandidate.scope,
-          unit: 'percent',
-        },
-      });
-      if (insights.length >= MAX_INSIGHTS) break;
-    }
-
-    if (insights.length === 0) {
-      throw new ServiceUnavailableException({
-        message: 'Khong the tao nhan xet AI luc nay, vui long thu lai sau.',
-        errorCode: ERROR_CODES.AI_INSIGHT_GENERATION_FAILED,
-      });
-    }
-
-    const result: AiInsightsResult = {
-      range,
+    return {
+      range: ANALYSIS_RANGE,
       generatedAt: new Date().toISOString(),
-      insights,
-      candidates: candidates.map((c) => ({ scope: c.scope, scopeId: c.scopeId, completionRate: c.completionRate })),
+      source: 'rules',
+      insights: buildRuleInsights(candidates),
+      candidates: summary,
     };
-
-    if (useCache) {
-      try {
-        await this.redisService.setJson(cacheKey, result, INSIGHT_CACHE_TTL_SECONDS);
-      } catch (err) {
-        this.logger.warn(
-          `Ghi cache Redis that bai (key=${cacheKey}) - bo qua, van tra ve ket qua da tao cho request nay: ${(err as Error).message}`,
-        );
-      }
-    }
-
-    return result;
   }
 
   /**
@@ -331,145 +267,92 @@ export class AiInsightsService {
 
     return candidates;
   }
+}
 
-  /**
-   * 20/08/2026: Gemini free tier thinh thoang tra ve 503 "qua tai" khi Google gap spike nhu cau
-   * toan cuc (anh huong moi tier, khong rieng free - da xac minh qua log thuc te) - them Groq
-   * (phan cung suy luan chuyen dung LPU, free tier it bi nghen hon vi khong dung chung GPU pool)
-   * lam phuong an du phong TU DONG thay vi bat nguoi dung phai bam thu lai. Uu tien Gemini truoc
-   * (van phong tieng Viet tot hon, model doc quyen lon hon), chi rot xuong Groq khi Gemini
-   * loi/chua cau hinh.
-   *
-   * 22/09/2026: mo rong pham vi "that bai" ngoai loi HTTP/mang - neu Gemini tra ve 200 OK nhung
-   * noi dung KHONG PHAI JSON hop le hoac khong co muc nao vuot qua validate (xem parseInsightsJson()),
-   * cung coi la that bai va rot xuong Groq du phong - truoc day (ban prose) chi loi mang/HTTP moi
-   * kich hoat du phong, "tra ve OK nhung noi dung vo dung" khong duoc coi la loi vi chi la 1 doan
-   * van tu do, khong co gi de validate.
-   */
-  private async generateStructuredInsights(
-    prompt: string,
-    geminiApiKey?: string,
-    groqApiKey?: string,
-  ): Promise<RawLlmInsight[]> {
-    if (geminiApiKey) {
-      try {
-        const text = await this.callGemini(geminiApiKey, prompt);
-        return parseInsightsJson(text);
-      } catch (err) {
-        this.logger.warn(`Gemini that bai/tra ve JSON khong hop le, thu Groq du phong (neu co cau hinh): ${(err as Error).message}`);
-      }
-    }
-    if (groqApiKey) {
-      try {
-        const text = await this.callGroq(groqApiKey, prompt);
-        return parseInsightsJson(text);
-      } catch (err) {
-        this.logger.error(`Groq (du phong) cung that bai: ${(err as Error).message}`);
-      }
-    }
-    throw new ServiceUnavailableException({
-      message: 'Khong the tao nhan xet AI luc nay, vui long thu lai sau.',
-      errorCode: ERROR_CODES.AI_INSIGHT_GENERATION_FAILED,
-    });
+/**
+ * 11/12/2026: gan so lieu THAT cua candidate vao muc AI chon (tach tu generateInsights() cu) - AI khong bao gio tu
+ * dua so lieu; itemIndex khong ton tai thi bo qua muc do.
+ */
+function attachEvidence(rawInsights: RawLlmInsight[], candidates: Candidate[]): StructuredInsight[] {
+  // 26/10/2026: candidates[0] la MOC so sanh (toan to chuc voi Org Admin, phong ban voi Manager).
+  const base = candidates[0];
+  const insights: StructuredInsight[] = [];
+  for (const raw of rawInsights) {
+    const candidate = candidates[raw.itemIndex];
+    if (!candidate) continue;
+    insights.push(toInsight(candidate, base, raw.severity, raw.headline, raw.detail, raw.recommendation, raw.metric, raw.actionPlan ?? null));
+    if (insights.length >= MAX_INSIGHTS) break;
+  }
+  return insights;
+}
+
+function toInsight(
+  candidate: Candidate,
+  base: Candidate,
+  severity: InsightSeverity,
+  headline: string,
+  detail: string,
+  recommendation: string | null,
+  metric = 'completion_rate',
+  actionPlan: ActionPlanItem | null = null,
+): StructuredInsight {
+  const isBase = candidate === base;
+  return {
+    scope: candidate.scope,
+    scopeId: candidate.scopeId,
+    severity,
+    metric,
+    headline,
+    detail,
+    recommendation,
+    actionPlan,
+    evidence: {
+      value: candidate.completionRate,
+      comparisonValue: isBase ? null : base.completionRate,
+      comparisonScope: isBase ? null : base.scope,
+      unit: 'percent',
+    },
+  };
+}
+
+const SEVERITY_ORDER: Record<InsightSeverity, number> = { critical: 0, warning: 1, info: 2 };
+
+/**
+ * 11/12/2026: nhan xet theo quy tac (khong can AI): ty le hoan thanh cua moc (< 50% canh bao, >= 80% ghi nhan) va
+ * cac pham vi lech moc tu RULE_WARNING_GAP diem tro len, lech nhieu nhat truoc. Van ban tieng Viet, khong neu ten
+ * (giao dien tu hien ten pham vi qua scopeId).
+ */
+export function buildRuleInsights(candidates: Candidate[]): StructuredInsight[] {
+  const base = candidates[0];
+  const baseDetail = `Hoàn thành ${base.totalTasksCompleted}/${base.totalTasksCreated} công việc tạo mới trong 30 ngày gần nhất.`;
+  const picked: StructuredInsight[] = [];
+  if (base.totalTasksCreated >= RULE_MIN_TASKS && base.completionRate < 50) {
+    picked.push(toInsight(base, base, 'warning', `Tỷ lệ hoàn thành chung mới đạt ${base.completionRate}%`, baseDetail, 'Ưu tiên đóng các việc sắp đến hạn và xem lại kế hoạch tuần.'));
+  } else if (base.totalTasksCreated >= RULE_MIN_TASKS && base.completionRate >= 80) {
+    picked.push(toInsight(base, base, 'info', `Tỷ lệ hoàn thành chung đạt ${base.completionRate}%`, baseDetail, null));
   }
 
-  /**
-   * Goi truc tiep REST API cua Gemini qua `fetch` co san cua Node 20 (xem package.json
-   * "engines") thay vi them SDK `@google/genai` - endpoint nay chi la 1 lan POST/JSON don gian,
-   * them SDK cho 1 lan goi duy nhat la khong can thiet (dung dinh huong "toi gian" cua du an -
-   * ClaudeRule.md muc 8).
-   *
-   * 20/08/2026: nem Error thuong (khong phai ServiceUnavailableException) - loi o day duoc
-   * generateStructuredInsights() bat va co the rot xuong Groq du phong, nem thang HTTP exception o
-   * day se lam loi vuot qua ca bau du phong.
-   */
-  private async callGemini(apiKey: string, prompt: string): Promise<string> {
-    const model = this.configService.get<string>('gemini.model');
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
-
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), AI_PROVIDER_TIMEOUT_MS);
-
-    let response: Response;
-    try {
-      response = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: { temperature: 0.4, maxOutputTokens: GEMINI_MAX_OUTPUT_TOKENS },
-        }),
-        signal: controller.signal,
-      });
-    } catch (err) {
-      throw new Error(`Goi Gemini API that bai (mang/timeout): ${(err as Error).message}`);
-    } finally {
-      clearTimeout(timeout);
-    }
-
-    if (!response.ok) {
-      const body = await response.text().catch(() => '');
-      throw new Error(`Gemini API tra ve loi HTTP ${response.status}: ${body}`);
-    }
-
-    const data = (await response.json()) as {
-      candidates?: { content?: { parts?: { text?: string }[] } }[];
-    };
-    const text = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-    if (!text) {
-      throw new Error(`Gemini API tra ve phan hoi khong co noi dung: ${JSON.stringify(data)}`);
-    }
-    return text;
+  const gaps = candidates
+    .slice(1)
+    .filter((c) => c.totalTasksCreated >= RULE_MIN_TASKS)
+    .map((c) => ({ c, gap: Math.round((c.completionRate - base.completionRate) * 10) / 10 }))
+    .filter(({ gap }) => Math.abs(gap) >= RULE_WARNING_GAP)
+    .sort((a, b) => Math.abs(b.gap) - Math.abs(a.gap));
+  for (const { c, gap } of gaps) {
+    if (picked.length >= MAX_INSIGHTS) break;
+    const detail = `Hoàn thành ${c.totalTasksCompleted}/${c.totalTasksCreated} công việc tạo mới trong 30 ngày (${c.completionRate}%), mức chung là ${base.completionRate}%.`;
+    picked.push(
+      gap < 0
+        ? toInsight(c, base, gap <= -RULE_CRITICAL_GAP ? 'critical' : 'warning', `Tỷ lệ hoàn thành thấp hơn mức chung ${-gap} điểm`, detail, 'Rà soát khối lượng việc và các việc đang bị chặn, cân nhắc phân bổ lại người.')
+        : toInsight(c, base, 'info', `Tỷ lệ hoàn thành cao hơn mức chung ${gap} điểm`, detail, null),
+    );
   }
 
-  /**
-   * Groq dung dinh dang REST tuong thich OpenAI chat-completions (khac hoan toan Gemini) -
-   * https://api.groq.com/openai/v1/chat/completions, header Authorization: Bearer <key>. Model
-   * mac dinh openai/gpt-oss-120b (xem groq.model o configuration.ts) la model suy luan (giong
-   * Gemini co "thinking token"), dat reasoning_effort: 'low' vi tac vu nay chi can 1 mang JSON
-   * ngan, khong can suy luan nhieu buoc.
-   */
-  private async callGroq(apiKey: string, prompt: string): Promise<string> {
-    const model = this.configService.get<string>('groq.model');
-    const url = 'https://api.groq.com/openai/v1/chat/completions';
-
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), AI_PROVIDER_TIMEOUT_MS);
-
-    let response: Response;
-    try {
-      response = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
-        body: JSON.stringify({
-          model,
-          messages: [{ role: 'user', content: prompt }],
-          temperature: 0.4,
-          max_tokens: GROQ_MAX_OUTPUT_TOKENS,
-          reasoning_effort: 'low',
-        }),
-        signal: controller.signal,
-      });
-    } catch (err) {
-      throw new Error(`Goi Groq API that bai (mang/timeout): ${(err as Error).message}`);
-    } finally {
-      clearTimeout(timeout);
-    }
-
-    if (!response.ok) {
-      const body = await response.text().catch(() => '');
-      throw new Error(`Groq API tra ve loi HTTP ${response.status}: ${body}`);
-    }
-
-    const data = (await response.json()) as {
-      choices?: { message?: { content?: string } }[];
-    };
-    const text = data.choices?.[0]?.message?.content?.trim();
-    if (!text) {
-      throw new Error(`Groq API tra ve phan hoi khong co noi dung: ${JSON.stringify(data)}`);
-    }
-    return text;
+  if (picked.length === 0) {
+    const headline = base.totalTasksCreated > 0 ? `Tiến độ ổn định, hoàn thành ${base.completionRate}%` : 'Chưa có công việc mới trong 30 ngày gần nhất';
+    picked.push(toInsight(base, base, 'info', headline, baseDetail, null));
   }
+  return picked.sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]);
 }
 
 /**
@@ -477,7 +360,7 @@ export class AiInsightsService {
  * Groq) thinh thoang boc ket qua JSON trong markdown code fence (```json ... ```) du prompt yeu
  * cau "khong kem markdown", nen luon thu boc tach truoc khi JSON.parse(). Loc bo tung phan tu
  * KHONG hop le (thay vi nem loi toan bo mang) - 1 phan tu sai dinh dang khong nen huy hoai ca 3
- * phan tu con lai hop le. Nem loi (kich hoat rot xuong Groq du phong o generateStructuredInsights())
+ * phan tu con lai hop le. Nem loi (11/12/2026: completeWithFallback() thu nha cung cap ke tiep)
  * CHI khi KHONG CON phan tu hop le nao sau khi loc.
  */
 function parseInsightsJson(text: string): RawLlmInsight[] {

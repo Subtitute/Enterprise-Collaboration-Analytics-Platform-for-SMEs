@@ -382,6 +382,14 @@ export const DollarSignIcon = (p: IconProps) => (
   </svg>
 );
 
+// 10/12/2026: icon so sach cho muc Ke toan.
+export const BookOpenIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <path d="M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2z" />
+    <path d="M22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7z" />
+  </svg>
+);
+
 export const TrendingUpIcon = (p: IconProps) => (
   <svg {...base(p)}>
     <polyline points="23 6 13.5 15.5 8.5 10.5 1 18" />

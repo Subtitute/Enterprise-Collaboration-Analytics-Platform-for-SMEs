@@ -16,3 +16,6 @@ opencv-python-headless==4.10.0.84
 # 26/10/2026: kho anh nhan dien goc (bucket private ml-face-references, Technical_Spec.md muc 27.5) -
 # SDK MinIO chinh thuc (S3-compatible), chi dung put/get/remove; KHONG ky presigned URL cho anh nay.
 minio==7.2.15
+# 11/12/2026: tokenizer cho model embedding cuc bo multilingual-e5-small (RAG tai lieu, app/embedding.py) -
+# sentencepiece thay `tokenizers` vi nhe hon ~200MB RAM voi cung ma token.
+sentencepiece==0.2.0

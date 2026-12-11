@@ -3,7 +3,7 @@ import type { JwtService } from '@nestjs/jwt';
 import type { Socket } from 'socket.io';
 import type { DataSource } from 'typeorm';
 import { PERMISSIONS, type JwtAccessPayload } from '@app/common-dto';
-import type { RedisService } from '../redis/redis.service';
+import type { RevokedUsersService } from '@app/common-guard';
 import { AnalyticsGateway } from './analytics.gateway';
 
 /**
@@ -26,6 +26,9 @@ describe('AnalyticsGateway.handleConnection', () => {
     email: 'user@example.com',
     roles: ['manager'],
     permissions: [PERMISSIONS.ANALYTICS_VIEW],
+    // 08/12/2026: pham vi du lieu gan vao vai tro.
+    dataScope: 'self',
+    departmentIds: [],
   };
 
   function createSocket(token?: string): Socket {
@@ -38,7 +41,7 @@ describe('AnalyticsGateway.handleConnection', () => {
   }
 
   function createGateway(
-    options: { blacklisted?: boolean | Error; verifyError?: boolean; payload?: JwtAccessPayload } = {},
+    options: { blacklisted?: boolean; verifyError?: boolean; payload?: JwtAccessPayload } = {},
   ) {
     const jwtService = {
       verifyAsync: options.verifyError
@@ -46,19 +49,17 @@ describe('AnalyticsGateway.handleConnection', () => {
         : jest.fn().mockResolvedValue(options.payload ?? PAYLOAD),
     } as unknown as JwtService;
     const configService = { get: jest.fn().mockReturnValue('test-secret') } as unknown as ConfigService;
-    const isUserBlacklisted =
-      options.blacklisted instanceof Error
-        ? jest.fn().mockRejectedValue(options.blacklisted)
-        : jest.fn().mockResolvedValue(options.blacklisted ?? false);
-    const redisService = { isUserBlacklisted } as unknown as RedisService;
+    // 10/12/2026: thay RedisService - danh sach thu hoi trong bo nho (RevokedUsersService).
+    const revokedUsers = { isRevoked: jest.fn().mockReturnValue(options.blacklisted ?? false) } as unknown as RevokedUsersService;
     // 26/10/2026: dataSource tra phong ban Manager dang phu trach (dim_department_manager) - xem resolveRooms().
     const dataSource = { query: jest.fn().mockResolvedValue([{ department_id: 'dept-2' }]) } as unknown as DataSource;
-    const gateway = new AnalyticsGateway(jwtService, configService, redisService, dataSource);
+    const gateway = new AnalyticsGateway(jwtService, configService, revokedUsers, dataSource);
     return { gateway };
   }
 
   // 26/10/2026: chia phong theo pham vi - chi Org Admin con vao phong toan to chuc.
-  const ADMIN_PAYLOAD: JwtAccessPayload = { ...PAYLOAD, roles: ['Org Admin'], permissions: [PERMISSIONS.ANALYTICS_VIEW, PERMISSIONS.USER_MANAGE] };
+  // 08/12/2026: pham vi lay tu vai tro (dataScope) thay vi USER_MANAGE.
+  const ADMIN_PAYLOAD: JwtAccessPayload = { ...PAYLOAD, roles: ['Org Admin'], permissions: [PERMISSIONS.ANALYTICS_VIEW, PERMISSIONS.USER_MANAGE], dataScope: 'organization' };
 
   it('Org Admin hop le, khong blacklist: join dung room org:<id>, khong ngat ket noi', async () => {
     const { gateway } = createGateway({ payload: ADMIN_PAYLOAD });
@@ -71,7 +72,7 @@ describe('AnalyticsGateway.handleConnection', () => {
   });
 
   it('Manager: KHONG vao phong toan to chuc - chi phong user:<minh> + dept:<phong ban JWT/phong ban phu trach>', async () => {
-    const { gateway } = createGateway({ payload: { ...PAYLOAD, departmentId: 'dept-1' } });
+    const { gateway } = createGateway({ payload: { ...PAYLOAD, departmentId: 'dept-1', dataScope: 'department', departmentIds: ['dept-1'] } });
     const socket = createSocket('valid.token');
 
     await gateway.handleConnection(socket);
@@ -125,16 +126,6 @@ describe('AnalyticsGateway.handleConnection', () => {
 
     expect(socket.disconnect).toHaveBeenCalledWith(true);
     expect(socket.join).not.toHaveBeenCalled();
-  });
-
-  it('fail-open (van join room) khi Redis loi luc kiem tra blacklist', async () => {
-    const { gateway } = createGateway({ blacklisted: new Error('Redis timeout'), payload: ADMIN_PAYLOAD });
-    const socket = createSocket('valid.token');
-
-    await gateway.handleConnection(socket);
-
-    expect(socket.join).toHaveBeenCalledWith(['org:org-1']);
-    expect(socket.disconnect).not.toHaveBeenCalled();
   });
 
   it('ngat ket noi khi token hop le, khong blacklist, NHUNG thieu quyen analytics:view (vd Employee mac dinh)', async () => {

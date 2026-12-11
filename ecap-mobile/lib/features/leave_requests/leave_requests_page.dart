@@ -52,12 +52,26 @@ class _LeaveRequestsPageState extends State<LeaveRequestsPage> {
     if (created == true && mounted) _load();
   }
 
+  /// 10/12/2026: khoang nghi kem nua ngay, vd "Chiều 14/12/2026 → Sáng 16/12/2026".
+  String _rangeLabel(LeaveRequest r) {
+    if (r.startDate == r.endDate) {
+      if (r.endMorning) return 'Sáng ${formatDateVi(r.startDate)}';
+      if (r.startAfternoon) return 'Chiều ${formatDateVi(r.startDate)}';
+      return formatDateVi(r.startDate);
+    }
+    final from = '${r.startAfternoon ? 'Chiều ' : ''}${formatDateVi(r.startDate)}';
+    final to = '${r.endMorning ? 'Sáng ' : ''}${formatDateVi(r.endDate)}';
+    return '$from → $to';
+  }
+
   Color _statusColor(LeaveRequestStatus status) {
     switch (status) {
       case LeaveRequestStatus.approved:
         return Colors.green;
       case LeaveRequestStatus.rejected:
         return Colors.red;
+      case LeaveRequestStatus.cancelled:
+        return Colors.grey;
       case LeaveRequestStatus.pending:
         return Colors.orange;
     }
@@ -84,7 +98,7 @@ class _LeaveRequestsPageState extends State<LeaveRequestsPage> {
                   ..._requests.map(
                     (r) => Card(
                       child: ListTile(
-                        title: Text('${formatDateVi(r.startDate)} → ${formatDateVi(r.endDate)}'),
+                        title: Text(_rangeLabel(r)),
                         subtitle: Text('${leaveTypeLabelVi(r.leaveType)}\n${r.reason}'),
                         isThreeLine: true,
                         trailing: Chip(
@@ -116,6 +130,9 @@ class _NewLeaveRequestDialogState extends State<_NewLeaveRequestDialog> {
   DateTime? _endDate;
   final _reasonController = TextEditingController();
   String _leaveType = leaveTypeDefault;
+  // 10/12/2026: nghi nua ngay.
+  bool _startAfternoon = false;
+  bool _endMorning = false;
   bool _submitting = false;
   String? _errorMessage;
 
@@ -127,7 +144,11 @@ class _NewLeaveRequestDialogState extends State<_NewLeaveRequestDialog> {
       lastDate: DateTime.now().add(const Duration(days: 365)),
     );
     if (picked == null) return;
-    setState(() => isStart ? _startDate = picked : _endDate = picked);
+    setState(() {
+      isStart ? _startDate = picked : _endDate = picked;
+      _startAfternoon = false;
+      _endMorning = false;
+    });
   }
 
   Future<void> _submit() async {
@@ -151,6 +172,8 @@ class _NewLeaveRequestDialogState extends State<_NewLeaveRequestDialog> {
         'endDate': _endDate!.toIso8601String().split('T').first,
         'reason': _reasonController.text.trim(),
         'leaveType': _leaveType,
+        'startAfternoon': _startAfternoon,
+        'endMorning': _endMorning,
       });
       if (mounted) Navigator.of(context).pop(true);
     } on ApiException catch (e) {
@@ -186,6 +209,35 @@ class _NewLeaveRequestDialogState extends State<_NewLeaveRequestDialog> {
             trailing: const Icon(Icons.calendar_today),
             onTap: () => _pickDate(isStart: false),
           ),
+          // 10/12/2026: don 1 ngay chon ca ngay/sang/chieu; don nhieu ngay chon nua ngay o ngay dau/cuoi.
+          if (_startDate != null && _endDate != null && _startDate == _endDate)
+            DropdownButtonFormField<String>(
+              initialValue: _startAfternoon ? 'AFTERNOON' : (_endMorning ? 'MORNING' : 'FULL'),
+              decoration: const InputDecoration(labelText: 'Thời lượng nghỉ'),
+              items: const [
+                DropdownMenuItem(value: 'FULL', child: Text('Cả ngày')),
+                DropdownMenuItem(value: 'MORNING', child: Text('Buổi sáng')),
+                DropdownMenuItem(value: 'AFTERNOON', child: Text('Buổi chiều')),
+              ],
+              onChanged: (v) => setState(() {
+                _startAfternoon = v == 'AFTERNOON';
+                _endMorning = v == 'MORNING';
+              }),
+            ),
+          if (_startDate != null && _endDate != null && _startDate!.isBefore(_endDate!)) ...[
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              value: _startAfternoon,
+              title: const Text('Ngày đầu chỉ nghỉ buổi chiều'),
+              onChanged: (v) => setState(() => _startAfternoon = v ?? false),
+            ),
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              value: _endMorning,
+              title: const Text('Ngày cuối chỉ nghỉ buổi sáng'),
+              onChanged: (v) => setState(() => _endMorning = v ?? false),
+            ),
+          ],
           // 04/11/2026: chon loai nghi (mac dinh phep nam) - server dung de tinh so du / kiem tra trung ngay.
           DropdownButtonFormField<String>(
             initialValue: _leaveType,

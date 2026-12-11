@@ -37,7 +37,7 @@ function formatGmt7RelativeTime(value: string | null | undefined, t: TFunction, 
     return t('dashboard:relativeTime.weeksAgo', { count: diffWeek });
   }
 
-  const locale = lang === 'en' ? 'en-US' : lang === 'ja' ? 'ja-JP' : 'vi-VN';
+  const locale = lang === 'en' ? 'en-US' : 'vi-VN';
   return new Intl.DateTimeFormat(locale, {
     day: '2-digit',
     month: '2-digit',

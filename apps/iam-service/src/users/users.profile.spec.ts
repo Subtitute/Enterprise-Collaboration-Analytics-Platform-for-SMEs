@@ -14,7 +14,9 @@ describe('UsersService - ho so, avatar, danh sach nhan vien', () => {
   const ORG = 'org-1';
   const DEPT_A = 'dept-a';
   const DEPT_B = 'dept-b';
-  const role = (name: string) => ({ id: `role-${name}`, name });
+  // 08/12/2026: vai tro mang pham vi du lieu (muc vai tro suy tu pham vi, khong con suy tu ten).
+  const SCOPE_BY_NAME: Record<string, string> = { 'Org Admin': 'organization', Manager: 'department', Employee: 'self' };
+  const role = (name: string) => ({ id: `role-${name}`, name, dataScope: SCOPE_BY_NAME[name] ?? 'self' });
   const users: Record<string, any> = {
     admin: { id: 'admin', organizationId: ORG, departmentId: DEPT_A, roles: [role('Org Admin')], email: 'a@x.vn', fullName: 'Admin' },
     manager: { id: 'manager', organizationId: ORG, departmentId: DEPT_A, roles: [role('Manager')], email: 'm@x.vn', fullName: 'Manager' },
@@ -23,11 +25,11 @@ describe('UsersService - ho so, avatar, danh sach nhan vien', () => {
     empB: { id: 'empB', organizationId: ORG, departmentId: DEPT_B, roles: [role('Employee')], email: 'eb@x.vn', fullName: 'Emp B' },
   };
   const callers: Record<string, ProfileCaller> = {
-    admin: { userId: 'admin', permissions: [PERMISSIONS.USER_MANAGE, PERMISSIONS.USER_INVITE], departmentId: DEPT_A },
-    manager: { userId: 'manager', permissions: [PERMISSIONS.USER_INVITE], departmentId: DEPT_A },
-    managerNoDept: { userId: 'manager', permissions: [PERMISSIONS.USER_INVITE], departmentId: null },
-    emp: { userId: 'emp', permissions: [], departmentId: DEPT_A },
-    superAdmin: { userId: 'sa', permissions: [PERMISSIONS.USER_MANAGE], departmentId: null, isSuperAdmin: true },
+    admin: { userId: 'admin', permissions: [PERMISSIONS.USER_MANAGE, PERMISSIONS.USER_INVITE], departmentId: DEPT_A, dataScope: 'organization', departmentIds: [DEPT_A] },
+    manager: { userId: 'manager', permissions: [PERMISSIONS.USER_INVITE], departmentId: DEPT_A, dataScope: 'department', departmentIds: [DEPT_A] },
+    managerNoDept: { userId: 'manager', permissions: [PERMISSIONS.USER_INVITE], departmentId: null, dataScope: 'department', departmentIds: [] },
+    emp: { userId: 'emp', permissions: [], departmentId: DEPT_A, dataScope: 'self', departmentIds: [DEPT_A] },
+    superAdmin: { userId: 'sa', permissions: [PERMISSIONS.USER_MANAGE], departmentId: null, isSuperAdmin: true, dataScope: 'organization', departmentIds: [] },
   };
 
   let userRepo: { findOne: jest.Mock; findAndCount: jest.Mock; createQueryBuilder: jest.Mock };
@@ -88,7 +90,7 @@ describe('UsersService - ho so, avatar, danh sach nhan vien', () => {
       { find: jest.fn().mockResolvedValue([]) } as any,
       { findOne: jest.fn().mockResolvedValue({ id: DEPT_A }) } as any,
       outboxService as any,
-      { blacklistUser: jest.fn() } as any,
+      { revokeUsers: jest.fn(), restoreUsers: jest.fn() } as any, // 10/12/2026: RevocationService thay RedisService
       configService as any,
       minio as any,
       emailService as any,
@@ -171,12 +173,13 @@ describe('UsersService - ho so, avatar, danh sach nhan vien', () => {
       }
     });
 
-    it('Manager: khoa phong ban JWT, bo chinh minh + Manager/Org Admin; tra ho so day du', async () => {
+    // 08/12/2026: khoa theo cac phong trong pham vi (ca phong con), bo nguoi giu vai tro pham vi rong hon
+    // ca nhan; bo loc phong ban cua client chi thu hep trong pham vi (phong ngoai pham vi -> rong).
+    it('Manager: khoa phong ban JWT, bo chinh minh + lanh dao/truong phong; tra ho so day du', async () => {
       const res = await service.directory(ORG, callers.manager, { page: 1, limit: 20, departmentId: DEPT_B } as any);
       const conditions = qb.andWhere.mock.calls.map((c) => String(c[0]));
-      expect(qb.andWhere).toHaveBeenCalledWith('u.departmentId = :callerDept', { callerDept: DEPT_A });
-      expect(conditions.some((c) => c.includes("IN ('org admin', 'manager')"))).toBe(true);
-      expect(conditions.some((c) => c.includes(':departmentId'))).toBe(false); // bo qua bo loc phong ban khac
+      expect(qb.andWhere).toHaveBeenCalledWith('u.departmentId IN (:...deptIds)', { deptIds: [DEPT_A] });
+      expect(conditions.some((c) => c.includes("rr.data_scope <> 'self'"))).toBe(true);
       expect(res.data[0]).toMatchObject({ id: 'emp', phoneNumber: '0912345678', employeeCode: 'NV001', roleLevel: 'EMPLOYEE' });
     });
 
@@ -189,15 +192,15 @@ describe('UsersService - ho so, avatar, danh sach nhan vien', () => {
 
   describe('GET /users (danh ba) - hop dong DTO', () => {
     it('KHONG BAO GIO chua phoneNumber/employeeCode, ke ca cho Org Admin', async () => {
-      const res = await service.findAll(ORG, { page: 1, limit: 20 } as any, { userId: 'admin', permissions: [PERMISSIONS.USER_MANAGE], departmentId: null });
+      const res = await service.findAll(ORG, { page: 1, limit: 20 } as any, { userId: 'admin', dataScope: 'organization', departmentIds: [], departmentId: null });
       expect(res.data[0]).not.toHaveProperty('phoneNumber');
       expect(res.data[0]).not.toHaveProperty('employeeCode');
       expect(res.data[0]).toHaveProperty('avatarUrl', null);
     });
 
     it('findByIdInDepartment: Employee cung phong -> co so dien thoai; Manager cung phong -> khong', async () => {
-      await expect(service.findByIdInDepartment(ORG, 'emp', DEPT_A)).resolves.toHaveProperty('phoneNumber', '0912345678');
-      await expect(service.findByIdInDepartment(ORG, 'manager2', DEPT_A)).resolves.not.toHaveProperty('phoneNumber');
+      await expect(service.findByIdInDepartment(ORG, 'emp', [DEPT_A])).resolves.toHaveProperty('phoneNumber', '0912345678');
+      await expect(service.findByIdInDepartment(ORG, 'manager2', [DEPT_A])).resolves.not.toHaveProperty('phoneNumber');
     });
   });
 
@@ -276,15 +279,15 @@ describe('UsersService - ho so, avatar, danh sach nhan vien', () => {
   // 26/10/2026: KHONG tao tai khoan 0 vai tro (Manager moi truoc day tao user 0 quyen).
   describe('invite() - vai tro Employee mac dinh', () => {
     it('khong gui roleIds (Manager hoac Org Admin) -> gan vai tro Employee cua to chuc', async () => {
-      manager.find.mockImplementation(async (_e: unknown, opts: any) => (opts.where.name === 'Employee' ? [role('Employee')] : []));
+      manager.find.mockImplementation(async (_e: unknown, opts: any) => (opts.where.systemKey === 'Employee' ? [role('Employee')] : []));
       await service.invite(ORG, { email: 'moi@x.vn', fullName: 'Moi' } as any, [PERMISSIONS.USER_INVITE], DEPT_A);
-      expect(manager.find).toHaveBeenCalledWith(expect.anything(), { where: { organizationId: ORG, name: 'Employee' } });
+      expect(manager.find).toHaveBeenCalledWith(expect.anything(), { where: { organizationId: ORG, systemKey: 'Employee' } });
       expect(manager.create).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ roles: [role('Employee')] }));
       expect(outboxService.record).toHaveBeenCalledWith(manager, expect.objectContaining({ payload: expect.objectContaining({ roleLevel: 'EMPLOYEE' }) }));
     });
 
     it('roleIds khong khop vai tro nao cua to chuc -> van gan Employee', async () => {
-      manager.find.mockImplementation(async (_e: unknown, opts: any) => (opts.where.name === 'Employee' ? [role('Employee')] : []));
+      manager.find.mockImplementation(async (_e: unknown, opts: any) => (opts.where.systemKey === 'Employee' ? [role('Employee')] : []));
       await service.invite(ORG, { email: 'moi2@x.vn', fullName: 'Moi', roleIds: ['khong-ton-tai'] } as any, [PERMISSIONS.USER_MANAGE]);
       expect(manager.create).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ roles: [role('Employee')] }));
     });

@@ -1,5 +1,5 @@
 """24/10/2026: test TICH HOP cho cac route /api/v1/ml/face/* - mirror tinh than
-test_features_integration.py: chay DUNG Postgres thuc (postgres-ml, cong 5440), khong mock DB.
+test_features_integration.py: chay DUNG Postgres thuc (DB ml tren server postgres chung, cong 5433), khong mock DB.
 
 26/10/2026: viet lai cho kho anh nhan dien + dong y (Technical_Spec.md muc 27.13): ma tran RBAC
 (chinh chu / Manager -> Employee phong minh / phong khac / Manager khac / Org Admin / khong co phong
@@ -7,7 +7,7 @@ ban / Super Admin / role_level NULL), trang thai dong y (ban cho khong duoc veri
 choi/rut lai -> 409), trung 1:N, strict, proxy anh (no-store + VIEW_REF), xuyen to chuc. MinIO thay
 bang FakeStorage (tests/conftest.py); anh test sinh bang code (tests/face_fixtures.py).
 
-DIEU KIEN TIEN QUYET: `docker compose up -d postgres-ml` dang chay + model ONNX cuc bo."""
+DIEU KIEN TIEN QUYET: `docker compose up -d postgres` dang chay + model ONNX cuc bo."""
 
 import base64
 import hashlib
@@ -96,6 +96,8 @@ def _headers(user_id: str, org_id: str, level: str, department_id: str | None = 
     }
     if department_id:
         headers["x-department-id"] = department_id
+    # 08/12/2026: pham vi du lieu gan vao vai tro (Gateway forward tu JWT).
+    headers["x-data-scope"] = {"ORG_ADMIN": "organization", "MANAGER": "department"}.get(level, "self")
     return headers
 
 

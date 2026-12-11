@@ -1,3 +1,6 @@
+// 10/12/2026: thung rac dung chung.
+import { TrashService } from '@app/common-guard';
+import { snapshotStock } from '../trash/inventory-trash';
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { FindOptionsWhere, ILike, Repository } from 'typeorm';
@@ -18,6 +21,8 @@ export class WarehousesService {
   constructor(
     @InjectRepository(Warehouse) private readonly warehouseRepo: Repository<Warehouse>,
     @InjectRepository(WarehouseStock) private readonly stockRepo: Repository<WarehouseStock>,
+    // 10/12/2026: thung rac - xem trash/inventory-trash.ts.
+    private readonly trashService: TrashService,
   ) {}
 
   async findAll(organizationId: string, query: WarehouseQueryDto): Promise<PaginatedResponse<WarehouseListItem>> {
@@ -66,8 +71,8 @@ export class WarehousesService {
    * bang chung xuat kho tuong ung. Kho KHONG con ton kho (moi WarehouseStock = 0 hoac chua co san
    * pham nao) duoc xoa binh thuong, cascade xoa WarehouseStock/StockMovement (xem 2 entity do).
    */
-  async remove(organizationId: string, id: string): Promise<void> {
-    await this.findById(organizationId, id);
+  async remove(organizationId: string, id: string, actorId: string | null = null): Promise<void> {
+    const warehouse = await this.findById(organizationId, id);
     const stockWithQuantity = await this.stockRepo.findOne({ where: { warehouseId: id, organizationId }, order: { quantity: 'DESC' } });
     if (stockWithQuantity && stockWithQuantity.quantity > 0) {
       throw new ConflictException({
@@ -75,7 +80,11 @@ export class WarehousesService {
         errorCode: ERROR_CODES.WAREHOUSE_HAS_STOCK,
       });
     }
-    await this.warehouseRepo.delete({ id, organizationId });
+    // 10/12/2026: chup kho (kem dong ton kho bang 0 va lich su nhap/xuat) vao thung rac roi moi xoa.
+    await this.warehouseRepo.manager.transaction(async (manager) => {
+      await this.trashService.record(manager, { organizationId, entityType: 'warehouse', entityId: id, title: warehouse.name, snapshot: { warehouse, ...(await snapshotStock(manager, { warehouseId: id, organizationId })) }, deletedBy: actorId });
+      await manager.delete(Warehouse, { id, organizationId });
+    });
   }
 
   private async computeStockTotals(warehouseIds: string[]): Promise<Map<string, number>> {

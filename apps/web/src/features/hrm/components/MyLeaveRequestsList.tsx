@@ -3,9 +3,9 @@ import { useTranslation } from 'react-i18next';
 import { QueryState } from '@/components/ui/QueryState';
 import { FullPageSpinner } from '@/components/ui/Spinner';
 import { EmptyState } from '@/components/ui/EmptyState';
-import { formatDate } from '@/lib/utils';
+import { getTodayGmt7DateString } from '@/lib/utils';
 import type { LeaveRequest } from '@/types';
-import { LeaveTypeBadge, LeaveStatusBadge, getLeaveDisplay, getLeaveWorkingDays } from './leave-shared';
+import { formatLeaveRange, LeaveTypeBadge, LeaveStatusBadge, getLeaveDisplay, getLeaveWorkingDays } from './leave-shared';
 import { useCancelLeaveRequest } from '../hooks';
 
 interface MyLeaveRequestItemProps {
@@ -18,6 +18,8 @@ const MyLeaveRequestItem = React.memo(function MyLeaveRequestItem({ request }: M
   // 04/11/2026: so ngay + loai nghi lay tu may chu (workingDays, leaveType); don cu moi lui ve cach cu.
   const days = getLeaveWorkingDays(request);
   const { rawType, leaveType, cleanReason } = getLeaveDisplay(request, t);
+  // 10/12/2026: huy duoc don dang cho, va don da duyet khi chua toi ngay nghi (may chu kiem tra lai).
+  const canCancel = request.status === 'PENDING' || (request.status === 'APPROVED' && request.startDate > getTodayGmt7DateString());
 
   return (
     <div
@@ -27,7 +29,7 @@ const MyLeaveRequestItem = React.memo(function MyLeaveRequestItem({ request }: M
       {/* Dòng 1: dải ngày mono 12/500 text-primary + • + {n} ngày mono 11/400 text-secondary */}
       <div className="flex items-center gap-1.5 flex-wrap">
         <span className="font-mono text-[12px] font-medium text-text-primary tabular-nums">
-          {formatDate(request.startDate)} – {formatDate(request.endDate)}
+          {formatLeaveRange(request, t)}
         </span>
         {days > 0 && (
           <>
@@ -48,7 +50,7 @@ const MyLeaveRequestItem = React.memo(function MyLeaveRequestItem({ request }: M
             label={t(`hrm:enums.leaveRequestStatus.${request.status}`)}
           />
         </div>
-        {request.status === 'PENDING' && (
+        {canCancel && (
           <button
             type="button"
             disabled={cancelMutation.isPending}

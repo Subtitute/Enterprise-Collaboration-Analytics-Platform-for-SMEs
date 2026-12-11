@@ -17,6 +17,8 @@ const env = {
   SEED_ORG_NAME: 'E2E Test Org (khong dung de demo)',
   SEED_ADMIN_EMAIL: 'admin@e2e-test.local',
   SEED_ADMIN_PASSWORD: 'Password123!',
+  // 08/12/2026: seed.js dung hau to email co dinh cho to chuc demo - to chuc E2E can hau to rieng (email duy nhat toan cuc).
+  SEED_EMAIL_SUFFIX: 'e2e',
 };
 
 const result = spawnSync(process.execPath, [path.join(__dirname, 'seed.js')], {

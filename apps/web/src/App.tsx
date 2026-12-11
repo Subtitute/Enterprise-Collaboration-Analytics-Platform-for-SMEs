@@ -6,6 +6,8 @@ import { silentRefresh } from '@/lib/api-client';
 import { AppShell } from '@/components/layout/AppShell';
 import { ProtectedRoute } from '@/components/layout/ProtectedRoute';
 import { NotFoundPage } from '@/components/layout/NotFoundPage';
+// 11/12/2026: route cua module tuy chon dang tat (ECAP_MODULES) bao "chua bat".
+import { ModuleGate } from '@/components/layout/ModuleGate';
 import { FullPageSpinner } from '@/components/ui/Spinner';
 import { PERMISSIONS } from '@/constants/permissions';
 
@@ -26,6 +28,10 @@ const ProjectDetailPage = lazy(() => import('@/features/projects/ProjectDetailPa
 const DocumentsPage = lazy(() => import('@/features/documents/DocumentsPage').then((m) => ({ default: m.DocumentsPage })));
 // 04/08/2026: CRM-lite (Technical_Spec.md muc 16) - khach hang + pipeline ban hang.
 const CustomersListPage = lazy(() => import('@/features/crm/CustomersListPage').then((m) => ({ default: m.CustomersListPage })));
+// 10/12/2026: thung rac + nhat ky xoa.
+const TrashPage = lazy(() => import('@/features/trash/TrashPage').then((m) => ({ default: m.TrashPage })));
+// 10/12/2026: quy trinh ban hang (du bao + cau hinh).
+const SalesPipelinesPage = lazy(() => import('@/features/crm/SalesPipelinesPage').then((m) => ({ default: m.SalesPipelinesPage })));
 const CustomerDetailPage = lazy(() => import('@/features/crm/CustomerDetailPage').then((m) => ({ default: m.CustomerDetailPage })));
 // 15/10/2026: Inventory Service (Danh muc san pham + Kho, Technical_Spec.md muc 22).
 const ProductsPage = lazy(() => import('@/features/inventory/ProductsPage').then((m) => ({ default: m.ProductsPage })));
@@ -38,6 +44,17 @@ const AttendancePage = lazy(() => import('@/features/hrm/AttendancePage').then((
 const AttendanceDetailPage = lazy(() => import('@/features/hrm/AttendanceDetailPage'));
 const LeaveRequestsPage = lazy(() => import('@/features/hrm/LeaveRequestsPage').then((m) => ({ default: m.LeaveRequestsPage })));
 const LeaveRequestDetailPage = lazy(() => import('@/features/hrm/LeaveRequestDetailPage'));
+// 10/12/2026: tinh luong, hop dong lao dong, nghi viec.
+const PayrollPage = lazy(() => import('@/features/payroll/PayrollPage').then((m) => ({ default: m.PayrollPage })));
+const ContractsPage = lazy(() => import('@/features/payroll/ContractsPage').then((m) => ({ default: m.ContractsPage })));
+const OffboardingPage = lazy(() => import('@/features/payroll/OffboardingPage').then((m) => ({ default: m.OffboardingPage })));
+// 10/12/2026: ke toan - chung tu, hoa don, ngan hang, so sach & bao cao, ky ke toan, danh muc.
+const VouchersPage = lazy(() => import('@/features/accounting/VouchersPage').then((m) => ({ default: m.VouchersPage })));
+const InvoicesPage = lazy(() => import('@/features/accounting/InvoicesPage').then((m) => ({ default: m.InvoicesPage })));
+const BankPage = lazy(() => import('@/features/accounting/BankPage').then((m) => ({ default: m.BankPage })));
+const BooksPage = lazy(() => import('@/features/accounting/BooksPage').then((m) => ({ default: m.BooksPage })));
+const PeriodsPage = lazy(() => import('@/features/accounting/PeriodsPage').then((m) => ({ default: m.PeriodsPage })));
+const CatalogPage = lazy(() => import('@/features/accounting/CatalogPage').then((m) => ({ default: m.CatalogPage })));
 const ProfilePage = lazy(() => import('@/features/profile/ProfilePage').then((m) => ({ default: m.ProfilePage })));
 // 28/09/2026: Messaging Service (nhan tin noi bo 1:1 va nhom/kenh) - cung khuon mau lazy() voi cac
 // trang con lai, khong permission gate rieng tren route (xem ghi chu tai nav-items.ts).
@@ -116,18 +133,40 @@ export default function App() {
           <Route path="/projects" element={<ProjectsListPage />} />
           <Route path="/projects/:projectId" element={<ProjectDetailPage />} />
           <Route path="/documents" element={<DocumentsPage />} />
-          <Route path="/customers" element={<CustomersListPage />} />
-          <Route path="/customers/:customerId" element={<CustomerDetailPage />} />
+          <Route path="/trash" element={<TrashPage />} />
+          {/* 11/12/2026: moi nhom route ben duoi thuoc 1 module tuy chon (ECAP_MODULES) - xem ModuleGate.tsx. */}
+          <Route element={<ModuleGate module="crm" />}>
+            <Route path="/customers" element={<CustomersListPage />} />
+            <Route path="/sales-pipelines" element={<SalesPipelinesPage />} />
+            <Route path="/customers/:customerId" element={<CustomerDetailPage />} />
+          </Route>
           {/* 15/10/2026: Inventory Service - khong ProtectedRoute requiredPermission (PRODUCT_VIEW/
               WAREHOUSE_VIEW cap cho ca 3 vai tro, mirror /customers ngay tren). */}
-          <Route path="/products" element={<ProductsPage />} />
-          <Route path="/warehouse" element={<WarehousePage />} />
-          <Route path="/attendance" element={<AttendancePage />} />
-          {/* 03/10/2026: trang chi tiet cham cong 1 nhan vien (xem AttendanceDetailPage.tsx). */}
-          <Route path="/attendance/:userId" element={<AttendanceDetailPage />} />
-          <Route path="/leave-requests" element={<LeaveRequestsPage />} />
-          {/* 03/10/2026: trang chi tiet nghi phep 1 nhan vien (xem LeaveRequestDetailPage.tsx). */}
-          <Route path="/leave-requests/:userId" element={<LeaveRequestDetailPage />} />
+          <Route element={<ModuleGate module="inventory" />}>
+            <Route path="/products" element={<ProductsPage />} />
+            <Route path="/warehouse" element={<WarehousePage />} />
+          </Route>
+          <Route element={<ModuleGate module="hrm" />}>
+            <Route path="/attendance" element={<AttendancePage />} />
+            {/* 03/10/2026: trang chi tiet cham cong 1 nhan vien (xem AttendanceDetailPage.tsx). */}
+            <Route path="/attendance/:userId" element={<AttendanceDetailPage />} />
+            <Route path="/leave-requests" element={<LeaveRequestsPage />} />
+            {/* 03/10/2026: trang chi tiet nghi phep 1 nhan vien (xem LeaveRequestDetailPage.tsx). */}
+            <Route path="/leave-requests/:userId" element={<LeaveRequestDetailPage />} />
+          </Route>
+          <Route element={<ModuleGate module="payroll" />}>
+            <Route path="/payroll" element={<PayrollPage />} />
+            <Route path="/payroll/contracts" element={<ContractsPage />} />
+            <Route path="/payroll/offboarding" element={<OffboardingPage />} />
+          </Route>
+          <Route element={<ModuleGate module="accounting" />}>
+            <Route path="/accounting" element={<VouchersPage />} />
+            <Route path="/accounting/invoices" element={<InvoicesPage />} />
+            <Route path="/accounting/bank" element={<BankPage />} />
+            <Route path="/accounting/books" element={<BooksPage />} />
+            <Route path="/accounting/periods" element={<PeriodsPage />} />
+            <Route path="/accounting/catalog" element={<CatalogPage />} />
+          </Route>
           <Route path="/profile" element={<ProfilePage />} />
           <Route path="/messages" element={<ConversationsPage />} />
           <Route

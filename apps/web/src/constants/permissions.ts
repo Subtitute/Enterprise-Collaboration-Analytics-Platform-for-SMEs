@@ -80,6 +80,21 @@ export const PERMISSIONS = {
 
   // 24/10/2026: Chat bot noi bo (RAG tai lieu + tool-calling) - mirror packages/common-dto/src/enums/permission.enum.ts.
   CHATBOT_USE: 'chatbot:use',
+
+  // 10/12/2026: tinh luong, hop dong lao dong, nghi viec.
+  PAYROLL_VIEW: 'payroll:view',
+  PAYROLL_MANAGE: 'payroll:manage',
+  CONTRACT_VIEW: 'contract:view',
+  CONTRACT_MANAGE: 'contract:manage',
+  OFFBOARDING_APPROVE: 'offboarding:approve',
+  // 10/12/2026: ke toan (accounting-service).
+  ACCOUNTING_VIEW: 'accounting:view',
+  ACCOUNTING_MANAGE: 'accounting:manage',
+  ACCOUNTING_CLOSE: 'accounting:close',
+  // 10/12/2026: cau hinh quy trinh ban hang (pipeline).
+  PIPELINE_MANAGE: 'pipeline:manage',
+  // 10/12/2026: thung rac - xem/khoi phuc/xoa han moi muc (khong co chi thay muc minh xoa).
+  TRASH_MANAGE: 'trash:manage',
 } as const;
 
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
