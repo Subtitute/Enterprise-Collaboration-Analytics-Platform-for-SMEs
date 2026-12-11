@@ -77,6 +77,10 @@
         "lines": 45
       }
     },
-    "testEnvironment": "node"
+    "testEnvironment": "node",
+    "coveragePathIgnorePatterns": [
+      "/node_modules/",
+      "/testing/"
+    ]
   }
 }

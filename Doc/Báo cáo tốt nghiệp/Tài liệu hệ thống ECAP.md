@@ -20,7 +20,7 @@ biến mỗi thao tác của người dùng thành số liệu cho báo cáo, c�
 | Phân quyền | 62 quyền, 4 vai trò mặc định cho doanh nghiệp (Quản trị viên, Giám đốc, Quản lý, Nhân viên) + Quản trị nền tảng |
 | Sự kiện | 8 topic Kafka (7 topic sự kiện, gồm `ml.events` cho kết quả dự báo, + 1 hàng đợi lỗi) |
 | Ngôn ngữ | Việt, Anh (19 tệp ngôn ngữ mỗi ngôn ngữ, 219 mã lỗi máy đọc được) |
-| Kiểm thử | 1.891 kiểm thử tự động (Jest 1.587, Vitest 223, pytest 81; chạy 11/12/2026) + 12 kịch bản trên hệ thống thật (đều đạt, lần chạy gần nhất 29/11/2026); Playwright 18/18 |
+| Kiểm thử | 2.106 kiểm thử tự động (Jest 1.802, Vitest 223, pytest 81; chạy 11/12/2026) + 12 kịch bản trên hệ thống thật (đều đạt, lần chạy gần nhất 29/11/2026); Playwright 18/18 |
 | Trợ lý ECAP | 286 đoạn tài liệu đã lập chỉ mục từ 12 tệp |
 | Doanh nghiệp demo | 1 ("Demo SME", bán thiết bị máy tính); bộ dữ liệu nội thất – xây dựng đã kiểm chứng tháng 10/2026 rồi gỡ |
 
@@ -509,7 +509,7 @@ tại quầy, hoá đơn điện tử XML, giá vốn và khấu hao tự độn
 
 | Loại | Kết quả |
 |---|---|
-| Kiểm thử đơn vị, tích hợp | 1.891 đạt (11/12/2026): Jest 1.587 (143 tệp), Vitest 223 (43 tệp), pytest 81; `flutter test` 27/27 tính riêng |
+| Kiểm thử đơn vị, tích hợp | 2.106 đạt (11/12/2026): Jest 1.802 (155 tệp), Vitest 223 (43 tệp), pytest 81; `flutter test` 27/27 tính riêng |
 | Kịch bản trên hệ thống thật | 12 kịch bản, đều đạt. Chạy lại 29/11/2026: 01 31/31, 02 28/28, 03 23/23 (thêm người ngoài tổ chức → 404), 04 55/55, 05 27/27 (toàn bộ API Kho qua Gateway), 06 24/24, 09 32/32, 11 kỳ công 156/156, 12 hiệu năng 19/19. Lần 04/11/2026: 07 16/16, 08 12/12 (hai lần trước 11/12 do Gemini, Groq timeout 503), 10 17/17 phần không ảnh (phần ảnh 47/47 đo 28/10) |
 | Thời gian phản hồi (29/11/2026) | Qua Gateway, Demo SME: 13 API đọc p50 8–22 ms, p95 14–35 ms; đăng nhập p50 85 ms; phát hiện bất thường p50 128 ms. Dashboard tải xong dữ liệu: trung vị 171 ms (Quản trị viên), 128 ms (Nhân viên). Một máy, cache ấm, không đo thông lượng |
 | Phạm vi dữ liệu | 92/92 kiểm tra đọc/ghi ngoài phạm vi trả đúng 404/403 |

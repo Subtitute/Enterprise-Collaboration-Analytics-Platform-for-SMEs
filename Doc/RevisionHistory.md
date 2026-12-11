@@ -2810,6 +2810,21 @@ khoá, tự chuyển khi lỗi), 3a (model nhúng cục bộ, đặt trong `ml-s
    `Mock_data.md` (62 và 47 quyền, thêm tài khoản Giám đốc); `README.md` (di động chưa có màn hình lương).
 6. Kiểm thử chạy lại ngày 11/12/2026: Jest 1.587 (143 tệp), Vitest 223 (43 tệp), pytest 81, tổng 1.891, đều đạt.
 
+## 11/12/2026 (tiếp) — Sửa CI đỏ: bổ sung kiểm thử Kế toán, CRM, common-guard
+
+CI trên `main` (commit a465d16) dừng ở bước kiểm thử vì ba workspace dưới ngưỡng độ phủ: accounting-service (18,7 % câu lệnh,
+ngưỡng 45 %), crm-service (52,1 % nhánh, ngưỡng 55 %) và common-guard (thùng rác và PermissionsGuard chưa có kiểm thử). Không hạ
+ngưỡng mà viết thêm kiểm thử:
+
+1. accounting-service: 17 → 197 kiểm thử (14 tệp), độ phủ câu lệnh/nhánh/hàm/dòng 91/90/90/93 %. Kiểm thử service chứng từ,
+   danh mục, hoá đơn, kỳ kế toán, ngân hàng, báo cáo, chứng từ tự động, consumer Kafka, thùng rác và mọi controller; CSDL giả
+   lập trong `src/testing/fakes.ts` (không tính độ phủ, không vào bản build).
+2. crm-service: 68 → 83 kiểm thử, quy trình bán hàng đủ nhánh; độ phủ 64/71/65/64 %.
+3. common-guard: 49 → 69 kiểm thử (thùng rác, PermissionsGuard, decorator); độ phủ 91/82/94/92 %.
+4. Script `typecheck` ở gốc thêm accounting-service (trước đây bị sót).
+5. Tổng kiểm thử: Jest 1.802 (155 tệp), Vitest 223, pytest 81, tổng 2.106, đều đạt. Cập nhật số liệu trong báo cáo
+   ECAP-System-Profile (tóm tắt, bảng 4.13, chương 5, chương 6) và `Tài liệu hệ thống ECAP.md`/PDF.
+
 ## Lịch sử cập nhật của từng tài liệu (gộp ngày 10/12/2026)
 
 Từ 10/12/2026 mọi lịch sử cập nhật chỉ ghi ở file này. Các mục "Lịch sử thay đổi" từng nằm cuối mỗi tài liệu được
